@@ -258,15 +258,18 @@ untouched. Recorded in `source_state.txt` and `run_env.sh`.
 Shadow writes every process's stdout to
 `hosts/<host>/<exe>.<id>.stdout` unconditionally; its process options have no
 switch (checked in `shadowformonero` `src/main/host/process.rs` and
-`configuration.rs`). So a daemon process entry becomes `path: /bin/bash` with
-a wrapper script from the existing `write_wrapper_script` helper whose body is
-`exec "<daemon>" <args...> >/dev/null`. `exec` keeps the Shadow process
-identity, so `shutdown_signal` and `expected_final_state` behave as before.
-stderr is not redirected. The daemon's process entries are built in
-`src/agent/user_agents.rs` (the `ShadowProcess` pushes near lines 1345,
-1504, 1517 and 1633; the builder confirms which are daemons). Consequence:
-the daemons' Shadow files are named `bash.<id>.stdout` (empty) and
-`bash.<id>.stderr` (DNS-shim lines).
+`configuration.rs`). Shadow does accept a shebang script as a process
+`path` (it verifies the interpreter is a dynamic ELF) and names the
+process's files after the script, with symlinks resolved. So a daemon
+process entry becomes `path: <scripts_dir>/<binary>-quiet`, a generated
+script whose body is `exec "$@" >/dev/null`, with the daemon's own path and
+arguments as the process args. `exec` keeps the Shadow process identity, so
+`shutdown_signal` and `expected_final_state` behave as before. stderr is not
+redirected. The daemon's process entries are built in
+`src/agent/user_agents.rs` (the three `ShadowProcess` pushes near lines
+1345, 1504 and 1517; 1633 is the wallet). Consequence: the daemons' Shadow
+files are named `<binary>-quiet.<id>.stdout` (empty) and
+`<binary>-quiet.<id>.stderr` (DNS-shim lines), e.g. `monerod-sim-quiet.1000.stderr`.
 
 ### B.3 What moves with it
 
@@ -276,9 +279,8 @@ block` lines: `scripts/selfish_mining_analysis.py`,
 lines are in `daemon_logs/monero-<agent_id>/bitmonero.log[.gz]` (94 of 94 on
 the replica miner); they are ported to read the log, keeping the stdout path
 as a fallback for old archives. `scripts/sop_health_check.py` scans
-`bash.*.stdout` and `bash.*.stderr` as agent output and must not mistake the
-daemons' wrapper files for agents (builder's choice of discriminator, e.g.
-the process list in `shadow.data/processed-config.yaml`).
+`bash.*.stdout` and `bash.*.stderr` as agent output; the daemons' files are
+named `<binary>-quiet.*`, so it is unaffected.
 Seven scripts of the SoP study (`studies/sop/dot-claude/campaign8/`,
 `campaign9/`) read the same files for lines the PoP patch logs; the core
 change pins `general.daemon_stdout: keep` into the SoP configs those scripts
