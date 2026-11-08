@@ -69,7 +69,7 @@ Undated plans and investigations, also history:
 - [`netsplit_scenario_mods.md`](netsplit_scenario_mods.md): Network Split (Partition) Scenario Implementation Plan
 - [`v0.2.0_dns_blocklist_plan.md`](v0.2.0_dns_blocklist_plan.md): v0.2.0 plan: Dandelion++ adversarial experiment suite
 
-Design specs and implementation plans for core features (20 files) are in
+Design specs and implementation plans for core features (21 files) are in
 [`superpowers/specs/`](superpowers/specs/) and [`superpowers/plans/`](superpowers/plans/).
 Figures for the Rucknium review and the topology study are in [`assets/`](assets/).
 
