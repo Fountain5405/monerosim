@@ -3,6 +3,7 @@
 # fork-decision lines, chain converges, honest shares visibly COUNT (block
 # weight > diff/w unit at fork evaluations), no storms. 12 sim-min.
 general:
+  daemon_stdout: keep
   stop_time: 12m
   simulation_seed: 12345
   bootstrap_end_time: 1m

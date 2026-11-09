@@ -29,6 +29,7 @@
 # campaign step 1). Every daemon starts at height 336 on the same tip, so
 # the attacker joins at 0 s: there is no genesis ramp left to exploit.
 general:
+  daemon_stdout: keep
   fallback_seeds: custom
   stop_time: 6h
   simulation_seed: 12345

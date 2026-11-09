@@ -6,6 +6,7 @@
 #   venv/bin/python scripts/sop_health_check.py archived_runs/<run> \
 #       --require-forks --require-share-weight
 general:
+  daemon_stdout: keep
   fallback_seeds: custom
   stop_time: 60m
   simulation_seed: 12345

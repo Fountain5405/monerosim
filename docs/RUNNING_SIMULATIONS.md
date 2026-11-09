@@ -95,8 +95,9 @@ There is an LLM-generated analysis tool (`tx-analyzer`, the Rust binary at `targ
 | Log | Path |
 |-----|------|
 | Shadow main log | `shadow.log` |
-| Daemon logs | `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` |
+| Daemon logs | `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` (archive: `daemon_logs/<node>/bitmonero.log`) |
 | Agent logs (Python) | `shadow.data/hosts/[hostname]/bash.*.stdout` |
+| Daemon console | `shadow.data/hosts/[hostname]/<binary>-quiet.<id>.stdout` is empty by design (stdout is discarded by default); `<binary>-quiet.<id>.stderr` sits beside it. `--daemon-stdout keep` restores `monerod.<id>.stdout`. |
 | Shared state | `$MONEROSIM_SHARED_DIR/*.json` |
 
 `$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR` are per-run paths under `/tmp/monerosim-<runid>/`; run `source shadow_output/run_env.sh` to load them (see Step 1). The legacy global defaults (`/tmp/monero-[agent]/`, `/tmp/monerosim_shared/`) only apply when the generator is run standalone, outside `run_sim.sh`.
@@ -123,7 +124,7 @@ If any of the following appear, the simulation likely has a real problem:
 - **Non-zero exit code from `run_sim.sh`** — Shadow itself crashed.
 - **`[ERROR]` lines (not `[WARN]`) in `shadow.log`** — Shadow recorded an error condition. Read surrounding context.
 - **`Killed` or signal-related shutdowns of monerod processes mid-sim** — typically OOM, or a crash. Check `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` for the cause.
-- **`shadow.data/hosts/*/monerod.*.stdout` empty or missing for many agents** at end of sim — many daemons failed to start or were killed.
+- **`daemon_logs/` missing `bitmonero.log` for many nodes** at end of sim — many daemons failed to start or were killed. Daemon console output is discarded by default; use `--daemon-stdout keep` to get it back in `shadow.data/hosts/*/monerod.*.stdout`.
 - **`./scripts/check_sim.sh` reporting 0 P2P connections** after the bootstrap window — peer discovery failed; check `peer_mode` and seed nodes.
 - **Non-zero exit from `./scripts/smoke_test.sh`** — Tier 2 baselines (block-height floor, transaction floors, disallowed log patterns from `tests/baselines/`) failed. Indicates a real regression.
 

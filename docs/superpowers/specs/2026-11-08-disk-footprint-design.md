@@ -293,7 +293,7 @@ host rates by itself from the first archived run.
 
 ### B.4 Acceptance
 
-Quickstart with the default: daemon `bash.*.stdout` files are empty, the
+Quickstart with the default: the daemons' `<binary>-quiet.<id>.stdout` files are empty, the
 daemons' `bitmonero.log` are unchanged in content, `./scripts/smoke_test.sh`
 passes, and the three ported scripts give the same answers on the archived
 replica run as before (fallback path) and on the new run (log path).

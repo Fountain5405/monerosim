@@ -375,7 +375,7 @@ All output is written to the `analysis_output/` directory:
 ./run_sim.sh
 
 # 2. Wait for simulation to complete
-# (check shadow.data/hosts/*/monerod.*.stdout for progress)
+# (check daemon_logs/*/bitmonero.log for progress)
 
 # 3. Run analysis
 ./target/release/tx-analyzer full

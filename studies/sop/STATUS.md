@@ -72,3 +72,8 @@ historical.
   (`studies/sop/patches/monero-sim-pop.patch`, sha256 `3f321bde...`, the 10-30 build with
   `--sim-sop-seen-at-notify` and `--sim-no-drop-score`) is the fifth.
   `SWITCHOVER.md` says which boxes need a rebuild.
+- 2026-11: core now discards daemon stdout by default. These configs pin
+  `daemon_stdout: keep` because `dot-claude/campaign8/tail_check.py` and the
+  `campaign9/` scripts read `monerod*.stdout`. The same lines are in
+  `daemon_logs/monero-<host>/bitmonero.log`, and `scripts/daemon_output.py`
+  finds either. Drop the pins once those scripts are ported.

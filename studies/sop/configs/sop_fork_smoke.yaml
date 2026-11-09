@@ -11,6 +11,7 @@
 # add_new_block exception occurred, honest nodes accepted alternative
 # blocks, and at least one subjective SoP decision counted a workshare.
 general:
+  daemon_stdout: keep
   fallback_seeds: custom
   stop_time: 45m
   simulation_seed: 12345

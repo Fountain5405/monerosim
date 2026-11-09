@@ -29,6 +29,18 @@
 
 ### Changed
 
+- **Daemons' stdout is discarded by default.** `general.daemon_stdout:
+  discard | keep` (default `discard`) and `run_sim.sh --daemon-stdout
+  keep|discard` choose; the run records the effective mode. The stdout is a
+  strict subset of `bitmonero.log` (32 GB of the replica run's 121 GB, 131 GB
+  of the 3k run). Daemons launch through a generated wrapper script
+  `<scripts_dir>/<binary>-quiet` (`exec "$@" >/dev/null`), so Shadow's files
+  are now `<binary>-quiet.<id>.stdout` (empty) and `<binary>-quiet.<id>.stderr`.
+  `native_mining_check.py`, `native_daa_analysis.py` and
+  `selfish_mining_analysis.py` read `daemon_logs/monero-<host>/bitmonero.log`
+  through the new `scripts/daemon_output.py`, with the old
+  `monerod*.stdout` as fallback. The SoP study configs pin `keep`.
+
 - **`run_sim.sh` uses `--bootfast` by default.** Fast monero process starts
   (each ~0.4 instead of ~16 wall-s, nothing else in the simulation changed)
   no longer need the flag; `--no-bootfast` restores Shadow's default clock

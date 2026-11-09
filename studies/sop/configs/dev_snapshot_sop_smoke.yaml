@@ -9,6 +9,7 @@
 # block at HEIGHT 1536 with difficulty ~6000. The selfish campaign will use
 # its OWN preset sized for this topology (D0 = 120 x total h/s).
 general:
+  daemon_stdout: keep
   fallback_seeds: custom
   stop_time: 40m
   simulation_seed: 12345

@@ -6,6 +6,7 @@
 # 'has old version' (verify category, now logged at INFO) in
 # stock-observer's bitmonero.log.
 general:
+  daemon_stdout: keep
   fallback_seeds: custom
   stop_time: 20m
   simulation_seed: 12345
