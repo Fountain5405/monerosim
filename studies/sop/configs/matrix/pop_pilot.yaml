@@ -19,5 +19,3 @@ axes:
   countermeasure:
     none: {}
     pop:  {honest: {daemon_options: {sim-publish-or-perish: true}}}
-general:
-  daemon_stdout: keep

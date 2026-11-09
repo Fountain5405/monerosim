@@ -8,7 +8,6 @@
 # block, and every share first-seen BEFORE its containing block (the l_w
 # invariant). 12 sim-min -> ~6 blocks.
 general:
-  daemon_stdout: keep
   stop_time: 12m
   simulation_seed: 12345
   bootstrap_end_time: 1m

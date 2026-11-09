@@ -72,10 +72,10 @@ historical.
   (`studies/sop/patches/monero-sim-pop.patch`, sha256 `3f321bde...`, the 10-30 build with
   `--sim-sop-seen-at-notify` and `--sim-no-drop-score`) is the fifth.
   `SWITCHOVER.md` says which boxes need a rebuild.
-- 2026-11: core now discards daemon stdout by default. These configs pin
-  `daemon_stdout: keep` because `dot-claude/campaign8/tail_check.py` and the
-  `campaign9/` scripts read `monerod*.stdout`. The same lines are in
-  `daemon_logs/monero-<host>/bitmonero.log`, and `scripts/daemon_output.py`
-  finds either. The matrix specs under `configs/matrix/` that use a core base config
-  (`test_configs/selfish_micro.yaml`, `selfish_scaled_mid.yaml`) carry the same pin in
-  their `general:` block. Drop the pins once those scripts are ported.
+- 2026-11-09: core discards daemon stdout by default (`general.daemon_stdout`).
+  The study reads daemon lines from `daemon_logs/monero-<host>/bitmonero.log`
+  through `scripts/daemon_output.py`, which also reads a live run's data dir
+  and older archives' `monerod*.stdout`. The `dot-claude/` driver snapshots
+  that read `monerod*.stdout` are ported; on archived 2026-10 runs they give
+  the originals' output. The configs carry no `daemon_stdout` pin. Live copies
+  of those drivers outside git need the same port (`SWITCHOVER.md`).

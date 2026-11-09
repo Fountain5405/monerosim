@@ -5,7 +5,6 @@
 # its hashrate (~0.40), not exceed it. Compare against selfish_micro.yaml
 # (eyal_sirer) at the same alpha.
 general:
-  daemon_stdout: keep
   stop_time: 6h
   simulation_seed: 12345
   bootstrap_end_time: 10m

@@ -16,5 +16,3 @@ axes:
     honest: {attacker: {attributes: {strategy: honest}}}
   countermeasure:
     pop_uncles: {honest: {daemon_options: {sim-publish-or-perish: true, sim-pop-uncles: true}}}
-general:
-  daemon_stdout: keep

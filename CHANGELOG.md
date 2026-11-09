@@ -39,7 +39,9 @@
   `native_mining_check.py`, `native_daa_analysis.py` and
   `selfish_mining_analysis.py` read `daemon_logs/monero-<host>/bitmonero.log`
   through the new `scripts/daemon_output.py`, with the old
-  `monerod*.stdout` as fallback. The SoP study configs pin `keep`.
+  `monerod*.stdout` as fallback; `python -m scripts.daemon_output hosts|cat`
+  does the same for shell scripts. The SoP study's campaign drivers read the
+  daemon logs the same way, so its configs use the default.
   Under `discard`, `run_sim.sh` warns when
   `daemon_defaults.max-log-file-size` is not 0 (monerod rotates
   `bitmonero.log` and only that file is archived). After generation it checks

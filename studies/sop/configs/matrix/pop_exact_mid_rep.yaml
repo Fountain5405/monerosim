@@ -34,5 +34,3 @@ axes:
   countermeasure:
     exact: {honest: {daemon_options: {sim-publish-or-perish: true, sim-pop-uncles-header: true, sim-pop-det-tie: true}}}
     none:  {}
-general:
-  daemon_stdout: keep

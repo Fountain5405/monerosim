@@ -4,7 +4,6 @@
 # 1-sigma on the attacker-share estimate from ~0.037 to ~0.019 so the measured
 # share can be compared to the gamma=0 theory (0.484) more sharply.
 general:
-  daemon_stdout: keep
   stop_time: 24h
   simulation_seed: 12345
   bootstrap_end_time: 10m

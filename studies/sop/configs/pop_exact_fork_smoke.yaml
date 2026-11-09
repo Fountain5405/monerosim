@@ -12,7 +12,6 @@
 # chain weighed more than its length, i.e. an embedded uncle header
 # verified and counted.
 general:
-  daemon_stdout: keep
   fallback_seeds: custom
   stop_time: 45m
   simulation_seed: 12345

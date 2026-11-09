@@ -9,7 +9,6 @@
 #   before. Matrix "relays" overlays reach the seeds too.
 # Daemons: 8 + 1 + 1 + 24 + 6 = 40.
 general:
-  daemon_stdout: keep
   fallback_seeds: custom
   stop_time: 6h
   simulation_seed: 12345
