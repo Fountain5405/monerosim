@@ -280,10 +280,10 @@ patterns).
 
 ## Tuning monerod log-level
 
-monerod is the loudest process in the simulation. Per-host stdout
-typically dominates archive size (often >99% — see the prune-archives
-docs), and writing all those bytes through Shadow's syscall layer
-isn't free at runtime either. Cutting log volume is one of the
+monerod is the loudest process in the simulation. Daemon stdout is
+discarded unless `general.daemon_stdout: keep`, so the daemon logs
+(`bitmonero.log`) dominate archive size, and writing all those bytes
+through Shadow's syscall layer isn't free at runtime either. Cutting log volume is one of the
 biggest available perf wins.
 
 But monerod's `--log-level 0` silences the very lines our tooling

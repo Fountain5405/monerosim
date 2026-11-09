@@ -375,7 +375,8 @@ All output is written to the `analysis_output/` directory:
 ./run_sim.sh
 
 # 2. Wait for simulation to complete
-# (check daemon_logs/*/bitmonero.log for progress)
+# (while it runs, check $MONEROSIM_DAEMON_DATA_DIR/monero-*/bitmonero.log
+# for progress; after archiving, daemon_logs/<node>/bitmonero.log)
 
 # 3. Run analysis
 ./target/release/tx-analyzer full

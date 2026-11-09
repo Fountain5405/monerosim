@@ -197,7 +197,8 @@ The analysis looks for the bridge's `canonical_chain.json` under the run
 directory (or `--chain <path>` to point at it directly), and for every
 miner named in the config (`agents.selfish_miner` and
 `agents.autonomous_miner`) parses `Found block <hash> at height N` lines
-out of `daemon_logs/monero-<miner>/bitmonero.log` — the same log line and
+out of `daemon_logs/monero-<miner>/bitmonero.log` (runs archived before
+2026-11 are read from `monerod*.stdout`) — the same log line and
 regex (`scripts.native_mining_check.FOUND`) the native-mining gate uses.
 It joins the two: every canonical-chain hash is looked up in the hash→finder map
 built from all miners' found-block logs, so `attacker_share_from_chain` is

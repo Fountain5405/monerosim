@@ -40,6 +40,12 @@
   `selfish_mining_analysis.py` read `daemon_logs/monero-<host>/bitmonero.log`
   through the new `scripts/daemon_output.py`, with the old
   `monerod*.stdout` as fallback. The SoP study configs pin `keep`.
+  Under `discard`, `run_sim.sh` warns when
+  `daemon_defaults.max-log-file-size` is not 0 (monerod rotates
+  `bitmonero.log` and only that file is archived). After generation it checks
+  that every wrapped daemon binary exists and is executable, because Shadow
+  validates only the wrapper. Analyses read a live run's logs from the daemon
+  data dir named in `run_env.sh`.
 
 - **`run_sim.sh` uses `--bootfast` by default.** Fast monero process starts
   (each ~0.4 instead of ~16 wall-s, nothing else in the simulation changed)
