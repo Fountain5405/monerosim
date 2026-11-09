@@ -60,8 +60,9 @@ candidates() {
     local names=(-name 'bitmonero.log' -o -name 'bitmonero.log-*')
     [[ "$DUMPS" == true ]] && names+=(-o -name 'peerlist_dump.jsonl')
     find "$1/daemon_logs" -mindepth 2 -maxdepth 3 -type f \( "${names[@]}" \) ! -name '*.gz' -print0 2>/dev/null
-    # monerod's console log; Shadow names it <binary>.<pid>.stdout.
-    find "$1/shadow.data/hosts" -mindepth 2 -maxdepth 2 -type f -name 'monerod*.stdout' -print0 2>/dev/null
+    # monerod's console log; Shadow names it <binary>.<pid>.stdout. The discard
+    # wrapper's stdout (monerod-quiet.*) is always empty and is left alone.
+    find "$1/shadow.data/hosts" -mindepth 2 -maxdepth 2 -type f -name 'monerod*.stdout' ! -name '*-quiet.*' -print0 2>/dev/null
 }
 
 gb() { awk -v b="$1" 'BEGIN { printf "%.2f GB", b / 1e9 }'; }

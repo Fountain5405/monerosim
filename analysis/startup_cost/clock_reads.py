@@ -8,7 +8,7 @@ when one blocks. Shadow charges `unblocked_vdso_latency` (default 10 ns) per
 clock read and `unblocked_syscall_latency` (1 us) per syscall it handles that
 does not block.
 
-    python3 clock_reads.py <run>/shadow.data/hosts --skip 120 [--glob 'monerod.*.strace']
+    python3 clock_reads.py <run>/shadow.data/hosts --skip 120 [--glob 'monerod*.strace']
 
 Per process: clock reads per simulated second after the first --skip seconds
 of its life (the start-up busy-wait is reported apart), charged syscalls per
@@ -137,7 +137,7 @@ def pct(hist, total, q):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('hosts_dir')
-    ap.add_argument('--glob', default='monerod.*.strace')
+    ap.add_argument('--glob', default='monerod*.strace')
     ap.add_argument('--skip', type=float, default=120)
     ap.add_argument('--bin', type=float, default=600)
     ap.add_argument('--threshold', type=int, default=10000,

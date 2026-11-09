@@ -65,3 +65,26 @@ def test_open_text_reads_gzip(tmp_path):
     q.write_text("plain\n")
     with open_text(q) as fh:
         assert fh.read() == "plain\n"
+
+
+def test_quiet_stdout_is_never_returned(tmp_path):
+    _touch(tmp_path / "shadow.data" / "hosts" / "miner-001" / "monerod-quiet.1000.stdout")
+    assert daemon_log_files(tmp_path, "miner-001") == []
+    assert daemon_hosts(tmp_path, "*") == []
+
+
+def test_live_run_reads_the_daemon_data_dir(tmp_path):
+    data = tmp_path / "live_data"
+    want = _touch(data / "monero-miner-001" / "bitmonero.log")
+    env = tmp_path / "shadow_output" / "run_env.sh"
+    env.parent.mkdir()
+    env.write_text(f'MONEROSIM_DAEMON_DATA_DIR="{data}"\n')
+    _touch(tmp_path / "shadow.data" / "hosts" / "miner-001" / "monerod-quiet.1000.stdout")
+    assert daemon_log_files(tmp_path, "miner-001") == [want]
+    assert daemon_hosts(tmp_path, "miner-*") == ["miner-001"]
+
+
+def test_daemon_hosts_merges_logs_and_old_stdout(tmp_path):
+    _touch(tmp_path / "daemon_logs" / "monero-relay-001" / "bitmonero.log")
+    _touch(tmp_path / "shadow.data" / "hosts" / "relay-002" / "monerod.1000.stdout")
+    assert daemon_hosts(tmp_path, "relay-*") == ["relay-001", "relay-002"]
