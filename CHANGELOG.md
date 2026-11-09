@@ -46,6 +46,13 @@
   that every wrapped daemon binary exists and is executable, because Shadow
   validates only the wrapper. Analyses read a live run's logs from the daemon
   data dir named in `run_env.sh`.
+  Checked on quickstart (15 daemons): with `discard` (run
+  `20261109_063840_quickstart`) the daemons wrote 0 bytes of stdout and
+  270 MB of `bitmonero.log`; with `keep` (run
+  `20261109_061625_quickstart`) 152 MB of stdout beside 269 MB of log. Both
+  runs give the same smoke metrics as the run before the change. A run with
+  peer turnover (`20261109_065130_quickstart`) started 55 daemon sessions on
+  4 hosts through the wrapper, each stopping cleanly.
 
 - **`run_sim.sh` uses `--bootfast` by default.** Fast monero process starts
   (each ~0.4 instead of ~16 wall-s, nothing else in the simulation changed)
