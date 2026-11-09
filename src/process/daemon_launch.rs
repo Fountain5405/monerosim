@@ -3,6 +3,7 @@
 
 use crate::config::DaemonStdout;
 use crate::shadow::{ExpectedFinalState, ProcessArgs, ShadowProcess};
+use color_eyre::eyre::WrapErr;
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -41,9 +42,13 @@ pub fn daemon_process(
     let (path, args) = match mode {
         DaemonStdout::Keep => (binary_path, args),
         DaemonStdout::Discard => {
+            // Binaries with the same basename share one wrapper (harmless: the
+            // body is identical and the binary is an argument).
             let script = scripts_dir.join(quiet_wrapper_name(&binary_path));
-            std::fs::write(&script, QUIET_WRAPPER_BODY)?;
-            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
+            std::fs::write(&script, QUIET_WRAPPER_BODY)
+                .wrap_err_with(|| format!("writing daemon wrapper {}", script.display()))?;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+                .wrap_err_with(|| format!("setting mode of daemon wrapper {}", script.display()))?;
             let mut full = vec![binary_path];
             full.extend(args);
             (script.to_string_lossy().into_owned(), full)
