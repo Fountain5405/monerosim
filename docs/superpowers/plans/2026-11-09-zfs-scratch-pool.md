@@ -4,7 +4,7 @@
 
 **Goal:** A run started with `run_sim.sh --zfs-scratch [MOUNTPOINT]` writes everything it produces onto a compressed, file-backed ZFS pool that grows on demand; without the flag the runner behaves exactly as today.
 
-**Architecture:** A new root-only tool, `scripts/zfs_scratch.sh`, creates, mounts, grows and reports a pool that lives in one preallocated file. The runner never holds root. Under `--zfs-scratch` it:
+**Architecture:** A new root-only tool, `scripts/zfs_scratch.sh`, creates, mounts, grows and reports a pool that lives in one preallocated file. The runner never holds root. Its pool logic lives in a new library, `scripts/scratch_lib.sh`, which `run_sim.sh` sources as it sources `scripts/run_dir_lib.sh`. Under `--zfs-scratch` the runner:
 - checks the pool is mounted before creating any directory;
 - points the archive base, the per-run namespace and (when needed) the Shadow data base at the pool;
 - links the run into the usual `archived_runs/`;
@@ -18,6 +18,7 @@
 ## Global Constraints
 
 - **No change without the flag.** Without `--zfs-scratch`, `run_sim.sh` behaves exactly as today. That covers its paths, the bytes it writes to `source_state.txt` and `run_env.sh`, the arguments it passes to the helpers, and its prompts. New code paths are guarded by `[[ -n "$SCRATCH_MOUNT" ]]` or the equivalent Python flag.
+- **`run_sim.sh` stays thin.** Every scratch function lives in `scripts/scratch_lib.sh`, with the double-source guard of `scripts/run_dir_lib.sh`, sourced right after `run_sim.sh` line 21. `run_sim.sh` gains only flag parsing, usage lines, calls and the guarded one-liners named in Tasks 4 to 6. That is at most 80 added lines over Tasks 4 to 6, checked with `git diff --numstat 521d444a -- run_sim.sh`.
 - **The runner never holds root and never configures sudo.** It runs `sudo -n`, then plain `sudo` only when `scratch_is_tty` is true; nothing writes sudoers. `scripts/zfs_scratch.sh` is the only code that runs as root. It never destroys a pool and never deletes or truncates a backing file.
 - **Nothing outside the runner and its tools changes.** No YAML key, no Rust change, no daemon patch change, no change to what the simulated network does.
 - **Units.** Sizes are binary: `G` = GiB, parsed with `numfmt --from=iec`, as `fallocate` reads them.
@@ -245,7 +246,8 @@
   - A new call after the `--ksm` block at 297 and before `# Defaults`.
   - The Defaults block at 300-312.
   - `build_and_generate()`: allocation at 1097-1120, `RUN_TMP_DIR` at 1129, the stale scan at 1146, `source_state.txt` at 1249-1265 and `run_env.sh` at 1319-1327.
-- Create: `scripts/test_scratch_pool.sh` (executable). Use the `extract()` pattern from `scripts/test_archive_shared.sh`.
+- Create: `scripts/scratch_lib.sh`, holding every function below.
+- Create: `scripts/test_scratch_pool.sh` (executable). It sources `scripts/scratch_lib.sh` directly. Only the argument loop and the allocation snippet come from `run_sim.sh`, extracted with the `extract()` pattern from `scripts/test_archive_shared.sh`.
 
 **Interfaces:**
 - **Globals:**
@@ -257,7 +259,7 @@
   - `--zfs-scratch [MOUNTPOINT]` consumes the next argument when it exists and does not start with `-`.
   - `--zfs-scratch-min-free SIZE` and `--zfs-scratch-ignore-space`. A SIZE that `numfmt --from=iec` cannot read gives exit 1.
   - Exit 1 for `--zfs-scratch` with `--ramdisk`, and for either sub-flag without `--zfs-scratch`.
-- **Functions** (each top-level, `name() {` at column 0, so tests can extract them):
+- **Functions**, all in `scripts/scratch_lib.sh`:
   - `scratch_is_tty()`, whose body is `[[ -t 0 ]]`.
   - `scratch_fs_ok MOUNT`: rc 0 when `stat -f -c %T MOUNT` is `zfs` and compression is not `off`. Compression is read from the dataset named by `zfs list -H -o name MOUNT`, with `zfs get -H -o value compression DATASET`.
   - `scratch_record_pool MOUNT`: prints the `POOL=` value of the `${ZFS_SCRATCH_ETC:-/etc/monerosim}/scratch-*.conf` whose `MOUNT=` equals MOUNT, or nothing.
@@ -275,7 +277,7 @@
     - Canonicalizes `SCRATCH_LINK_BASE` (`mkdir -p` and `readlink -f`).
     - If `DATA_BASE` is empty and `stat -c %d "$ARCHIVE_BASE"` differs from `stat -c %d "$SCRATCH_MOUNT"`, sets `DATA_BASE="$SCRATCH_MOUNT/runs"` (then `mkdir -p` and `readlink -f`). It also warns that the archive base is off the pool, so archiving copies and the logs re-inflate.
 - **`build_and_generate` changes:**
-  - **The link.** After `RUN_DIR` is set, when `SCRATCH_LINK_BASE` is set, run `ln -sT "$RUN_DIR" "$SCRATCH_LINK_BASE/$RUN_ID"`. If that fails, `log_err` that the name is taken, release the run dir as the existing failure paths at line 1114 do, and exit 1.
+  - **The link.** After `RUN_DIR` is set, `run_sim.sh` calls `scratch_link_run "$RUN_DIR" "$RUN_ID"`. This library function returns 0 without doing anything when `SCRATCH_LINK_BASE` is empty; otherwise it runs `ln -sT "$RUN_DIR" "$SCRATCH_LINK_BASE/$RUN_ID"` and returns 1 if that fails. On 1, `run_sim.sh` `log_err`s that the name is taken, releases the run dir as the existing failure paths at line 1114 do, and exits 1.
   - **The namespace.** `RUN_TMP_DIR="$RUN_TMP_ROOT/monerosim-${RUN_ID}"`. The stale scan loops over `"$RUN_TMP_ROOT"/monerosim-*/`.
   - **The records.** `source_state.txt` gets the line `scratch: $SCRATCH_MOUNT` after `clock_mode`, and `run_env.sh` gets `MONEROSIM_SCRATCH="$SCRATCH_MOUNT"` as its last line, both only when `SCRATCH_MOUNT` is set.
   - **The run-dir file.** `--run-dir-file` still writes `$RUN_DIR`, which is the real path on the pool.
@@ -317,6 +319,7 @@
 
 **Files:**
 - Modify: `run_sim.sh`, `check_disk_space()` at lines 931-1085.
+- Modify: `scripts/scratch_lib.sh`: add `scratch_grow_gb` and `scratch_check_space`.
 - Test: `scripts/test_scratch_pool.sh`, a new section.
 
 **Interfaces:**
@@ -325,7 +328,7 @@
   - `SCRATCH_MOUNT`, `SCRATCH_POOL`, `SCRATCH_LINK_BASE`, `RUN_TMP_ROOT` and `SCRATCH_IGNORE_SPACE` (Task 4).
 - Produces:
   - `scratch_grow_gb SHORT_KB POOL_KB`, which prints ceil((SHORT_KB + POOL_KB/10) / 1048576).
-  - The globals `SCRATCH_EST_KB` and `SCRATCH_FREE_AT_START_KB`, set from the preflight's estimate and free space, for Task 6.
+  - `scratch_check_space ESTIMATED_KB EFFECTIVE_FREE_KB SOURCE`, which does items 4 and 5 below and sets the globals `SCRATCH_EST_KB` and `SCRATCH_FREE_AT_START_KB` for Task 6. `check_disk_space()` adds the extra helper arguments of items 1 to 3 and, when `SCRATCH_MOUNT` is set, calls `scratch_check_space` in place of its own verdict block (the `if`/`elif`/`else` at about line 1025).
 - **When `SCRATCH_MOUNT` is set,** these change inside `check_disk_space()`; without it, every call and message is as today:
   1. **Estimator call.** The estimator gets `--scratch` and `--archive-dir "${SCRATCH_LINK_BASE:-$archive_dir}"`, so it learns from the usual archive, where pool runs appear as links.
   2. **Live runs.** `live-runs` gets `--tmp-root "$RUN_TMP_ROOT"`.
@@ -337,7 +340,7 @@
      - With `SCRATCH_IGNORE_SPACE=true`, `log_warn` and continue instead.
 
 - [ ] **Step 1: Write the failing tests.**
-  - Extract `check_disk_space` and `scratch_grow_gb`, and stub `log_*`, `format_kb`, `format_duration`.
+  - Extract `check_disk_space` from `run_sim.sh`, source `scripts/scratch_lib.sh`, and stub `log_*`, `format_kb`, `format_duration`.
   - Put a fake `python3` on `PATH`. It logs its argv; for `estimate-disk-mb` it prints a scripted MB number and writes `SOURCE:learned from previous run` to stderr, and for `live-runs` it prints nothing.
   - Fake `df` and `zpool` as before.
   - Cases:
@@ -361,9 +364,9 @@
 ### Task 6: Watch the pool during the run and grow it
 
 **Files:**
+- Modify: `scripts/scratch_lib.sh`: add the three functions below.
 - Modify: `run_sim.sh`:
-  - New functions next to `live_progress_monitor()` (1540-1801).
-  - One call per tick inside its loop, with its lines added to the board near the "Free disk" line at 1686.
+  - In `live_progress_monitor()` (1540-1801), one call per tick inside its loop, with its lines added to the board near the "Free disk" line at 1686.
   - In `run_simulation()` at 1440-1446: when `SHOW_MONITOR` is not true and `SCRATCH_MOUNT` is set, start `start_scratch_watch "$SHADOW_PID" &`.
 - Test: `scripts/test_scratch_pool.sh`, a new section.
 
@@ -399,7 +402,7 @@
 - **`start_scratch_watch PID`:** loops `scratch_watch_tick "$(date +%s)"` every `$MONITOR_INTERVAL` while `kill -0 PID`. It prints the banner when it is set. It runs in the background, so stdin is not a terminal and the interactive step never runs.
 
 - [ ] **Step 1: Write the failing tests.**
-  - Extract the three functions.
+  - Source `scripts/scratch_lib.sh`.
   - Fakes:
     - `df` reads the free KB from a state file.
     - `zpool` prints the pool size.
