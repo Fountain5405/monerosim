@@ -394,6 +394,13 @@ pub struct GeneralConfig {
     #[serde(default)]
     pub fallback_seeds: FallbackSeedsMode,
 
+    /// Where the daemons' console output goes. `discard` (default): stdout to
+    /// /dev/null via a wrapper; the daemon's log file has every line stdout
+    /// had, stderr is kept. `keep`: today's behaviour, Shadow writes
+    /// `<binary>.<id>.stdout`.
+    #[serde(default)]
+    pub daemon_stdout: DaemonStdout,
+
     /// Fraction of non-seed nodes (per role) that advertise a reachable
     /// P2P port. `1.0` (default) = every node reachable — the historical
     /// "perfect network". Lower values make the complement unreachable
@@ -518,6 +525,15 @@ pub struct TurnoverConfig {
 /// Default turnover participation fraction: 1.0 = every eligible node cycles.
 fn default_turnover_fraction() -> f64 {
     1.0
+}
+
+/// Disposition of daemon stdout (`general.daemon_stdout`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DaemonStdout {
+    #[default]
+    Discard,
+    Keep,
 }
 
 /// Block-production mode (see docs/NATIVE_MINING.md).
@@ -765,6 +781,7 @@ impl Default for GeneralConfig {
             shared_dir: default_shared_dir(),
             daemon_data_dir: default_daemon_data_dir(),
             fallback_seeds: FallbackSeedsMode::default(),
+            daemon_stdout: DaemonStdout::default(),
             reachable_fraction: default_reachable_fraction(),
             reachable_by_role: None,
             hidden_fraction: default_hidden_fraction(),
@@ -860,5 +877,25 @@ mod mining_config_tests {
             serde_yaml::from_str("stop_time: 1h\nmining:\n  mode: native\n  chain_snapshot: true\n")
                 .unwrap();
         assert_eq!(g.mining.chain_snapshot, "auto");
+    }
+}
+
+#[cfg(test)]
+mod daemon_stdout_tests {
+    use super::*;
+
+    #[test]
+    fn daemon_stdout_defaults_to_discard() {
+        let g: GeneralConfig = serde_yaml::from_str("stop_time: 1h\n").unwrap();
+        assert_eq!(g.daemon_stdout, DaemonStdout::Discard);
+    }
+    #[test]
+    fn daemon_stdout_keep_parses() {
+        let g: GeneralConfig = serde_yaml::from_str("stop_time: 1h\ndaemon_stdout: keep\n").unwrap();
+        assert_eq!(g.daemon_stdout, DaemonStdout::Keep);
+    }
+    #[test]
+    fn daemon_stdout_rejects_unknown_value() {
+        assert!(serde_yaml::from_str::<GeneralConfig>("stop_time: 1h\ndaemon_stdout: quiet\n").is_err());
     }
 }
