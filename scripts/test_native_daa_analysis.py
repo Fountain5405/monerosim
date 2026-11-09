@@ -340,3 +340,28 @@ def test_readers_accept_gzipped_monerod_stdout(tmp_path):
     raw = parse_all_miners(tmp_path, ["miner-001"])
     assert [e["height"] for e in raw] == [5]
     assert count_relay_rejections(tmp_path) == 1
+
+
+# ---------------------------------------------------------------------------
+# daemon_logs/monero-<host>/bitmonero.log (log format, the default since 2026-11)
+# ---------------------------------------------------------------------------
+def test_readers_read_bitmonero_log(tmp_path):
+    for host in ("miner-001", "relay-001"):
+        (tmp_path / "daemon_logs" / f"monero-{host}").mkdir(parents=True)
+    (tmp_path / "daemon_logs" / "monero-miner-001" / "bitmonero.log").write_text(
+        "2000-01-01 00:02:00.000\t[miner 0]\tINFO\tglobal\t"
+        "src/cryptonote_basic/miner.cpp:648\t"
+        "Found block <aa> at height 5 for difficulty: 120\n"
+        "2000-01-01 00:02:01.000\t[P2P0]\tINFO\tglobal\tsrc/x.cpp:2\t"
+        "found block at height 5 was not added to the main chain\n"
+        "2000-01-01 00:03:00.000\t[miner 0]\tINFO\tglobal\t"
+        "src/cryptonote_basic/miner.cpp:648\t"
+        "Found block <bb> at height 6 for difficulty: 121\n"
+    )
+    (tmp_path / "daemon_logs" / "monero-relay-001" / "bitmonero.log").write_text(
+        "2000-01-01 00:04:00.000\t[P2P0]\tERROR\tblockchain\tsrc/y.cpp:3\t"
+        "Block does not have enough proof of work\n"
+    )
+    raw = parse_all_miners(tmp_path, ["miner-001"])
+    assert [(e["height"], e["stale"]) for e in raw] == [(5, True), (6, False)]
+    assert count_relay_rejections(tmp_path) == 1

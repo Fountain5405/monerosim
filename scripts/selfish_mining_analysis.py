@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Selfish-mining analysis for a finished native-mining run.
 
+Reads each miner's `daemon_logs/monero-<host>/bitmonero.log` (older archives:
+`shadow.data/hosts/<host>/monerod*.stdout`).
 Attribution uses an honest node's GROUND-TRUTH canonical chain recorded by the
 bridge (canonical_chain.json, Task 8) joined with the block hashes each miner
 logged finding. It deliberately does NOT reuse build_accepted, whose
@@ -13,7 +15,6 @@ Exit: 0 all verdicts pass; 1 a verdict failed; 2 inputs missing / empty.
 """
 import argparse
 import glob
-import gzip
 import json
 import os
 import re
@@ -23,6 +24,7 @@ from pathlib import Path
 import yaml
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from scripts.daemon_output import daemon_log_files, open_text  # noqa: E402
 from scripts.native_mining_check import FOUND          # noqa: E402
 from scripts.honest_chain_from_log import parse_main_chain   # noqa: E402
 from scripts.selfish_externality import (              # noqa: E402
@@ -151,11 +153,9 @@ def parse_found_blocks(run_dir, miner_ids) -> list:
     run_dir = Path(run_dir)
     out = []
     for miner in miner_ids:
-        # Plain, or gzipped in place by scripts/compress_archives.sh.
-        pattern = str(run_dir / "shadow.data" / "hosts" / miner / "monerod*.stdout")
-        for log in sorted(glob.glob(pattern)) + sorted(glob.glob(pattern + ".gz")):
-            opener = gzip.open if log.endswith(".gz") else open
-            with opener(log, "rt", errors="replace") as f:
+        # daemon_logs/monero-<miner>/bitmonero.log, or the old monerod stdout.
+        for log in daemon_log_files(run_dir, miner):
+            with open_text(log) as f:
                 for line in f:
                     m = FOUND.search(line)
                     if m:

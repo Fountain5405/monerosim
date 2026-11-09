@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Native-mining DAA (difficulty-adjustment) analysis for a finished run.
 
-Reads every miner's daemon stdout under
-`<run_dir>/shadow.data/hosts/<miner>/monerod*.stdout`, builds the accepted
+Reads every miner's daemon log,
+`<run_dir>/daemon_logs/monero-<miner>/bitmonero.log` (older archives:
+`<run_dir>/shadow.data/hosts/<miner>/monerod*.stdout`), builds the accepted
 block-by-block chain (height, sim time, miner, difficulty, interval), splits
 it into a "pre"/"post" late-joiner regime (derived or given via
 --join-time), and checks the result against a set of pre-registered
@@ -34,8 +35,6 @@ Exit codes:
 """
 import argparse
 import csv
-import glob
-import gzip
 import math
 import os
 import re
@@ -49,21 +48,10 @@ import yaml
 # scripts/ package import (matches scripts/smoke_assertions.py's convention).
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from scripts.native_mining_check import FOUND, REJECT  # noqa: E402  (do not modify that module)
+from scripts.daemon_output import daemon_hosts, daemon_log_files, open_text  # noqa: E402,F401
 
 STALE = re.compile(r"found block at height (\d+) was not added to the main chain")
 
-
-def monerod_stdout_files(pattern: str) -> list:
-    """Files matching a `.../monerod*.stdout` glob, plain or gzipped by
-    scripts/compress_archives.sh."""
-    return sorted(glob.glob(pattern)) + sorted(glob.glob(pattern + ".gz"))
-
-
-def open_text(path: str):
-    """Open a log for reading as text, transparently if it is gzipped."""
-    if path.endswith(".gz"):
-        return gzip.open(path, "rt", errors="replace")
-    return open(path, errors="replace")
 
 _SIM_EPOCH = datetime(2000, 1, 1)
 _DURATION_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([smh]?)\s*$")
@@ -145,7 +133,7 @@ def load_config(cfg_path: Path) -> dict:
 # Block-log parsing
 # ----------------------------------------------------------------------
 def parse_one_file(path: str, miner_id: str) -> list:
-    """Return raw (unmerged, undeduped) FOUND entries for one stdout file,
+    """Return raw (unmerged, undeduped) FOUND entries for one daemon log file,
     with entries that a subsequent STALE line marks as a lost race/stale
     template flagged stale=True. Never raises on a malformed line.
     """
@@ -190,15 +178,14 @@ def parse_all_miners(run_dir: Path, miner_ids) -> list:
     raw = []
     missing = []
     for mid in miner_ids:
-        pattern = str(run_dir / "shadow.data" / "hosts" / mid / "monerod*.stdout")
-        files = monerod_stdout_files(pattern)
+        files = daemon_log_files(run_dir, mid)
         if not files:
             missing.append(mid)
             continue
         for f in files:
             raw.extend(parse_one_file(f, mid))
     if missing:
-        print(f"warning: no monerod stdout found for miner(s): {', '.join(missing)}",
+        print(f"warning: no daemon log found for miner(s): {', '.join(missing)}",
               file=sys.stderr)
     return raw
 
@@ -253,15 +240,15 @@ def assign_regimes(accepted: list, join_time) -> None:
 
 def count_relay_rejections(run_dir: Path) -> int:
     count = 0
-    pattern = str(run_dir / "shadow.data" / "hosts" / "relay-*" / "monerod*.stdout")
-    for f in monerod_stdout_files(pattern):
-        try:
-            with open_text(f) as fh:
-                for line in fh:
-                    if REJECT.search(line):
-                        count += 1
-        except OSError:
-            continue
+    for host in daemon_hosts(run_dir, "relay-*"):
+        for f in daemon_log_files(run_dir, host):
+            try:
+                with open_text(f) as fh:
+                    for line in fh:
+                        if REJECT.search(line):
+                            count += 1
+            except OSError:
+                continue
     return count
 
 
@@ -774,7 +761,7 @@ def render_report(run_id, cfg, join_time, join_source, hour_rows, regime_table,
 
     # (e) relay PoW rejections
     lines.append("## (e) Relay PoW rejections")
-    lines.append(f"Total 'does not have enough proof of work' / 'verification failed' lines on relay-* stdout: {reject_count}")
+    lines.append(f"Total 'does not have enough proof of work' / 'verification failed' lines on relay-* daemon logs: {reject_count}")
     lines.append("")
 
     # (f) summary.txt facts
@@ -896,7 +883,8 @@ def main() -> int:
     raw = parse_all_miners(run_dir, miners.keys())
     accepted = build_accepted(raw)
     if not accepted:
-        print(f"error: zero accepted blocks found under {run_dir}/shadow.data/hosts/*/monerod*.stdout",
+        print(f"error: zero accepted blocks found under {run_dir}/daemon_logs/monero-*/bitmonero.log "
+              f"or {run_dir}/shadow.data/hosts/*/monerod*.stdout",
               file=sys.stderr)
         return 2
     attach_intervals(accepted)
