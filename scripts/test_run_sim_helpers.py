@@ -765,3 +765,40 @@ def test_cpu_plan_cli_counts_shadow_config_hosts(capsys):
     rc, out = _run(capsys, ['cpu-plan', '--shadow-config', 'tests/golden/quickstart.yaml'])
     cpus, workers, note = out.rstrip('\n').split('\t')
     assert rc == 0 and 1 <= int(workers) <= 18
+
+
+def test_rewrite_general_key_sets_and_overrides(tmp_path):
+    import yaml
+    src, dest = tmp_path / 'in.yaml', tmp_path / 'out.yaml'
+    src.write_text('general:\n  stop_time: 1h\n  daemon_stdout: discard\n')
+    args = build_parser().parse_args(['rewrite-general-key', '--config', str(src),
+                                      '--key', 'daemon_stdout', '--value', 'keep',
+                                      '--dest', str(dest)])
+    assert args.func(args) == 0
+    general = yaml.safe_load(dest.read_text())['general']
+    assert general == {'stop_time': '1h', 'daemon_stdout': 'keep'}
+
+
+def test_rewrite_general_key_creates_general(tmp_path):
+    import yaml
+    src, dest = tmp_path / 'in.yaml', tmp_path / 'out.yaml'
+    src.write_text('agents: {}\n')
+    args = build_parser().parse_args(['rewrite-general-key', '--config', str(src),
+                                      '--key', 'daemon_stdout', '--value', 'keep',
+                                      '--dest', str(dest)])
+    assert args.func(args) == 0
+    assert yaml.safe_load(dest.read_text())['general'] == {'daemon_stdout': 'keep'}
+
+
+def test_general_key_prints_value_or_default(tmp_path, capsys):
+    src = tmp_path / 'in.yaml'
+    src.write_text('general:\n  daemon_stdout: keep\n')
+    bare = tmp_path / 'bare.yaml'
+    bare.write_text('agents: {}\n')
+    base = ['general-key', '--key', 'daemon_stdout']
+    rc, out = _run(capsys, base + ['--config', str(src)])
+    assert rc == 0 and out == 'keep\n'
+    rc, out = _run(capsys, base + ['--config', str(bare), '--default', 'discard'])
+    assert rc == 0 and out == 'discard\n'
+    rc, out = _run(capsys, base + ['--config', str(bare)])
+    assert rc == 0 and out == '\n'

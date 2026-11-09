@@ -120,6 +120,26 @@ def cmd_rewrite_daemon_data_dir(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_rewrite_general_key(args: argparse.Namespace) -> int:
+    """Read a config YAML, set general.<key> = <value>, write to dest."""
+    import yaml
+    with open(args.config) as f:
+        cfg = yaml.safe_load(f)
+    cfg.setdefault('general', {})[args.key] = args.value
+    with open(args.dest, 'w') as f:
+        yaml.dump(cfg, f, default_flow_style=False, sort_keys=False)
+    return 0
+
+
+def cmd_general_key(args: argparse.Namespace) -> int:
+    """Print general.<key> from a config YAML, else --default, else empty."""
+    import yaml
+    with open(args.config) as f:
+        cfg = yaml.safe_load(f)
+    print((cfg.get('general') or {}).get(args.key, args.default))
+    return 0
+
+
 def cmd_extract_stop_time(args: argparse.Namespace) -> int:
     """Print the raw `general.stop_time` value from a config YAML.
 
@@ -1501,6 +1521,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_rd.add_argument('--daemon-data-dir', required=True)
     p_rd.add_argument('--dest', required=True)
     p_rd.set_defaults(func=cmd_rewrite_daemon_data_dir)
+
+    # rewrite-general-key
+    p_rk = sub.add_parser(
+        'rewrite-general-key',
+        help='Read config YAML, set general.<key> = <value>, write to dest.',
+    )
+    p_rk.add_argument('--config', required=True)
+    p_rk.add_argument('--key', required=True)
+    p_rk.add_argument('--value', required=True)
+    p_rk.add_argument('--dest', required=True)
+    p_rk.set_defaults(func=cmd_rewrite_general_key)
+
+    # general-key
+    p_gk = sub.add_parser(
+        'general-key',
+        help='Print general.<key> from a config YAML (else --default, else empty).',
+    )
+    p_gk.add_argument('--config', required=True)
+    p_gk.add_argument('--key', required=True)
+    p_gk.add_argument('--default', default='')
+    p_gk.set_defaults(func=cmd_general_key)
 
     # extract-stop-time
     p_st = sub.add_parser(
