@@ -76,4 +76,6 @@ historical.
   `daemon_stdout: keep` because `dot-claude/campaign8/tail_check.py` and the
   `campaign9/` scripts read `monerod*.stdout`. The same lines are in
   `daemon_logs/monero-<host>/bitmonero.log`, and `scripts/daemon_output.py`
-  finds either. Drop the pins once those scripts are ported.
+  finds either. The matrix specs under `configs/matrix/` that use a core base config
+  (`test_configs/selfish_micro.yaml`, `selfish_scaled_mid.yaml`) carry the same pin in
+  their `general:` block. Drop the pins once those scripts are ported.

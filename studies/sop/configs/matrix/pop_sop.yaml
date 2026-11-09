@@ -30,3 +30,5 @@ axes:
       relays: {daemon: monerod-sim, daemon_options: {sim-share-or-perish: true}}
     exact:
       honest: {daemon_options: {sim-publish-or-perish: true, sim-pop-uncles-header: true, sim-pop-det-tie: true}}
+general:
+  daemon_stdout: keep

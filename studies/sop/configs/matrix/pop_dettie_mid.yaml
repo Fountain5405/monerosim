@@ -21,3 +21,5 @@ axes:
     es_r2:  {attacker: {attributes: {strategy: eyal_sirer, release_lead: "2"}}}
   countermeasure:
     dettie: {honest: {daemon_options: {sim-publish-or-perish: true, sim-pop-det-tie: true}}}
+general:
+  daemon_stdout: keep

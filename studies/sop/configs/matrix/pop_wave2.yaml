@@ -20,3 +20,5 @@ axes:
 exclude:
   - {strategy: honest, countermeasure: pop}
   - {strategy: honest, countermeasure: pop_det}
+general:
+  daemon_stdout: keep
