@@ -79,3 +79,10 @@ historical.
   that read `monerod*.stdout` are ported; on archived 2026-10 runs they give
   the originals' output. The configs carry no `daemon_stdout` pin. Live copies
   of those drivers outside git need the same port (`SWITCHOVER.md`).
+  Checked with `sop_knob_smoke` on the build box, both cells per mode: under
+  discard (runs `20261109_122558`, `20261109_124507`) the daemons wrote 0 bytes
+  of stdout, all 12 logged the armed line, the notify cell logged notify lines,
+  the health check passed and every in-git reader ran. A keep pair
+  (`20261109_130424`, `20261109_132315`) gave 84 and 77 blocks against discard's
+  75 and 75, within the spread of keep's own two cells; the ported `knob_gate.sh`
+  matched the original on it.
