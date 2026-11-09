@@ -46,8 +46,9 @@ hosts:
     network_node_id: 0
     ip_addr: 3.0.0.11
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-miner-001
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -161,8 +162,9 @@ hosts:
     network_node_id: 200
     ip_addr: 2.0.0.10
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-miner-002
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -276,8 +278,9 @@ hosts:
     network_node_id: 500
     ip_addr: 1.0.0.10
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-miner-003
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -391,8 +394,9 @@ hosts:
     network_node_id: 800
     ip_addr: 177.0.0.10
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-miner-004
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -506,8 +510,9 @@ hosts:
     network_node_id: 1000
     ip_addr: 41.0.0.10
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-miner-005
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -646,8 +651,9 @@ hosts:
     network_node_id: 1100
     ip_addr: 176.9.0.187
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-monero-seed-001
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -693,8 +699,9 @@ hosts:
     network_node_id: 1
     ip_addr: 88.198.163.90
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-monero-seed-002
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -740,8 +747,9 @@ hosts:
     network_node_id: 201
     ip_addr: 192.99.8.110
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-monero-seed-003
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -787,8 +795,9 @@ hosts:
     network_node_id: 501
     ip_addr: 37.187.74.171
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-monero-seed-004
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -834,8 +843,9 @@ hosts:
     network_node_id: 801
     ip_addr: 88.99.195.15
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-monero-seed-005
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -881,8 +891,9 @@ hosts:
     network_node_id: 1001
     ip_addr: 5.104.84.64
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-monero-seed-006
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -928,8 +939,9 @@ hosts:
     network_node_id: 1101
     ip_addr: 123.0.0.10
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-relay-001
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -1000,8 +1012,9 @@ hosts:
     network_node_id: 2
     ip_addr: 6.0.0.10
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-user-01
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -1097,8 +1110,9 @@ hosts:
     network_node_id: 202
     ip_addr: 25.0.0.10
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-user-02
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -1194,8 +1208,9 @@ hosts:
     network_node_id: 502
     ip_addr: 27.0.0.10
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-user-03
       - --log-file=TMPDIR/bitmonero.log
       - --regtest

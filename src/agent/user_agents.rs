@@ -73,6 +73,8 @@ pub struct UserAgentProcessContext<'a> {
     pub mining: crate::config::MiningConfig,
     /// Block-reward schedule (stock vs tail emission).
     pub emission: crate::config::EmissionConfig,
+    /// Whether daemon stdout is discarded (via a generated wrapper) or kept.
+    pub daemon_stdout: crate::config::DaemonStdout,
 }
 
 /// Process user agents
@@ -428,6 +430,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
         turnover,
         mining,
         emission,
+        daemon_stdout,
     } = ctx;
 
     // Filter agents that have daemon or wallet (user agents, not script-only)
@@ -1342,15 +1345,16 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                 // Direct launch — Shadow execs monerod itself, so SIGTERM at
                 // shutdown_time goes straight to it. Data directory cleanup
                 // is handled pre-simulation by main.rs.
-                processes.push(crate::shadow::ShadowProcess {
-                    path: daemon_binary_path,
-                    args: crate::shadow::ProcessArgs::List(daemon_args),
-                    environment: daemon_env,
+                processes.push(crate::process::daemon_launch::daemon_process(
+                    scripts_dir,
+                    daemon_stdout,
+                    daemon_binary_path,
+                    daemon_args,
+                    daemon_env,
                     start_time,
                     shutdown_time,
-                    shutdown_signal: None,
                     expected_final_state,
-                });
+                )?);
             }
         } else if has_local_daemon {
             // Simple daemon configuration (single binary)
@@ -1501,28 +1505,30 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                             ),
                             None => (None, Some(ExpectedFinalState::Running)),
                         };
-                        processes.push(crate::shadow::ShadowProcess {
-                            path: daemon_binary_path.clone(),
-                            args: crate::shadow::ProcessArgs::List(daemon_args.clone()),
-                            environment: daemon_env.clone(),
-                            start_time: format!("{}s", start),
+                        processes.push(crate::process::daemon_launch::daemon_process(
+                            scripts_dir,
+                            daemon_stdout,
+                            daemon_binary_path.clone(),
+                            daemon_args.clone(),
+                            daemon_env.clone(),
+                            format!("{}s", start),
                             shutdown_time,
-                            shutdown_signal: None,
                             expected_final_state,
-                        });
+                        )?);
                     }
                 }
                 None => {
                     // Direct launch — see phase-daemon comment above.
-                    processes.push(crate::shadow::ShadowProcess {
-                        path: daemon_binary_path,
-                        args: crate::shadow::ProcessArgs::List(daemon_args),
-                        environment: daemon_env,
-                        start_time: start_time_daemon.clone(),
-                        shutdown_time: None,
-                        shutdown_signal: None,
-                        expected_final_state: Some(ExpectedFinalState::Running),
-                    });
+                    processes.push(crate::process::daemon_launch::daemon_process(
+                        scripts_dir,
+                        daemon_stdout,
+                        daemon_binary_path,
+                        daemon_args,
+                        daemon_env,
+                        start_time_daemon.clone(),
+                        None,
+                        Some(ExpectedFinalState::Running),
+                    )?);
                 }
             }
         } // End of daemon configuration

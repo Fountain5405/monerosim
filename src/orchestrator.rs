@@ -902,6 +902,7 @@ pub fn generate_agent_shadow_config(
         turnover: config.general.turnover.as_ref(),
         mining: config.general.mining.clone(),
         emission: config.general.emission.clone(),
+        daemon_stdout: config.general.daemon_stdout,
     })?;
 
     // Calculate offset for script agents to avoid IP collisions
