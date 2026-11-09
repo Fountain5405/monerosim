@@ -1,14 +1,18 @@
 import re,glob,os,sys,statistics as st
 from datetime import datetime
+from pathlib import Path
+sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents
+                            if (p / "scripts" / "daemon_output.py").is_file())))
+from scripts.daemon_output import daemon_hosts, daemon_log_files, open_text  # noqa: E402
 R="/mnt/remote_spinny/20261024_monerosim_research_effort"
 cells=["es_stock_a030_f6_s1","es_stock_a035_f6_s1","es_stock_a045_f6_s1","es_stock_a045_f3_s1","share_sop_a045_f6_s1"]
 ts=lambda l:datetime.strptime(l[:23],"%Y-%m-%d %H:%M:%S.%f")
-def log(d,h):
-    fs=sorted(glob.glob(f"{d}/shadow.data/hosts/{h}/monerod*.stdout"),key=os.path.getsize); return fs[-1] if fs else None
+def lines(d,h):
+    for f in daemon_log_files(d,h):
+        with open_text(f) as fh: yield from fh
 def parse(d,h):
-    F={};Rc={};f=log(d,h)
-    if not f: return F,Rc
-    for l in open(f,errors="replace"):
+    F={};Rc={}
+    for l in lines(d,h):
         if "Found block" in l:
             m=re.search(r"<([0-9a-f]{64})> at height (\d+)",l)
             if m:

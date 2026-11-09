@@ -1,4 +1,6 @@
 #!/bin/bash
+# Daemon output is read from the daemon logs through scripts/daemon_output.py (2026-11-09:
+# daemon stdout is discarded by default; the helper also reads older archives' stdout).
 # check_gamma.sh [--wait S] <box> <cell>: early check of a sop_v4_gamma_72h cell: progress, daemons,
 # the bridges' placement (honest-002 + attacker-bridge on 1200/1201, attacker-bridge-2 + honest-001 on 0),
 # the attacker's bridge switches ("read bridge -> bridge N"), its releases, and honest-002's blocks so far.
@@ -16,4 +18,4 @@ PY
 a=\$(grep -la SelfishMinerAgent \$d/shadow.data/hosts/attacker-miner/bash.*.stdout 2>/dev/null | head -1)
 [ -n \"\$a\" ] && echo \"attacker: bridge switches=\$(grep -ac 'read bridge ->' \$a) reveals=\$(grep -a ' - attacker-miner - ' \$a | grep -cE ': reveal fork=') publishes=\$(grep -a ' - attacker-miner - ' \$a | grep -cE ': publish fork=') errors=\$(grep -acE 'Traceback|Error' \$a)\"
 for h in honest-001 honest-002; do f=\$(ls -S \$d/shadow.data/hosts/\$h/bash.*.stdout 2>/dev/null | head -1); echo \"\$h blocks found: \$(grep -ac 'Block generated\|block found\|Found block' \"\$f\" 2>/dev/null)  errors: \$(grep -acE 'Traceback|Error' \"\$f\" 2>/dev/null)\"; done
-echo \"SoP armed: \$(for h in \$d/shadow.data/hosts/*/; do grep -rhoam1 --include='*.stdout' -E 'SIM-SoP: weight table armed \([^)]*\)' \$h 2>/dev/null | head -1; done | sort | uniq -c | tr '\n' ' ')\""
+echo \"SoP armed: \$(for h in \$(venv/bin/python -m scripts.daemon_output hosts \$d); do venv/bin/python -m scripts.daemon_output cat \$d \$h | grep -aom1 -E 'SIM-SoP: weight table armed \([^)]*\)'; done | sort | uniq -c | tr '\n' ' ')\""
