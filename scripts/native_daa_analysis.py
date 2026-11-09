@@ -132,7 +132,7 @@ def load_config(cfg_path: Path) -> dict:
 # ----------------------------------------------------------------------
 # Block-log parsing
 # ----------------------------------------------------------------------
-def parse_one_file(path: str, miner_id: str) -> list:
+def parse_one_file(path: Path, miner_id: str) -> list:
     """Return raw (unmerged, undeduped) FOUND entries for one daemon log file,
     with entries that a subsequent STALE line marks as a lost race/stale
     template flagged stale=True. Never raises on a malformed line.

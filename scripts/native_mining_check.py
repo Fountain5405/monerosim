@@ -31,7 +31,7 @@ REJECT = re.compile(r"does not have enough proof of work|verification failed")
 
 def parse_found(path):
     out = []
-    with open(path, errors="replace") as f:
+    with open_text(path) as f:
         for line in f:
             m = FOUND.match(line)
             if m:
