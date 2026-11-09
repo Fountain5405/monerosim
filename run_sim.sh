@@ -1277,7 +1277,7 @@ build_and_generate() {
     {
         echo "recorded_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo "clock_mode: ${CLOCK_MODE:-default}"
-        echo "daemon_stdout: $(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" general-key --config "$CONFIG" --key daemon_stdout --default discard)"
+        echo "daemon_stdout: $DAEMON_STDOUT_EFFECTIVE"
         if _head=$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null); then
             echo "commit: $_head"
             _dirty=$(git -C "$SCRIPT_DIR" status --porcelain --untracked-files=no 2>/dev/null)
@@ -1329,6 +1329,15 @@ build_and_generate() {
         exit 1
     fi
 
+    # Shadow validates only the -quiet wrapper, so a mistyped daemon binary
+    # would otherwise fail at its start time inside the simulation.
+    local bad_binaries
+    if ! bad_binaries=$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" check-wrapped-binaries \
+            --shadow-config "$SHADOW_OUTPUT/shadow_agents.yaml"); then
+        while IFS= read -r line; do log_err "$line"; done <<< "$bad_binaries"
+        exit 1
+    fi
+
     # Resolve the ACTUAL paths the generator baked in — a YAML config that
     # sets general.daemon_data_dir/shared_dir explicitly, or --ramdisk's
     # config rewrite, overrides our env defaults. Then breadcrumb them for
@@ -1353,7 +1362,7 @@ build_and_generate() {
         echo "MONEROSIM_DAEMON_DATA_DIR=\"$DAEMON_DATA_BASE\""
         echo "MONEROSIM_SHARED_DIR=\"$SHARED_DIR\""
         echo "MONEROSIM_CLOCK_MODE=\"${CLOCK_MODE:-default}\""
-        echo "MONEROSIM_DAEMON_STDOUT=\"$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" general-key --config "$CONFIG" --key daemon_stdout --default discard)\""
+        echo "MONEROSIM_DAEMON_STDOUT=\"$DAEMON_STDOUT_EFFECTIVE\""
     } > "$SHADOW_OUTPUT/run_env.sh"
 }
 
@@ -2454,6 +2463,13 @@ main() {
     preflight_checks
     setup_ramdisk
     setup_daemon_stdout
+    # The mode the generator will see (CONFIG is the rewritten copy if --daemon-stdout was given).
+    DAEMON_STDOUT_EFFECTIVE=$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" general-key --config "$CONFIG" --key daemon_stdout --default discard 2>/dev/null) \
+        || DAEMON_STDOUT_EFFECTIVE=discard
+    if [[ "$DAEMON_STDOUT_EFFECTIVE" == discard ]]; then
+        rotation_warning=$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" check-log-rotation --config "$CONFIG" 2>/dev/null || true)
+        [[ -n "$rotation_warning" ]] && log_warn "$rotation_warning"
+    fi
     build_and_generate
     run_simulation
     if [[ "$NO_ARCHIVE" == true ]]; then
