@@ -152,7 +152,8 @@ scratch_check_space() {
 
 # ---- live watch: free space, rolling fill rate, grow ladder ----
 SCRATCH_SAMPLES=(); SCRATCH_LAST_ATTEMPT=0; SCRATCH_GIVE_UP=false
-SCRATCH_STATUS_LINE=""; SCRATCH_BANNER=""
+SCRATCH_STATUS_LINE=""; SCRATCH_BANNER=""; SCRATCH_PROMPTED=false
+SCRATCH_PRINTED_BANNER=""; SCRATCH_PRINTED_AT=0
 
 scratch_log() { printf '[scratch %s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$ARCHIVE_DIR/monerosim.log"; }
 
@@ -160,6 +161,7 @@ scratch_log() { printf '[scratch %s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
 # banner and a marker file for the owner. Never configures sudo.
 scratch_try_grow() {
     local cmd=("$SCRIPT_DIR/scripts/zfs_scratch.sh" grow "+${1}G" --pool "$SCRATCH_POOL") rc=0
+    SCRATCH_PROMPTED=false
     "${cmd[0]}" --dry-run "${cmd[@]:1}" >/dev/null 2>&1 || rc=$?
     if (( rc == 3 )); then
         SCRATCH_GIVE_UP=true
@@ -170,6 +172,7 @@ scratch_try_grow() {
     if sudo -n "${cmd[@]}" >/dev/null 2>&1; then scratch_log "grew the pool by ${1}G"; return 0; fi
     if scratch_is_tty; then
         scratch_log "sudo -n refused; prompting: sudo ${cmd[*]}"
+        SCRATCH_PROMPTED=true
         if sudo "${cmd[@]}"; then scratch_log "grew the pool by ${1}G"; return 0; fi
     fi
     SCRATCH_BANNER="Scratch pool low. Run: sudo ${cmd[*]}"
@@ -209,7 +212,17 @@ scratch_watch_tick() {
         SCRATCH_LAST_ATTEMPT=$now
         remaining=$(( SCRATCH_EST_KB - (SCRATCH_FREE_AT_START_KB - free) )); (( remaining < 0 )) && remaining=0
         g=$(( (remaining - free + 1048575) / 1048576 )); s=$(( (pool_kb / 10 + 1048575) / 1048576 ))
-        scratch_try_grow $(( g > s ? g : s ))
+        (( g < s )) && g=$s; (( g < 1 )) && g=1
+        scratch_try_grow "$g"
+    fi
+}
+
+# scratch_print_banner NOW: print the banner when it changed, or again after
+# 1800 s; print nothing when it is clear.
+scratch_print_banner() {
+    if [[ -z "$SCRATCH_BANNER" ]]; then SCRATCH_PRINTED_BANNER=""; return 0; fi
+    if [[ "$SCRATCH_BANNER" != "$SCRATCH_PRINTED_BANNER" ]] || (( $1 - SCRATCH_PRINTED_AT >= 1800 )); then
+        echo "$SCRATCH_BANNER"; SCRATCH_PRINTED_BANNER=$SCRATCH_BANNER; SCRATCH_PRINTED_AT=$1
     fi
 }
 
@@ -218,7 +231,7 @@ scratch_watch_tick() {
 start_scratch_watch() {
     while kill -0 "$1" 2>/dev/null; do
         scratch_watch_tick "$(date +%s)"
-        [[ -z "$SCRATCH_BANNER" ]] || echo "$SCRATCH_BANNER"
+        scratch_print_banner "$(date +%s)"
         sleep "$MONITOR_INTERVAL"
     done
 }

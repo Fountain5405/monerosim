@@ -257,6 +257,7 @@ wdef 100 200; SCRATCH_MIN_FREE=50G; tickf $T0 200; c=$SCRATCH_THRESHOLD_KB
 wdef 100 5; tickf $T0 5
 [[ "$(nsudo)" == 1 && "$(cat "$ST/sudo.log")" == "-n $GROW" ]] \
     && grep -q "^\[scratch 20[0-9-]*T[0-9:]*Z\] .*sudo -n" "$ARCHIVE_DIR/monerosim.log" \
+    && [[ $SCRATCH_PROMPTED == false ]] \
     && pass "grow_sudo_n_ok" || fail "grow_sudo_n_ok: $(cat "$ST/sudo.log") / $(cat "$ARCHIVE_DIR/monerosim.log" 2>&1)"
 
 tickf $((T0+300)) 5; n1=$(nsudo); tickf $((T0+600)) 5; n2=$(nsudo)
@@ -264,6 +265,7 @@ tickf $((T0+300)) 5; n1=$(nsudo); tickf $((T0+600)) 5; n2=$(nsudo)
 
 wdef 100 5; echo 1 > "$ST/sudo_n_rc"; scratch_is_tty() { return 0; }; tickf $T0 5
 [[ "$(cat "$ST/sudo.log")" == "-n $GROW"$'\n'"$GROW" && -z "$SCRATCH_BANNER" ]] \
+    && [[ $SCRATCH_PROMPTED == true ]] \
     && pass "interactive_when_tty" || fail "tty: $(cat "$ST/sudo.log")"
 
 wdef 100 5; echo 1 > "$ST/sudo_n_rc"; echo 1 > "$ST/sudo_rc"; scratch_is_tty() { return 0; }; tickf $T0 5
@@ -281,6 +283,18 @@ tickf $((T0+60)) 5; b2=$SCRATCH_BANNER; tickf $((T0+120)) 50
 wdef 100 5; echo 3 > "$ST/dry_rc"; tickf $T0 5; tickf $((T0+700)) 5; tickf $((T0+1400)) 5
 [[ ! -f "$ST/sudo.log" && "$SCRATCH_BANNER" == *"host disk"* && $SCRATCH_GIVE_UP == true ]] \
     && pass "host_full_gives_up" || fail "host_full: '$SCRATCH_BANNER' give_up $SCRATCH_GIVE_UP"
+
+SCRATCH_BANNER="x"; SCRATCH_PRINTED_BANNER=""; SCRATCH_PRINTED_AT=0
+o1=$(scratch_print_banner $T0); SCRATCH_PRINTED_BANNER=x; SCRATCH_PRINTED_AT=$T0
+o2=$(scratch_print_banner $((T0+30))); o3=$(scratch_print_banner $((T0+1800)))
+SCRATCH_BANNER=""; o4=$(scratch_print_banner $((T0+1830)))
+[[ "$o1" == x && -z "$o2" && "$o3" == x && -z "$o4" ]] \
+    && pass "banner_printed_on_change_or_30min" || fail "banner print '$o1' '$o2' '$o3' '$o4'"
+
+wdef 0 5; SCRATCH_EST_KB=$(gib 1); SCRATCH_FREE_AT_START_KB=$(gib 95); SCRATCH_MIN_FREE=50G
+echo 0 > "$ST/pool"; tickf $T0 5
+[[ "$(cat "$ST/sudo.log")" == "-n $FSD/scripts/zfs_scratch.sh grow +1G --pool monerosim-scratch" ]] \
+    && pass "grow_size_at_least_1G" || fail "g0: $(cat "$ST/sudo.log" 2>&1)"
 
 wdef 100 5; echo 1 > "$ST/sudo_n_rc"; echo 0 > "$ST/sudo_rc"
 sleep 2 & wp=$!
