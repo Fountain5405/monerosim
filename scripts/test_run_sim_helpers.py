@@ -458,6 +458,45 @@ def test_live_runs_tsv(tmp_path, capsys, monkeypatch):
     assert o[3] == "0" and o[5] == "-" and o[6] == "-" and o[7] == "tmp" and o[8] == "-"
 
 
+def _scratch_live_run(tmp_path, env_lines):
+    base = tmp_path / "archived_runs"
+    proc = tmp_path / "proc"
+    (proc / "4242").mkdir(parents=True)
+    run = base / "20260904_120000_a"
+    (run / "shadow_output").mkdir(parents=True)
+    (run / ".owner_pid").write_text("4242")
+    (run / "shadow_output" / "run_env.sh").write_text(env_lines)
+    (run / "input_config.yaml").write_text(
+        "general:\n  stop_time: 2h\n  parallelism: 2\n  fallback_seeds: \"off\"\nagents:\n  miner-001: {}\n"
+    )
+    return base, proc
+
+
+def test_live_runs_scratch_run_uses_the_log_ratio(tmp_path, capsys, monkeypatch):
+    import scripts.run_sim_helpers as helpers
+    base, proc = _scratch_live_run(tmp_path, 'MONEROSIM_SCRATCH="1"\n')
+    _scratch_archive(base, "20260903_120000_prev", log_mb=64, host_mb=64)
+    monkeypatch.setattr(helpers.run_dirs, "pid_alive", lambda pid, proc_root=None, start=None: (proc / str(pid)).exists())
+    _, out = _run(capsys, ["live-runs", "--archive-base", str(base), "--exclude-pid", "1",
+                           "--tmp-root", str(tmp_path / "tmp")])
+    est_kb = out.strip().split("\t")[5]
+    want, _, _ = helpers.estimate_disk_mb(str(base), 1, 0, 0, 1, 2.0, scratch=True)
+    assert est_kb == f"{want * 1024:.0f}"
+    plain, _, _ = helpers.estimate_disk_mb(str(base), 1, 0, 0, 1, 2.0)
+    assert want < plain
+
+
+def test_live_runs_other_filesystem_reserves_nothing(tmp_path, capsys, monkeypatch):
+    import scripts.run_sim_helpers as helpers
+    base, proc = _scratch_live_run(tmp_path, 'MONEROSIM_RUN_ID="x"\n')
+    monkeypatch.setattr(helpers.run_dirs, "pid_alive", lambda pid, proc_root=None, start=None: (proc / str(pid)).exists())
+    monkeypatch.setattr(helpers, "_same_fs", lambda a, b: False)
+    _, out = _run(capsys, ["live-runs", "--archive-base", str(base), "--exclude-pid", "1",
+                           "--tmp-root", str(tmp_path / "tmp")])
+    cols = out.strip().split("\t")
+    assert float(cols[5]) > 0 and cols[6] == "0" and cols[7] == "other-fs"
+
+
 def test_daemon_capabilities_miner_means_hashrate_set(tmp_path):
     """Review 2026-09-26: miner-ness must match the orchestrator (`hashrate`
     set), not a `miner-` name prefix — a relay called miner-observer-001 was

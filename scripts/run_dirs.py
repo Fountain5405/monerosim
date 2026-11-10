@@ -240,6 +240,10 @@ def list_live_runs(
             if pid is None or pid == exclude_pid or not pid_alive(pid, proc_root, owner_start(d)):
                 continue
             tmp = tmp_root / f"{TMP_PREFIX}{d.name}"
+            if not tmp.is_dir():
+                # A pool-linked run keeps its namespace on the pool; run_env.sh names it.
+                env_dir = read_run_env(d).get("MONEROSIM_DAEMON_DATA_DIR")
+                tmp = Path(env_dir) if env_dir else tmp
             found[d.name] = LiveRun(d.name, pid, "archive", d, tmp if tmp.is_dir() else None,
                                     run_id_started(d.name))
     if tmp_root.is_dir():

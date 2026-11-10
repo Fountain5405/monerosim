@@ -558,6 +558,10 @@ def cmd_estimate_disk_mb(args: argparse.Namespace) -> int:
     return 0
 
 
+def _same_fs(a: Path, b: Path) -> bool:
+    return os.stat(a).st_dev == os.stat(b).st_dev
+
+
 def cmd_live_runs(args: argparse.Namespace) -> int:
     """One TSV line per live run_sim.sh run on this box other than --exclude-pid.
 
@@ -566,6 +570,8 @@ def cmd_live_runs(args: argparse.Namespace) -> int:
     Consumed by check_disk_space() in run_sim.sh to reserve the other runs'
     projected growth before comparing free space with this run's estimate.
     Numeric columns are whole KB (run_sim.sh does integer arithmetic on them).
+    A run on another filesystem than --archive-base (a scratch-pool run, or a
+    host run seen from the pool) reserves nothing: remaining 0, source other-fs.
     """
     runs = run_dirs.list_live_runs(
         Path(args.archive_base), tmp_root=Path(args.tmp_root), exclude_pid=args.exclude_pid,
@@ -584,6 +590,7 @@ def cmd_live_runs(args: argparse.Namespace) -> int:
         if r.tmp_dir:
             used_kb += _disk_kb(str(r.tmp_dir))
         est_kb = rem_kb = par = None
+        source = r.source
         cfg_path = r.run_dir / 'input_config.yaml' if r.run_dir else None
         if cfg_path and cfg_path.is_file():
             try:
@@ -592,15 +599,18 @@ def cmd_live_runs(args: argparse.Namespace) -> int:
                 est_mb, _, _ = estimate_disk_mb(
                     args.archive_base, c['miners'], c['users'], c['relays'], hosts,
                     max(1.0, c['sim_hours']),
+                    scratch=bool(run_dirs.read_run_env(r.run_dir).get('MONEROSIM_SCRATCH')),
                 )
                 est_kb = est_mb * 1024
                 rem_kb = max(0.0, est_kb - used_kb)
+                if not _same_fs(r.run_dir.resolve(), Path(args.archive_base)):
+                    rem_kb, source = 0.0, 'other-fs'
                 par = c['parallelism']
             except Exception:
                 est_kb = rem_kb = par = None
         print('\t'.join([
             r.run_id, str(r.pid), str(elapsed), str(daemons), f'{used_kb:.0f}',
-            fmt(est_kb), fmt(rem_kb), r.source, '-' if par is None else str(par),
+            fmt(est_kb), fmt(rem_kb), source, '-' if par is None else str(par),
         ]))
     return 0
 
