@@ -170,6 +170,13 @@ fresh; record; : > "$T/pool"; echo /other/pool.img > "$T/vdev"; run grow +10G
 check "rc 1" '[[ $RC -eq 1 ]]'
 check "no fallocate or online" '! calls | grep -qE "^(fallocate|zpool online)"'
 
+echo "grow_accepts_vdev_listed_through_a_symlink"
+fresh; record; : > "$T/pool"; rm -f "$T/lnk"; ln -s "$T" "$T/lnk"; echo "$T/lnk/p.img" > "$T/vdev"
+run grow +10G
+check "rc 0" '[[ $RC -eq 0 ]]'
+check "extends the file" 'calls | grep -q "^fallocate "'
+rm -f "$T/lnk"
+
 echo "bad_pool_name"
 fresh; run "${CREATE[@]}" --pool ../evil
 check "rc 2" '[[ $RC -eq 2 ]]'

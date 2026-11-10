@@ -46,8 +46,13 @@ need_tools(){ command -v zpool >/dev/null && command -v zfs >/dev/null || die "z
 pool_exists(){ zpool list -H -o name "$POOL" >/dev/null 2>&1; }
 # is_vdev FILE: rc 0 when FILE (canonical) is a vdev of $POOL.
 is_vdev(){
-  local real out; real=$(readlink -f "$1"); out=$(zpool list -vHP -o name "$POOL" 2>/dev/null) || return 1
-  sed 's/^[[:space:]]*//' <<<"$out" | grep -qxF -- "$real"
+  # zpool prints a vdev by the path it was created with, so resolve both sides.
+  local real out p; real=$(readlink -f "$1"); out=$(zpool list -vHP -o name "$POOL" 2>/dev/null) || return 1
+  while IFS= read -r p; do
+    p=${p#"${p%%[![:space:]]*}"}
+    [[ $p == /* && "$(readlink -f "$p")" == "$real" ]] && return 0
+  done <<<"$out"
+  return 1
 }
 avail_bytes(){ echo $(( $(df --output=avail -k "$1" | tail -n 1) * 1024 )); }
 # reserve_check <dir> <added-bytes>: exit 3 if the host fs would drop under 50 GiB
