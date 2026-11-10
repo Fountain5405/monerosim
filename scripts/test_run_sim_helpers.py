@@ -363,6 +363,65 @@ def test_estimate_disk_mb_defaults_without_history(tmp_path):
     assert est_mb == pytest.approx((4.0 + 2.0 + 1.25) * 1.2)
 
 
+def _scratch_archive(base, name, *, log_mb=8, host_mb=8, chain_mb=2, sparse=False, gz=False):
+    run = _archive(base, name, host_kb=1)
+    host = run / "shadow.data" / "hosts" / "miner-001" / "bash.1000.stdout"
+    host.write_bytes(b"")
+    if not sparse:
+        host.write_bytes(b"x" * host_mb * 1024 * 1024)
+    log_dir = run / "daemon_logs" / "monero-miner-001"
+    log_dir.mkdir(parents=True)
+    log = log_dir / ("bitmonero.log.gz" if gz else "bitmonero.log")
+    if sparse:
+        with open(log, "wb") as f:
+            f.truncate(log_mb * 1024 * 1024)
+    else:
+        log.write_bytes(b"x" * log_mb * 1024 * 1024)
+    chain = run / "blockchain" / "monero-miner-001"
+    chain.mkdir(parents=True)
+    (chain / "data.mdb").write_bytes(b"x" * chain_mb * 1024 * 1024)
+    return run
+
+
+def test_estimate_disk_mb_scratch_divides_logs_not_chain(tmp_path):
+    _scratch_archive(tmp_path, "20260904_120000_a")
+    est, rates, _ = estimate_disk_mb(str(tmp_path), 1, 0, 0, 1, 10.0, scratch=True)
+    assert rates["miner"] == pytest.approx((16 / 8 + 2) / 2, rel=0.05)
+    assert est == pytest.approx(2.0 * 10 * 1.2, rel=0.05)
+
+
+def test_estimate_disk_mb_scratch_measures_logs_by_apparent_size(tmp_path):
+    _scratch_archive(tmp_path, "20260904_120000_a", sparse=True, chain_mb=0)
+    _, scratch_rates, _ = estimate_disk_mb(str(tmp_path), 1, 0, 0, 1, 1.0, scratch=True)
+    _, plain_rates, _ = estimate_disk_mb(str(tmp_path), 1, 0, 0, 1, 1.0)
+    assert scratch_rates["miner"] == pytest.approx(1.0 / 2, rel=0.05)  # 8 MiB / 8 over 2h
+    assert plain_rates["miner"] < 0.01
+
+
+def test_estimate_disk_mb_scratch_skips_gzipped_archives(tmp_path):
+    _scratch_archive(tmp_path, "20260904_120000_old", log_mb=8, host_mb=0, chain_mb=0)
+    _scratch_archive(tmp_path, "20260904_130000_gz", log_mb=1, host_mb=0, chain_mb=0, gz=True)
+    _, rates, source = estimate_disk_mb(str(tmp_path), 1, 0, 0, 1, 1.0, scratch=True)
+    assert source == "learned from previous run"
+    assert rates["miner"] == pytest.approx(8 / 8 / 2, rel=0.05)
+
+
+def test_estimate_disk_mb_scratch_defaults_undivided(tmp_path):
+    est, _, source = estimate_disk_mb(str(tmp_path), 1, 1, 1, 3, 1.0, scratch=True)
+    assert source == "default estimates"
+    assert est == pytest.approx((4.0 + 2.0 + 1.25) * 1.2)
+
+
+def test_estimate_disk_mb_cli_scratch_reports_ratio(tmp_path, capsys):
+    from scripts.run_sim_helpers import main
+    args = ["estimate-disk-mb", "--archive-dir", str(tmp_path), "--num-miners", "1",
+            "--num-users", "0", "--num-relays", "0", "--num-hosts", "1", "--sim-hours", "1"]
+    assert main(args + ["--scratch"]) == 0
+    assert capsys.readouterr().err.strip().endswith("|LOG_RATIO:8")
+    assert main(args) == 0
+    assert "LOG_RATIO" not in capsys.readouterr().err
+
+
 def test_live_runs_tsv(tmp_path, capsys, monkeypatch):
     import scripts.run_sim_helpers as helpers
     base = tmp_path / "archived_runs"
