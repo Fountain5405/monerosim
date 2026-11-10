@@ -19,6 +19,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/scripts/log_lib.sh"
 
 # shellcheck source=scripts/run_dir_lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/scripts/run_dir_lib.sh"
+# shellcheck source=scripts/scratch_lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/scripts/scratch_lib.sh"
 
 # Script location
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -60,6 +62,13 @@ NO_ARCHIVE=false          # if true, skip the post-sim archive step (shadow.data
 ALLOW_SHARED_PATHS=false  # if true, proceed even when a pinned shared/daemon dir is already in use
 NO_CLEAN=false            # if true, skip the daemon-data-dir cleanup so the user can dig
                           # through raw blockchain DBs / config files / etc. by hand.
+SCRATCH_REQUEST=""        # --zfs-scratch: "" = off, "env" = $MONEROSIM_SCRATCH, else a mountpoint
+SCRATCH_MOUNT=""          # resolved pool mountpoint (scripts/scratch_lib.sh)
+SCRATCH_POOL=""
+SCRATCH_LINK_BASE=""      # where archived_runs/<id> links to the run on the pool
+RUN_TMP_ROOT="/tmp"       # parent of monerosim-<run_id>/; on the pool under --zfs-scratch
+SCRATCH_MIN_FREE=""       # --zfs-scratch-min-free
+SCRATCH_IGNORE_SPACE=false
 
 usage() {
     cat <<'EOF'
@@ -119,6 +128,11 @@ Options:
                          omit to auto-size from estimated chain growth.
                          Requires sudo. Cleaned up after shadow exits, even if
                          you Ctrl-C run_sim.sh in the meantime.
+  --zfs-scratch [MOUNTPOINT]   Run on a file-backed ZFS scratch pool (scripts/zfs_scratch.sh);
+                         MOUNTPOINT defaults to $MONEROSIM_SCRATCH. Exits 1 if the
+                         pool is not mounted. Not with --ramdisk.
+  --zfs-scratch-min-free SIZE   Keep SIZE free on the pool (e.g. 50G).
+  --zfs-scratch-ignore-space    Proceed even if the pool looks too small.
   --no-monitor           Skip live progress display
   --analyze              Run post-simulation analysis (off by default)
   --no-build             Skip cargo build (use existing binary)
@@ -145,13 +159,13 @@ Options:
                          data directories (blockchain LMDB, monerod config,
                          and — with --no-archive also — bitmonero.log and
                          peerlist_dump.jsonl files)
-                         remain under the run's /tmp/monerosim-<runid>/ dir
+                         remain under the run's /tmp/monerosim-<runid>/ dir (on the pool under --zfs-scratch)
                          for you to inspect by hand (marked with .keep so
                          later launches' stale-run sweep leaves it alone).
                          Can occupy tens of GB; rm -rf it when you're done.
 
 Concurrency: every run lives in its own archived_runs/<run_id>/ (shadow.data,
-shadow_output, logs) and its own /tmp/monerosim-<run_id>/ daemon namespace, so
+shadow_output, logs) and its own /tmp/monerosim-<run_id>/ daemon namespace (on the pool under --zfs-scratch), so
 any number of runs can be launched concurrently FROM THIS CHECKOUT. Preflight
 lists the other live runs and reserves their projected disk growth.
   --help                 Show help
@@ -263,6 +277,18 @@ while [[ $# -gt 0 ]]; do
                 shift
             fi
             ;;
+        --zfs-scratch)
+            if [[ -n "${2:-}" && "$2" != -* ]]; then SCRATCH_REQUEST="$2"; shift 2
+            else SCRATCH_REQUEST="env"; shift; fi
+            ;;
+        --zfs-scratch-min-free)
+            SCRATCH_MIN_FREE="$2"
+            shift 2
+            ;;
+        --zfs-scratch-ignore-space)
+            SCRATCH_IGNORE_SPACE=true
+            shift
+            ;;
         --help|-h)
             usage
             ;;
@@ -297,6 +323,9 @@ if [[ "$KSM_OPTIN" == true && "${MONEROSIM_KSM_ACTIVE:-0}" != "1" ]]; then
     exec python3 "$ksm_wrapper" "$0" "${ORIG_ARGS[@]}"
 fi
 
+scratch_check_flags
+[[ -n "$SCRATCH_REQUEST" ]] && resolve_scratch   # mount check before anything is created
+
 # Defaults
 [[ -z "$ARCHIVE_BASE" ]] && ARCHIVE_BASE="${MONEROSIM_ARCHIVE_BASE:-$SCRIPT_DIR/archived_runs}"
 # Canonicalise now (not just when the run directory is created): every
@@ -312,6 +341,7 @@ if [[ -n "$DATA_BASE" ]]; then
     mkdir -p "$DATA_BASE"
     DATA_BASE=$(readlink -f "$DATA_BASE")
 fi
+[[ -n "$SCRATCH_MOUNT" ]] && scratch_place_data
 if [[ -z "$RUN_NAME" ]]; then
     # Derive from config filename: test_configs/20260305.yaml -> 20260305
     RUN_NAME=$(basename "$CONFIG" .yaml)
@@ -1100,6 +1130,11 @@ build_and_generate() {
     }
     RUN_DIR="$ARCHIVE_BASE/$RUN_ID"
     ARCHIVE_DIR="$RUN_DIR"
+    if [[ -n "${SCRATCH_LINK_BASE:-}" ]] && ! scratch_link_run "$RUN_DIR" "$RUN_ID"; then
+        log_err "Cannot link $SCRATCH_LINK_BASE/$RUN_ID (name taken)"
+        rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true
+        exit 1
+    fi
     if [[ -n "$RUN_DIR_FILE" ]]; then
         printf '%s\n' "$RUN_DIR" > "$RUN_DIR_FILE" \
             || log_warn "Could not write the run directory to --run-dir-file $RUN_DIR_FILE"
@@ -1126,7 +1161,7 @@ build_and_generate() {
     # exporting them here bakes the namespaced paths into every generated
     # daemon arg, wrapper script, and agent environment. Pre-set env vars win
     # so users can still pin custom locations.
-    RUN_TMP_DIR="/tmp/monerosim-${RUN_ID}"
+    RUN_TMP_DIR="$RUN_TMP_ROOT/monerosim-${RUN_ID}"
     export MONEROSIM_DAEMON_DATA_DIR="${MONEROSIM_DAEMON_DATA_DIR:-$RUN_TMP_DIR}"
     export MONEROSIM_SHARED_DIR="${MONEROSIM_SHARED_DIR:-$RUN_TMP_DIR/shared}"
     DAEMON_DATA_BASE="$MONEROSIM_DAEMON_DATA_DIR"
@@ -1143,7 +1178,7 @@ build_and_generate() {
     # invocation we can't reason about. Live concurrent runs are the point
     # of the namespacing.
     local stale opid stale_size
-    for stale in /tmp/monerosim-*/; do
+    for stale in "$RUN_TMP_ROOT"/monerosim-*/; do
         [[ -d "$stale" ]] || continue
         [[ "${stale%/}" == "$RUN_TMP_DIR" ]] && continue
         opid=$(cat "${stale}.owner_pid" 2>/dev/null || true)
@@ -1249,6 +1284,7 @@ build_and_generate() {
     {
         echo "recorded_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo "clock_mode: ${CLOCK_MODE:-default}"
+        [[ -n "$SCRATCH_MOUNT" ]] && echo "scratch: $SCRATCH_MOUNT"
         if _head=$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null); then
             echo "commit: $_head"
             _dirty=$(git -C "$SCRIPT_DIR" status --porcelain --untracked-files=no 2>/dev/null)
@@ -1324,6 +1360,7 @@ build_and_generate() {
         echo "MONEROSIM_DAEMON_DATA_DIR=\"$DAEMON_DATA_BASE\""
         echo "MONEROSIM_SHARED_DIR=\"$SHARED_DIR\""
         echo "MONEROSIM_CLOCK_MODE=\"${CLOCK_MODE:-default}\""
+        [[ -n "$SCRATCH_MOUNT" ]] && echo "MONEROSIM_SCRATCH=\"$SCRATCH_MOUNT\""
     } > "$SHADOW_OUTPUT/run_env.sh"
 }
 

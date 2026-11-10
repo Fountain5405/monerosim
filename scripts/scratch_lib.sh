@@ -1,0 +1,109 @@
+#!/bin/bash
+#
+# scratch_lib.sh - run_sim.sh --zfs-scratch: mount check, run placement, link.
+#
+# Sourced by run_sim.sh right after run_dir_lib.sh. Uses SCRIPT_DIR, ARCHIVE_BASE,
+# DATA_BASE and the SCRATCH_* globals declared there; tested by
+# scripts/test_scratch_pool.sh. Everything is a no-op without --zfs-scratch.
+
+# Guard against double-sourcing.
+if [[ -n "${MONEROSIM_SCRATCH_LIB_SOURCED:-}" ]]; then
+    return 0 2>/dev/null || exit 0
+fi
+MONEROSIM_SCRATCH_LIB_SOURCED=1
+
+scratch_is_tty() { [[ -t 0 ]]; }
+
+# scratch_check_flags: exit 1 on a flag combination that makes no sense.
+scratch_check_flags() {
+    if [[ -n "$SCRATCH_REQUEST" && -n "$RAMDISK_REQUEST" ]]; then
+        echo "Error: --zfs-scratch and --ramdisk are mutually exclusive" >&2
+        exit 1
+    fi
+    if [[ -z "$SCRATCH_REQUEST" && ( -n "$SCRATCH_MIN_FREE" || "$SCRATCH_IGNORE_SPACE" == true ) ]]; then
+        echo "Error: --zfs-scratch-min-free and --zfs-scratch-ignore-space need --zfs-scratch" >&2
+        exit 1
+    fi
+    if [[ -n "$SCRATCH_MIN_FREE" ]] && ! numfmt --from=iec "$SCRATCH_MIN_FREE" >/dev/null 2>&1; then
+        echo "Error: --zfs-scratch-min-free: cannot read size '$SCRATCH_MIN_FREE'" >&2
+        exit 1
+    fi
+}
+
+# scratch_fs_ok MOUNT: rc 0 when MOUNT is ZFS with compression on.
+scratch_fs_ok() {
+    local ds comp
+    [[ "$(stat -f -c %T "$1" 2>/dev/null || true)" == zfs ]] || return 1
+    ds=$(zfs list -H -o name "$1" 2>/dev/null || true)
+    [[ -n "$ds" ]] || return 1
+    comp=$(zfs get -H -o value compression "$ds" 2>/dev/null || true)
+    [[ -n "$comp" && "$comp" != off ]]
+}
+
+# scratch_record_pool MOUNT: print the pool whose record names MOUNT, if any.
+scratch_record_pool() {
+    local f
+    for f in "${ZFS_SCRATCH_ETC:-/etc/monerosim}"/scratch-*.conf; do
+        [[ -r "$f" ]] || continue
+        if [[ "$(sed -n 's/^MOUNT=//p' "$f")" == "$1" ]]; then
+            sed -n 's/^POOL=//p' "$f"
+            return 0
+        fi
+    done
+}
+
+# resolve_scratch: verify the pool is mounted BEFORE anything is created,
+# then point the archive base and the per-run /tmp namespace at it.
+resolve_scratch() {
+    local mnt="$SCRATCH_REQUEST" pool ans ds helper="$SCRIPT_DIR/scripts/zfs_scratch.sh"
+    [[ "$mnt" == env ]] && mnt="${MONEROSIM_SCRATCH:-}"
+    if [[ -z "$mnt" ]]; then
+        echo "Error: --zfs-scratch needs a mountpoint: pass --zfs-scratch MOUNTPOINT or set MONEROSIM_SCRATCH" >&2
+        exit 1
+    fi
+    if ! scratch_fs_ok "$mnt"; then
+        pool=$(scratch_record_pool "$mnt")
+        if [[ -n "$pool" ]]; then
+            echo "Scratch pool '$pool' is not mounted at $mnt. Run:" >&2
+            echo "  sudo $helper mount --pool $pool" >&2
+            if scratch_is_tty; then
+                read -r -p "Run it now? (yes/no) " ans || ans=no
+                [[ "$ans" == yes ]] && sudo "$helper" mount --pool "$pool"
+            fi
+        else
+            echo "No scratch pool at $mnt. Create one:" >&2
+            echo "  sudo $helper create --file <backing file> --size <size> --mount $mnt" >&2
+        fi
+        scratch_fs_ok "$mnt" || exit 1
+    fi
+    SCRATCH_MOUNT=$(readlink -f "$mnt")
+    ds=$(zfs list -H -o name "$mnt" 2>/dev/null || true)
+    SCRATCH_POOL="${ds%%/*}"
+    if [[ -z "$ARCHIVE_BASE" ]]; then
+        SCRATCH_LINK_BASE="${MONEROSIM_ARCHIVE_BASE:-$SCRIPT_DIR/archived_runs}"
+        ARCHIVE_BASE="$SCRATCH_MOUNT/archived_runs"
+    fi
+    RUN_TMP_ROOT="$SCRATCH_MOUNT/tmp"
+    mkdir -p "$RUN_TMP_ROOT"
+}
+
+# scratch_place_data: after ARCHIVE_BASE is canonical. Keeps Shadow's writes on
+# the pool when --archive-dir points elsewhere.
+scratch_place_data() {
+    if [[ -n "$SCRATCH_LINK_BASE" ]]; then
+        mkdir -p "$SCRATCH_LINK_BASE"
+        SCRATCH_LINK_BASE=$(readlink -f "$SCRATCH_LINK_BASE")
+    fi
+    if [[ -z "$DATA_BASE" && "$(stat -c %d "$ARCHIVE_BASE")" != "$(stat -c %d "$SCRATCH_MOUNT")" ]]; then
+        log_warn "Archive base $ARCHIVE_BASE is off the scratch pool: archiving copies and the logs re-inflate there"
+        DATA_BASE="$SCRATCH_MOUNT/runs"
+        mkdir -p "$DATA_BASE"
+        DATA_BASE=$(readlink -f "$DATA_BASE")
+    fi
+}
+
+# scratch_link_run RUN_DIR RUN_ID: link <link base>/<id> -> RUN_DIR; rc 1 if taken.
+scratch_link_run() {
+    [[ -n "$SCRATCH_LINK_BASE" ]] || return 0
+    ln -sT "$1" "$SCRATCH_LINK_BASE/$2" 2>/dev/null
+}

@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# test_scratch_pool.sh - run_sim.sh --zfs-scratch: flag parsing, the mount
+# check (nothing created on an unmounted mountpoint), path placement, and the
+# archived_runs/<id> link. zfs, sudo and stat are fakes on PATH.
+#
+# Usage: ./scripts/test_scratch_pool.sh
+set -uo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO" || exit 1
+T=$(mktemp -d "${TMPDIR:-/tmp}/scratchtest.XXXX")
+trap 'rm -rf "$T"' EXIT
+fails=0
+pass(){ echo "  PASS $*"; }
+fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
+
+# Fakes. State files under $T/st: fstype (what stat -f says), dev_<path-hash>
+# (what stat -c %d says; default 1), mounted (sudo flips fstype to zfs).
+mkdir -p "$T/bin" "$T/st" "$T/etc"
+cat > "$T/bin/stat" <<'EOS'
+#!/bin/bash
+if [[ "$1 $2 $3" == "-f -c %T" ]]; then cat "$ST/fstype" 2>/dev/null || echo ext2/ext3; exit 0; fi
+if [[ "$1 $2" == "-c %d" ]]; then cat "$ST/dev_$(basename "$3")" 2>/dev/null || echo 1; exit 0; fi
+exec /usr/bin/stat "$@"
+EOS
+cat > "$T/bin/zfs" <<'EOS'
+#!/bin/bash
+case "$1" in
+  list) echo "monerosim-scratch/data";;
+  get) echo zstd;;
+esac
+EOS
+cat > "$T/bin/sudo" <<'EOS'
+#!/bin/bash
+echo "$*" >> "$ST/sudo.log"
+echo zfs > "$ST/fstype"
+EOS
+chmod +x "$T/bin/"*
+export ST="$T/st" ZFS_SCRATCH_ETC="$T/etc" PATH="$T/bin:$PATH"
+
+source scripts/log_lib.sh
+source scripts/run_dir_lib.sh
+log_warn(){ WARNS+="$*"$'\n'; }; log_err(){ ERRS+="$*"$'\n'; }
+SCRIPT_DIR="$REPO"
+source scripts/scratch_lib.sh
+type scratch_is_tty >/dev/null 2>&1 || { echo "scratch_lib.sh missing"; exit 1; }
+
+ARG_LOOP=$(awk '/^while \[\[ \$# -gt 0 \]\]; do/{f=1} f{print} f&&/^done/{exit}' run_sim.sh)
+eval "parse_args() { $ARG_LOOP
+}"
+YELLOW=""; NC=""; usage(){ exit 0; }
+
+defaults() {
+    CONFIG=""; ARCHIVE_BASE=""; DATA_BASE=""; RAMDISK_REQUEST=""; RUN_DIR_FILE=""
+    SCRATCH_REQUEST=""; SCRATCH_MOUNT=""; SCRATCH_POOL=""; SCRATCH_LINK_BASE=""
+    RUN_TMP_ROOT="/tmp"; SCRATCH_MIN_FREE=""; SCRATCH_IGNORE_SPACE=false
+    WARNS=""; ERRS=""; unset MONEROSIM_ARCHIVE_BASE MONEROSIM_SCRATCH
+    rm -f "$ST"/*; scratch_is_tty() { return 1; }
+}
+M="$T/mnt"
+record() { printf 'POOL=monerosim-scratch\nFILE=/srv/x.img\nMOUNT=%s\n' "$M" > "$T/etc/scratch-monerosim-scratch.conf"; }
+norecord() { rm -f "$T/etc/"*.conf; }
+mounted() { echo zfs > "$ST/fstype"; mkdir -p "$M"; }
+
+echo "== unmounted pool with a record: print mount, create nothing"
+defaults; record; SCRATCH_REQUEST="$M"
+out=$( (resolve_scratch) 2>&1 ); rc=$?
+[[ $rc -eq 1 ]] && pass "rc 1" || fail "rc $rc"
+[[ "$out" == *"zfs_scratch.sh mount --pool monerosim-scratch"* ]] && pass "mount command printed" || fail "output: $out"
+[[ ! -e "$M/archived_runs" && ! -e "$M/tmp" && ! -e "$M" ]] && pass "nothing created" || fail "created under $M"
+
+echo "== no pool: create template"
+defaults; norecord; SCRATCH_REQUEST="$M"
+out=$( (resolve_scratch) 2>&1 ); rc=$?
+[[ $rc -eq 1 && "$out" == *"zfs_scratch.sh create --file"* && "$out" == *"--mount $M"* ]] \
+    && pass "create template, rc 1" || fail "rc $rc: $out"
+
+echo "== tty: offer to mount, answer yes"
+defaults; record; SCRATCH_REQUEST="$M"; mkdir -p "$M"; scratch_is_tty() { return 0; }
+resolve_scratch >/dev/null 2>&1 <<< yes; rc=$?
+[[ $rc -eq 0 && "$SCRATCH_MOUNT" == "$M" ]] && pass "proceeds, SCRATCH_MOUNT=$M" || fail "rc $rc mount '$SCRATCH_MOUNT'"
+grep -q "zfs_scratch.sh mount --pool monerosim-scratch" "$ST/sudo.log" 2>/dev/null \
+    && pass "sudo ran mount" || fail "sudo log: $(cat "$ST/sudo.log" 2>/dev/null)"
+
+echo "== bare flag uses MONEROSIM_SCRATCH"
+defaults; mounted; SCRATCH_REQUEST=env; MONEROSIM_SCRATCH="$M"
+resolve_scratch >/dev/null 2>&1; rc=$?
+[[ $rc -eq 0 && "$ARCHIVE_BASE" == "$M/archived_runs" && "$SCRATCH_LINK_BASE" == "$REPO/archived_runs" \
+   && "$RUN_TMP_ROOT" == "$M/tmp" && -z "$DATA_BASE" && "$SCRATCH_POOL" == monerosim-scratch ]] \
+    && pass "paths on the pool, link base in the repo" \
+    || fail "rc $rc archive=$ARCHIVE_BASE link=$SCRATCH_LINK_BASE tmp=$RUN_TMP_ROOT data=$DATA_BASE pool=$SCRATCH_POOL"
+[[ -d "$M/tmp" && ! -e "$M/archived_runs" ]] && pass "only tmp/ created" || fail "dirs under $M: $(ls "$M")"
+
+echo "== bare flag, no env"
+defaults; SCRATCH_REQUEST=env
+out=$( (resolve_scratch) 2>&1 ); rc=$?
+[[ $rc -eq 1 && "$out" == *"--zfs-scratch MOUNTPOINT"* && "$out" == *MONEROSIM_SCRATCH* ]] \
+    && pass "names both" || fail "rc $rc: $out"
+
+echo "== --archive-dir off the pool"
+defaults; mounted; SCRATCH_REQUEST="$M"; ARCHIVE_BASE="$T/elsewhere"; mkdir -p "$ARCHIVE_BASE"
+echo 2 > "$ST/dev_elsewhere"; echo 1 > "$ST/dev_mnt"
+resolve_scratch >/dev/null 2>&1; scratch_place_data
+[[ "$DATA_BASE" == "$M/runs" && -z "$SCRATCH_LINK_BASE" && "$WARNS" == *re-inflate* ]] \
+    && pass "DATA_BASE on the pool, warned" || fail "data=$DATA_BASE link=$SCRATCH_LINK_BASE warns=$WARNS"
+
+echo "== parsing"
+defaults; parse_args --zfs-scratch "$M" --config c.yaml
+[[ "$SCRATCH_REQUEST" == "$M" && "$CONFIG" == c.yaml ]] && pass "path consumed" || fail "req '$SCRATCH_REQUEST' config '$CONFIG'"
+defaults; parse_args --zfs-scratch --config c.yaml
+[[ "$SCRATCH_REQUEST" == env && "$CONFIG" == c.yaml ]] && pass "flag not consumed" || fail "req '$SCRATCH_REQUEST' config '$CONFIG'"
+defaults; parse_args --config c.yaml --zfs-scratch
+[[ "$SCRATCH_REQUEST" == env ]] && pass "trailing bare flag" || fail "req '$SCRATCH_REQUEST'"
+defaults; parse_args --zfs-scratch "$M" --zfs-scratch-min-free 50G --zfs-scratch-ignore-space
+[[ "$SCRATCH_MIN_FREE" == 50G && "$SCRATCH_IGNORE_SPACE" == true ]] && pass "sub-flags" || fail "sub-flags"
+
+rc_of() { ( defaults; parse_args "$@"; scratch_check_flags ) >/dev/null 2>&1; echo $?; }
+[[ $(rc_of --zfs-scratch --ramdisk) == 1 ]] && pass "--zfs-scratch --ramdisk rc 1" || fail "ramdisk conflict"
+[[ $(rc_of --ramdisk 8G --zfs-scratch) == 1 ]] && pass "--ramdisk --zfs-scratch rc 1" || fail "ramdisk conflict (reverse)"
+[[ $(rc_of --zfs-scratch-min-free 50G) == 1 ]] && pass "min-free alone rc 1" || fail "min-free alone"
+[[ $(rc_of --zfs-scratch-ignore-space) == 1 ]] && pass "ignore-space alone rc 1" || fail "ignore-space alone"
+[[ $(rc_of --zfs-scratch "$M" --zfs-scratch-min-free bogus) == 1 ]] && pass "bad size rc 1" || fail "bad size"
+[[ $(rc_of --zfs-scratch "$M" --zfs-scratch-min-free 50G) == 0 ]] && pass "valid combo rc 0" || fail "valid combo"
+
+echo "== link made, collision refused"
+snippet=$(awk '/RUN_ID=\$\(allocate_run_dir/{f=1} f{print} f&&/RUN_DIR_FILE/{seen=1} f&&seen&&/^    fi$/{exit}' run_sim.sh)
+eval "alloc_part() { $snippet
+}"
+LB="$T/lb"; AB="$T/pool/archived_runs"; mkdir -p "$LB" "$AB"
+defaults; SCRATCH_LINK_BASE="$LB"; ARCHIVE_BASE="$AB"; RUN_NAME=fake
+( alloc_part ) >/dev/null 2>&1; rc=$?
+id=$(ls "$AB" | head -1)
+[[ $rc -eq 0 && "$(readlink "$LB/$id")" == "$AB/$id" ]] && pass "link $LB/$id -> run dir" || fail "rc $rc id '$id' link '$(readlink "$LB/$id")'"
+rm -rf "$AB" "$LB"; mkdir -p "$AB" "$LB"
+allocate_run_dir() { mkdir -p "$1/fixed_id"; echo fixed_id; }   # deterministic id
+ln -s /nowhere "$LB/fixed_id"
+( alloc_part ) >/dev/null 2>&1; rc=$?
+[[ $rc -eq 1 && -z "$(ls "$AB")" ]] && pass "collision: rc 1, run dir removed" || fail "rc $rc left: $(ls "$AB")"
+
+echo
+[[ $fails -eq 0 ]] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
