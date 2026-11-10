@@ -44,6 +44,11 @@ bytes(){ numfmt --from=iec "$1" 2>/dev/null || usage "bad size: $1"; }
 need_root(){ (( DRY )) || [[ $(id -u) -eq 0 ]] || die "must run as root: use sudo"; }
 need_tools(){ command -v zpool >/dev/null && command -v zfs >/dev/null || die "zpool/zfs not found: install zfsutils-linux"; }
 pool_exists(){ zpool list -H -o name "$POOL" >/dev/null 2>&1; }
+# is_vdev FILE: rc 0 when FILE (canonical) is a vdev of $POOL.
+is_vdev(){
+  local real out; real=$(readlink -f "$1"); out=$(zpool list -vHP -o name "$POOL" 2>/dev/null) || return 1
+  sed 's/^[[:space:]]*//' <<<"$out" | grep -qxF -- "$real"
+}
 avail_bytes(){ echo $(( $(df --output=avail -k "$1" | tail -n 1) * 1024 )); }
 # reserve_check <dir> <added-bytes>: exit 3 if the host fs would drop under 50 GiB
 reserve_check(){
@@ -57,6 +62,7 @@ load_record(){
   [[ -n $FILE ]] || die "record $r has no FILE="
 }
 
+if [[ ${1:-} == -h || ${1:-} == --help ]]; then sed -n '3,15p' "$0"; exit 0; fi
 ARGS=()
 for a in "$@"; do [[ $a == --dry-run ]] && DRY=1 || ARGS+=("$a"); done
 set -- ${ARGS[@]+"${ARGS[@]}"}
@@ -76,6 +82,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+[[ $POOL =~ ^[A-Za-z][A-Za-z0-9_.:-]*$ ]] || usage "bad pool name: $POOL"
+
 cmd_create() {
   [[ -n $FILE && -n $SIZE && -n $MOUNT ]] || usage "create needs --file, --size and --mount"
   local size arc; size=$(bytes "$SIZE"); arc=$(bytes "$ARC_MAX")
@@ -83,8 +91,13 @@ cmd_create() {
   run modprobe zfs
   if pool_exists; then
     [[ -e $ETC/scratch-$POOL.conf ]] && { echo "pool $POOL already exists; nothing to do"; return 0; }
+    [[ $(zfs get -H -o value mountpoint "$POOL") == "$(readlink -m "$MOUNT")" ]] \
+      || die "pool $POOL is not mounted at $MOUNT; refusing to adopt it"
+    is_vdev "$FILE" || die "$FILE is not a vdev of pool $POOL; refusing to adopt it"
     echo "pool $POOL exists but has no record; writing it"
   else
+    [[ ! -e $ETC/scratch-$POOL.conf ]] \
+      || die "record $ETC/scratch-$POOL.conf exists but pool $POOL is not imported: run 'sudo scripts/zfs_scratch.sh mount --pool $POOL'"
     [[ ! -e $FILE ]] || die "backing file $FILE already exists; refusing to reuse it"
     if [[ -d $MOUNT ]] && [[ -n $(ls -A "$MOUNT") ]]; then die "mount dir $MOUNT is not empty"; fi
     [[ -d $(dirname "$FILE") ]] || die "directory $(dirname "$FILE") does not exist"
@@ -123,13 +136,14 @@ cmd_mount() {
 }
 
 cmd_grow() {
-  [[ $GROW =~ ^\+[0-9]+(\.[0-9]+)?[KMGTP]?i?$ ]] || usage "grow needs +SIZE, e.g. +10G"
+  [[ $GROW =~ ^\+[0-9]+(\.[0-9]+)?[KMGTP]?$ ]] || usage "grow needs +SIZE, e.g. +10G"
   local add cur; add=$(bytes "${GROW#+}")
   load_record; need_root
   cur=$(stat -c %s "$FILE") || die "cannot stat $FILE"
   reserve_check "$(dirname "$FILE")" "$add"
   need_tools
   pool_exists || die "pool $POOL is not imported: run 'sudo scripts/zfs_scratch.sh mount'"
+  is_vdev "$FILE" || die "$FILE is not a vdev of pool $POOL; refusing to grow it"
   run fallocate -l $((cur + add)) "$FILE"
   run zpool online -e "$POOL" "$FILE"
   if (( DRY )); then :; else echo "pool size now $(numfmt --to=iec "$(zpool list -Hp -o size "$POOL")")"; fi

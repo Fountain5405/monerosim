@@ -31,7 +31,8 @@ case "$n" in
   zpool)
     case "$1" in
       list) [[ -e "$ZT/pool" ]] || exit 1
-            if [[ "$a" == *size,free* ]]; then printf '%s\t%s\n' $((40*1073741824)) $((30*1073741824))
+            if [[ "$a" == *-vHP* ]]; then echo "${a##* }"; printf '\t%s\n' "$(cat "$ZT/vdev")"
+            elif [[ "$a" == *size,free* ]]; then printf '%s\t%s\n' $((40*1073741824)) $((30*1073741824))
             elif [[ "$a" == *"-o size"* ]]; then echo $((50*1073741824))
             else echo "${a##* }"; fi ;;
       *) : ;;
@@ -39,7 +40,8 @@ case "$n" in
   zfs)
     case "$1" in
       set) [[ "$2" == compression=zstd && -e "$ZT/zstd_fail" ]] && exit 1; : ;;
-      get) if [[ "$a" == *"-o value mounted"* ]]; then cat "$ZT/mounted"
+      get) if [[ "$a" == *"-o value mountpoint"* ]]; then cat "$ZT/zmount"
+           elif [[ "$a" == *"-o value mounted"* ]]; then cat "$ZT/mounted"
            else printf 'compression\tzstd\ncompressratio\t2.31x\nrecordsize\t16K\n'; fi ;;
     esac ;;
 esac
@@ -54,6 +56,7 @@ fresh() {
   mkdir -p "$T/w"; : > "$T/calls.log"
   echo $((500*1048576)) > "$T/df_kb"          # 500 GiB avail
   echo yes > "$T/mounted"; echo $((40*GiB)) > "$T/fsize"
+  readlink -m "$T/m" > "$T/zmount"; readlink -f "$T/p.img" > "$T/vdev"   # answers that match
   rm -f "$T/modprobe.conf" "$T/arc_param"; : > "$T/arc_param"
 }
 run() {  # run <args...>; sets OUT, ERR, RC
@@ -143,6 +146,42 @@ check "no pool create" '! calls | grep -qE "^(fallocate|zpool create)"'
 check "compression set" 'calls | grep -q "^zfs set compression"'
 check "arc conf" 'grep -qx "options zfs zfs_arc_max=8589934592" "$T/modprobe.conf"'
 check "record written" 'grep -qx "POOL=$P" "$T/etc/scratch-$P.conf" && grep -qx "FILE=$T/p.img" "$T/etc/scratch-$P.conf" && grep -qx "MOUNT=$T/m" "$T/etc/scratch-$P.conf"'
+
+echo "create_no_record_refuses_mismatched_mount"
+fresh; : > "$T/pool"; echo /somewhere/else > "$T/zmount"; run "${CREATE[@]}"
+check "rc 1" '[[ $RC -eq 1 ]]'
+check "no chown or compression" '! calls | grep -qE "^(chown|zfs set)"'
+check "no record, no arc conf" '[[ ! -e "$T/etc/scratch-$P.conf" && ! -e "$T/modprobe.conf" ]]'
+
+echo "create_no_record_refuses_foreign_vdev"
+fresh; : > "$T/pool"; echo /other/pool.img > "$T/vdev"; run "${CREATE[@]}"
+check "rc 1" '[[ $RC -eq 1 ]]'
+check "no chown or compression" '! calls | grep -qE "^(chown|zfs set)"'
+check "no record" '[[ ! -e "$T/etc/scratch-$P.conf" ]]'
+
+echo "create_refuses_record_without_imported_pool"
+fresh; record; run "${CREATE[@]}"
+check "rc 1" '[[ $RC -eq 1 ]]'
+check "points at mount" '[[ "$ERR" == *"zfs_scratch.sh mount"* ]]'
+check "no second pool" '! calls | grep -qE "^(fallocate|zpool create)"'
+
+echo "grow_refuses_foreign_vdev"
+fresh; record; : > "$T/pool"; echo /other/pool.img > "$T/vdev"; run grow +10G
+check "rc 1" '[[ $RC -eq 1 ]]'
+check "no fallocate or online" '! calls | grep -qE "^(fallocate|zpool online)"'
+
+echo "bad_pool_name"
+fresh; run "${CREATE[@]}" --pool ../evil
+check "rc 2" '[[ $RC -eq 2 ]]'
+check "nothing run" '! calls | grep -qE "^(fallocate|zpool create|modprobe)"'
+
+echo "grow_rejects_binary_suffix_numfmt_refuses"
+fresh; record; : > "$T/pool"; run grow +10Gi
+check "rc 2" '[[ $RC -eq 2 ]]'
+
+echo "help_exits_0"
+fresh; run --help; r1=$RC; o1=$OUT; run -h
+check "rc 0 and usage" '[[ $r1 -eq 0 && $RC -eq 0 && "$o1" == *Usage* ]]'
 
 echo "create_refuses_missing_parent_dir"
 fresh; run create --file "$T/nodir/p.img" --size 40G --mount "$T/m"
