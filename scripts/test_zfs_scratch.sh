@@ -101,10 +101,10 @@ check "rc 0" '[[ $RC -eq 0 ]]'
 check "lz4 set" 'has "zfs set compression=lz4 $P"'
 
 echo "create_idempotent"
-fresh; : > "$T/pool"; run "${CREATE[@]}"
+fresh; record; : > "$T/pool"; run "${CREATE[@]}"
 check "rc 0" '[[ $RC -eq 0 ]]'
-check "names pool" '[[ "$OUT" == *"$P"* ]]'
-check "nothing created" '! calls | grep -qE "^(fallocate|zpool create)"'
+check "names pool" '[[ "$OUT" == *"$P"* && "$OUT" == *"nothing to do"* ]]'
+check "nothing created" '! calls | grep -qE "^(fallocate|zpool create|zfs set)"'
 
 echo "create_refuses_existing_file"
 fresh; echo keep > "$T/p.img"; run "${CREATE[@]}"
@@ -140,6 +140,8 @@ echo "create_missing_record_for_existing_pool"
 fresh; : > "$T/pool"; run "${CREATE[@]}"
 check "rc 0" '[[ $RC -eq 0 ]]'
 check "no pool create" '! calls | grep -qE "^(fallocate|zpool create)"'
+check "compression set" 'calls | grep -q "^zfs set compression"'
+check "arc conf" 'grep -qx "options zfs zfs_arc_max=8589934592" "$T/modprobe.conf"'
 check "record written" 'grep -qx "POOL=$P" "$T/etc/scratch-$P.conf" && grep -qx "FILE=$T/p.img" "$T/etc/scratch-$P.conf" && grep -qx "MOUNT=$T/m" "$T/etc/scratch-$P.conf"'
 
 echo "create_refuses_missing_parent_dir"

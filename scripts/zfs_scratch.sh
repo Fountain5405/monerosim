@@ -91,15 +91,15 @@ cmd_create() {
     reserve_check "$(dirname "$FILE")" "$size"
     run fallocate -l "$size" "$FILE"
     run zpool create -o ashift=12 -O recordsize=16K -O atime=off -m "$MOUNT" "$POOL" "$FILE"
-    run zfs set compression=zstd "$POOL" 2>/dev/null || run zfs set compression=lz4 "$POOL"
-    if (( DRY )); then
-      echo "DRY-RUN: set zfs_arc_max=$arc in $MODPROBE_CONF and $ARC_PARAM"
-    else
-      { grep -v '^options zfs zfs_arc_max=' "$MODPROBE_CONF" 2>/dev/null || true
-        echo "options zfs zfs_arc_max=$arc"; } > "$MODPROBE_CONF.new"
-      mv "$MODPROBE_CONF.new" "$MODPROBE_CONF"
-      echo "$arc" > "$ARC_PARAM" || echo "warning: could not set live ARC cap" >&2
-    fi
+  fi
+  run zfs set compression=zstd "$POOL" 2>/dev/null || run zfs set compression=lz4 "$POOL"
+  if (( DRY )); then
+    echo "DRY-RUN: set zfs_arc_max=$arc in $MODPROBE_CONF and $ARC_PARAM"
+  else
+    { grep -v '^options zfs zfs_arc_max=' "$MODPROBE_CONF" 2>/dev/null || true
+      echo "options zfs zfs_arc_max=$arc"; } > "$MODPROBE_CONF.new"
+    mv "$MODPROBE_CONF.new" "$MODPROBE_CONF"
+    echo "$arc" > "$ARC_PARAM" || echo "warning: could not set live ARC cap" >&2
   fi
   run chown "${SUDO_USER:-$(id -un)}": "$MOUNT"
   if (( DRY )); then echo "DRY-RUN: write $ETC/scratch-$POOL.conf"
