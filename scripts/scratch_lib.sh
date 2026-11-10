@@ -149,3 +149,76 @@ scratch_check_space() {
     [[ -z "$stale" ]] || { echo "  Reclaimable run dirs (scripts/sweep_stale_runs.sh $RUN_TMP_ROOT):"; echo "$stale" | sed 's/^/    /'; }
     exit 1
 }
+
+# ---- live watch: free space, rolling fill rate, grow ladder ----
+SCRATCH_SAMPLES=(); SCRATCH_LAST_ATTEMPT=0; SCRATCH_GIVE_UP=false
+SCRATCH_STATUS_LINE=""; SCRATCH_BANNER=""
+
+scratch_log() { printf '[scratch %s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$ARCHIVE_DIR/monerosim.log"; }
+
+# scratch_try_grow G: dry-run, then sudo -n, then sudo on a terminal, else a
+# banner and a marker file for the owner. Never configures sudo.
+scratch_try_grow() {
+    local cmd=("$SCRIPT_DIR/scripts/zfs_scratch.sh" grow "+${1}G" --pool "$SCRATCH_POOL") rc=0
+    "${cmd[0]}" --dry-run "${cmd[@]:1}" >/dev/null 2>&1 || rc=$?
+    if (( rc == 3 )); then
+        SCRATCH_GIVE_UP=true
+        SCRATCH_BANNER="Scratch pool low and the host disk is the limit: growing by ${1}G would leave under 50 GiB free on the host. Free host space."
+        scratch_log "$SCRATCH_BANNER"; return 0
+    fi
+    scratch_log "pool low; trying: sudo -n ${cmd[*]}"
+    if sudo -n "${cmd[@]}" >/dev/null 2>&1; then scratch_log "grew the pool by ${1}G"; return 0; fi
+    if scratch_is_tty; then
+        scratch_log "sudo -n refused; prompting: sudo ${cmd[*]}"
+        if sudo "${cmd[@]}"; then scratch_log "grew the pool by ${1}G"; return 0; fi
+    fi
+    SCRATCH_BANNER="Scratch pool low. Run: sudo ${cmd[*]}"
+    echo "$SCRATCH_BANNER" > "$RUN_DIR/SCRATCH_GROW_NEEDED"
+    scratch_log "$SCRATCH_BANNER"
+}
+
+# scratch_watch_tick NOW_EPOCH: sample free space, set SCRATCH_STATUS_LINE and
+# SCRATCH_BANNER, grow when below the threshold. Keeps state: call it in the
+# caller's shell, never inside $(...).
+scratch_watch_tick() {
+    local now=$1 free pool_b pool_kb thr s oldest span g remaining
+    local -a kept=()
+    free=$(df -Pk "$SCRATCH_MOUNT" | awk 'NR==2{print $4}')
+    pool_b=$(zpool list -Hp -o size "$SCRATCH_POOL" 2>/dev/null) || pool_b=0
+    [[ $pool_b =~ ^[0-9]+$ ]] || pool_b=0
+    pool_kb=$((pool_b / 1024))
+    if [[ -n "$SCRATCH_MIN_FREE" ]]; then thr=$(( $(numfmt --from=iec "$SCRATCH_MIN_FREE") / 1024 ))
+    else thr=$(( pool_kb / 10 > 20971520 ? pool_kb / 10 : 20971520 )); fi
+    SCRATCH_THRESHOLD_KB=$thr
+    for s in ${SCRATCH_SAMPLES[@]+"${SCRATCH_SAMPLES[@]}"}; do
+        (( ${s%%:*} >= now - 1800 )) && kept+=("$s")
+    done
+    kept+=("$now:$free"); SCRATCH_SAMPLES=("${kept[@]}")
+    oldest=${kept[0]}; span=$((now - ${oldest%%:*})); SCRATCH_RATE_KB=0
+    (( span >= 60 && ${oldest##*:} > free )) && SCRATCH_RATE_KB=$(( (${oldest##*:} - free) * 3600 / span ))
+    SCRATCH_STATUS_LINE="Scratch:    $(format_kb "$free") free of $(format_kb "$pool_kb") on $SCRATCH_POOL"
+    if (( SCRATCH_RATE_KB > 0 )); then
+        SCRATCH_STATUS_LINE+=", filling $(format_kb "$SCRATCH_RATE_KB")/h, ~$(awk -v f="$free" -v r="$SCRATCH_RATE_KB" 'BEGIN{printf "%.1f", f/r}') h headroom"
+    else SCRATCH_STATUS_LINE+=", not filling"; fi
+    if (( free >= thr )); then
+        SCRATCH_BANNER=""; SCRATCH_GIVE_UP=false
+        if [[ -e "$RUN_DIR/SCRATCH_GROW_NEEDED" ]]; then
+            rm -f "$RUN_DIR/SCRATCH_GROW_NEEDED"; scratch_log "space recovered: $(format_kb "$free") free"
+        fi
+    elif [[ $SCRATCH_GIVE_UP == false ]] && (( now - SCRATCH_LAST_ATTEMPT >= 600 )); then
+        SCRATCH_LAST_ATTEMPT=$now
+        remaining=$(( SCRATCH_EST_KB - (SCRATCH_FREE_AT_START_KB - free) )); (( remaining < 0 )) && remaining=0
+        g=$(( (remaining - free + 1048575) / 1048576 )); s=$(( (pool_kb / 10 + 1048575) / 1048576 ))
+        scratch_try_grow $(( g > s ? g : s ))
+    fi
+}
+
+# start_scratch_watch PID: --no-monitor runs. Backgrounded, so stdin is not a
+# terminal and the interactive sudo step never runs.
+start_scratch_watch() {
+    while kill -0 "$1" 2>/dev/null; do
+        scratch_watch_tick "$(date +%s)"
+        [[ -z "$SCRATCH_BANNER" ]] || echo "$SCRATCH_BANNER"
+        sleep "$MONITOR_INTERVAL"
+    done
+}

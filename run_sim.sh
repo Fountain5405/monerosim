@@ -1484,6 +1484,7 @@ run_simulation() {
     else
         log_info "Waiting for simulation to complete (--no-monitor)..."
         log_info "Monitor manually with: tail -f $SHADOW_LOG"
+        [[ -z "$SCRATCH_MOUNT" ]] || { start_scratch_watch "$SHADOW_PID" & SCRATCH_WATCH_PID=$!; }
     fi
 
     # Wait for Shadow and capture exit code
@@ -1497,6 +1498,7 @@ run_simulation() {
     sleep 1
     kill "$MONITOR_PID" 2>/dev/null || true
     wait "$MONITOR_PID" 2>/dev/null || true
+    [[ -z "${SCRATCH_WATCH_PID:-}" ]] || kill "$SCRATCH_WATCH_PID" 2>/dev/null || true
 
     END_TIME=$(date +%s)
     WALL_DURATION=$((END_TIME - START_TIME))
@@ -1727,6 +1729,10 @@ exit 0' INT
         local free_kb
         free_kb=$(df -k . | tail -1 | awk '{print $4}')
         output+="Free disk:  $(format_kb "$free_kb")\n"; lines=$((lines + 1))
+        if [[ -n "$SCRATCH_MOUNT" ]]; then
+            scratch_watch_tick "$(date +%s)"; output+="${SCRATCH_STATUS_LINE}\n"; lines=$((lines + 1))
+            [[ -z "$SCRATCH_BANNER" ]] || { output+="${SCRATCH_BANNER}\n"; lines=$((lines + 1)); }
+        fi
         output+="\n"; lines=$((lines + 1))
 
         # Node health via blockchain growth

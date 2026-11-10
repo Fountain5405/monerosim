@@ -204,5 +204,90 @@ out=$( (check_disk_space "$T/ab" </dev/null) 2>&1 ); rc=$?
 [[ $rc -eq 1 && "$out" == *"grow +10G --pool monerosim-scratch"* ]] \
     && pass "empty_zpool_output_pool_zero" || fail "rc $rc: $out"
 
+echo "== live watch: rolling fill rate, grow ladder, banner and marker"
+cat > "$T/bin/df" <<'EOS'
+#!/bin/bash
+echo "Filesystem 1024-blocks Used Available Capacity Mounted"; echo "dev 0 0 $(cat "$ST/free") 0% /m"
+EOS
+cat > "$T/bin/zpool" <<'EOS'
+#!/bin/bash
+echo $(( $(cat "$ST/pool") * 1073741824 ))
+EOS
+cat > "$T/bin/sudo" <<'EOS'
+#!/bin/bash
+echo "$*" >> "$ST/sudo.log"
+if [[ "$1" == -n ]]; then exit "$(cat "$ST/sudo_n_rc" 2>/dev/null || echo 0)"; fi
+exit "$(cat "$ST/sudo_rc" 2>/dev/null || echo 0)"
+EOS
+FSD="$T/fsd"; mkdir -p "$FSD/scripts"
+cat > "$FSD/scripts/zfs_scratch.sh" <<'EOS'
+#!/bin/bash
+[[ "$1" == --dry-run ]] && exit "$(cat "$ST/dry_rc" 2>/dev/null || echo 0)"
+exit 99
+EOS
+chmod +x "$T/bin/"* "$FSD/scripts/zfs_scratch.sh"
+SCRIPT_DIR="$FSD"; GROW="$FSD/scripts/zfs_scratch.sh grow +105G --pool monerosim-scratch"
+gib() { echo $(( $1 * 1048576 )); }
+wdef() {   # wdef POOL_GIB FREE_GIB
+    defaults; ARCHIVE_DIR="$T/arch"; RUN_DIR="$T/runw"; rm -rf "$ARCHIVE_DIR" "$RUN_DIR"; mkdir -p "$ARCHIVE_DIR" "$RUN_DIR"
+    SCRATCH_MOUNT="$M"; SCRATCH_POOL=monerosim-scratch; MONITOR_INTERVAL=1
+    SCRATCH_SAMPLES=(); SCRATCH_LAST_ATTEMPT=0; SCRATCH_GIVE_UP=false; SCRATCH_BANNER=""
+    SCRATCH_EST_KB=$(gib 200); SCRATCH_FREE_AT_START_KB=$(gib 95)
+    echo "$1" > "$ST/pool"; gib "$2" > "$ST/free"
+}
+tickf() { gib "$2" > "$ST/free"; scratch_watch_tick "$1"; }   # tickf EPOCH FREE_GIB
+nsudo() { [[ -f "$ST/sudo.log" ]] && wc -l < "$ST/sudo.log" || echo 0; }
+T0=1000000
+
+wdef 100 50; tickf $T0 50
+[[ ! -f "$ST/sudo.log" && -z "$SCRATCH_BANNER" && "$SCRATCH_STATUS_LINE" == *"free of"* ]] \
+    && pass "above_threshold_quiet" || fail "above: banner '$SCRATCH_BANNER' line '$SCRATCH_STATUS_LINE'"
+
+wdef 100 60; tickf $T0 60; tickf $((T0+600)) 54; tickf $((T0+1200)) 48; r3=$SCRATCH_RATE_KB
+tickf $((T0+1900)) 41
+[[ $r3 == $(gib 36) && $SCRATCH_RATE_KB == $(gib 36) && ${#SCRATCH_SAMPLES[@]} == 3 && "$SCRATCH_STATUS_LINE" == *"filling"*"/h"* ]] \
+    && pass "rate_window" || fail "rate r3 $r3 now $SCRATCH_RATE_KB samples ${#SCRATCH_SAMPLES[@]}: $SCRATCH_STATUS_LINE"
+
+wdef 100 50; tickf $T0 50; a=$SCRATCH_THRESHOLD_KB
+wdef 400 200; tickf $T0 200; b=$SCRATCH_THRESHOLD_KB
+wdef 100 200; SCRATCH_MIN_FREE=50G; tickf $T0 200; c=$SCRATCH_THRESHOLD_KB
+[[ $a == $(gib 20) && $b == $(gib 40) && $c == $(gib 50) ]] \
+    && pass "threshold_default" || fail "threshold $a $b $c"
+
+wdef 100 5; tickf $T0 5
+[[ "$(nsudo)" == 1 && "$(cat "$ST/sudo.log")" == "-n $GROW" ]] \
+    && grep -q "^\[scratch 20[0-9-]*T[0-9:]*Z\] .*sudo -n" "$ARCHIVE_DIR/monerosim.log" \
+    && pass "grow_sudo_n_ok" || fail "grow_sudo_n_ok: $(cat "$ST/sudo.log") / $(cat "$ARCHIVE_DIR/monerosim.log" 2>&1)"
+
+tickf $((T0+300)) 5; n1=$(nsudo); tickf $((T0+600)) 5; n2=$(nsudo)
+[[ $n1 == 1 && $n2 == 2 ]] && pass "no_second_attempt_within_10_min" || fail "attempts $n1 $n2"
+
+wdef 100 5; echo 1 > "$ST/sudo_n_rc"; scratch_is_tty() { return 0; }; tickf $T0 5
+[[ "$(cat "$ST/sudo.log")" == "-n $GROW"$'\n'"$GROW" && -z "$SCRATCH_BANNER" ]] \
+    && pass "interactive_when_tty" || fail "tty: $(cat "$ST/sudo.log")"
+
+wdef 100 5; echo 1 > "$ST/sudo_n_rc"; echo 1 > "$ST/sudo_rc"; scratch_is_tty() { return 0; }; tickf $T0 5
+[[ "$SCRATCH_BANNER" == *"sudo $GROW"* && -f "$RUN_DIR/SCRATCH_GROW_NEEDED" ]] \
+    && pass "tty_sudo_cancelled_falls_to_banner" || fail "cancelled: '$SCRATCH_BANNER'"
+
+wdef 100 5; echo 1 > "$ST/sudo_n_rc"; scratch_is_tty() { return 1; }; tickf $T0 5
+m=$(cat "$RUN_DIR/SCRATCH_GROW_NEEDED" 2>&1); b1=$SCRATCH_BANNER; n=$(nsudo)
+tickf $((T0+60)) 5; b2=$SCRATCH_BANNER; tickf $((T0+120)) 50
+[[ "$b1" == *"sudo $GROW"* && "$m" == *"sudo $GROW"* && $n == 1 && "$b2" == "$b1" \
+   && -z "$SCRATCH_BANNER" && ! -e "$RUN_DIR/SCRATCH_GROW_NEEDED" ]] \
+    && grep -q "recovered" "$ARCHIVE_DIR/monerosim.log" \
+    && pass "detached_banner_and_marker" || fail "detached: b1 '$b1' marker '$m' b2 '$b2' now '$SCRATCH_BANNER'"
+
+wdef 100 5; echo 3 > "$ST/dry_rc"; tickf $T0 5; tickf $((T0+700)) 5; tickf $((T0+1400)) 5
+[[ ! -f "$ST/sudo.log" && "$SCRATCH_BANNER" == *"host disk"* && $SCRATCH_GIVE_UP == true ]] \
+    && pass "host_full_gives_up" || fail "host_full: '$SCRATCH_BANNER' give_up $SCRATCH_GIVE_UP"
+
+wdef 100 5; echo 1 > "$ST/sudo_n_rc"; echo 0 > "$ST/sudo_rc"
+sleep 2 & wp=$!
+( scratch_is_tty() { [[ -t 0 ]]; }; start_scratch_watch "$wp" ) </dev/null >/dev/null 2>&1
+wait "$wp" 2>/dev/null
+[[ -s "$ST/sudo.log" ]] && ! grep -qv '^-n ' "$ST/sudo.log" \
+    && pass "watch_never_prompts_without_tty" || fail "watch sudo log: $(cat "$ST/sudo.log" 2>&1)"
+
 echo
 [[ $fails -eq 0 ]] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
