@@ -181,23 +181,28 @@ preflight_defaults() {
 [[ $(scratch_grow_gb 10485760 104857600) == 20 && $(scratch_grow_gb 1 52428800) == 6 ]] \
     && pass "grow_gb_math" || fail "grow_gb_math"
 preflight_defaults
-out=$( (check_disk_space "$T/ab") 2>&1 ); rc=$?
+out=$( (check_disk_space "$T/ab" </dev/null) 2>&1 ); rc=$?
 [[ $rc -eq 1 && "$out" == *"zfs_scratch.sh grow +20G --pool monerosim-scratch"* && "$out" != *"Continue anyway"* && "$out" != *"rm -rf"* ]] \
     && pass "short_pool_exits_with_grow_command" || fail "rc $rc: $out"
 grep -q -e "estimate-disk-mb --archive-dir $T/lb --scratch" "$ST/py.log" \
     && grep -q -e "live-runs.*--tmp-root $M/tmp" "$ST/py.log" \
     && pass "scratch args passed" || fail "py.log: $(cat "$ST/py.log")"
 preflight_defaults; SCRATCH_IGNORE_SPACE=true
-check_disk_space "$T/ab" >/dev/null 2>&1; rc=$?
+check_disk_space "$T/ab" >/dev/null 2>&1 </dev/null; rc=$?
 [[ $rc -eq 0 && "$WARNS" == *"grow +20G"* ]] && pass "ignore_space_continues" || fail "rc $rc warns: $WARNS"
 preflight_defaults; EST_MB=1024
-check_disk_space "$T/ab" >/dev/null 2>&1; rc=$?
+check_disk_space "$T/ab" >/dev/null 2>&1 </dev/null; rc=$?
 [[ $rc -eq 0 && "$INFOS" == *1/8* && -n "$SCRATCH_EST_KB" && "$SCRATCH_FREE_AT_START_KB" == 52428800 ]] \
     && pass "enough_space_states_assumptions" || fail "rc $rc est '$SCRATCH_EST_KB' free '$SCRATCH_FREE_AT_START_KB' infos: $INFOS"
-preflight_defaults; SCRATCH_MOUNT=""; SCRATCH_LINK_BASE=""
-check_disk_space "$T/ab" >/dev/null 2>&1 <<< yes
-grep -q -e "--scratch" "$ST/py.log" || grep -q -e "--tmp-root" "$ST/py.log" \
+preflight_defaults; SCRATCH_MOUNT=""; SCRATCH_LINK_BASE=""; EST_MB=1024
+( check_disk_space "$T/ab" >/dev/null 2>&1 </dev/null )
+{ grep -q -e "--scratch" "$ST/py.log" || grep -q -e "--tmp-root" "$ST/py.log" \
+    || ! grep -q -e "estimate-disk-mb --archive-dir $T/ab " "$ST/py.log"; } \
     && fail "scratch args leaked: $(cat "$ST/py.log")" || pass "no_scratch_args_unchanged"
+preflight_defaults; printf '#!/bin/bash\n' > "$T/bin/zpool"
+out=$( (check_disk_space "$T/ab" </dev/null) 2>&1 ); rc=$?
+[[ $rc -eq 1 && "$out" == *"grow +10G --pool monerosim-scratch"* ]] \
+    && pass "empty_zpool_output_pool_zero" || fail "rc $rc: $out"
 
 echo
 [[ $fails -eq 0 ]] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

@@ -131,8 +131,10 @@ scratch_check_space() {
         log_ok "Disk space on the pool: $(format_kb "$2") free (estimated need: $(format_kb "$1"))"
         return 0
     fi
-    local short=$(($1 - $2)) pool_kb gb
-    pool_kb=$(( $(zpool list -Hp -o size "$SCRATCH_POOL" 2>/dev/null || echo 0) / 1024 ))
+    local short=$(($1 - $2)) pool_b pool_kb gb
+    pool_b=$(zpool list -Hp -o size "$SCRATCH_POOL" 2>/dev/null) || pool_b=0
+    [[ $pool_b =~ ^[0-9]+$ ]] || pool_b=0
+    pool_kb=$((pool_b / 1024))
     gb=$(scratch_grow_gb "$short" "$pool_kb")
     local cmd="sudo $SCRIPT_DIR/scripts/zfs_scratch.sh grow +${gb}G --pool $SCRATCH_POOL"
     if [[ "$SCRATCH_IGNORE_SPACE" == true ]]; then
@@ -142,6 +144,8 @@ scratch_check_space() {
     log_warn "Not enough space on the pool: estimated $(format_kb "$1"), available $(format_kb "$2"), short $(format_kb "$short")"
     echo "  Grow the pool, then launch again:"
     echo "    $cmd"
-    bash "$SCRIPT_DIR/scripts/sweep_stale_runs.sh" "$RUN_TMP_ROOT" 2>/dev/null | grep -E "^(stale|kept) " | sed 's/^/    /' || true
+    local stale
+    stale=$(bash "$SCRIPT_DIR/scripts/sweep_stale_runs.sh" "$RUN_TMP_ROOT" 2>/dev/null | grep -E "^(stale|kept) " || true)
+    [[ -z "$stale" ]] || { echo "  Reclaimable run dirs (scripts/sweep_stale_runs.sh $RUN_TMP_ROOT):"; echo "$stale" | sed 's/^/    /'; }
     exit 1
 }
