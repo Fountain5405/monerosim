@@ -459,6 +459,29 @@ transactions flow. About 78% of a chain is tx and block blobs that every node
 holds identically, so a shared blob store (a sim patch) could cut chains ~4x:
 `docs/20261020_storage_dedup_zfs.md`.
 
+#### ZFS scratch pool
+
+`run_sim.sh --zfs-scratch` (see `docs/RUNNING_SIMULATIONS.md`) puts the run
+on a file-backed ZFS pool with compression. Measured on archived runs
+(2026-11-08), 200 MB of a miner's `bitmonero.log` compresses per ZFS record
+at 8.6x (lz4) / 13x (gzip-6) with a 16K record, and 13.5x / 23x with 128K;
+zstd over a whole stream gets 36x. One node's `data.mdb` gets only 1.2x, and
+only 8% of LMDB pages are byte-identical between two nodes, so dedup is not
+worth enabling. The pool therefore mostly shrinks logs, not chains.
+
+The record size is 16K (not 128K) because LMDB writes 4 KB pages, and a
+128K record turns each page write into a read-modify-write of 128 KB; the
+cost is a lower log ratio (above). It only affects new files, so it can be
+raised later with `zfs set recordsize=` if LMDB write amplification proves
+irrelevant. The pool uses zstd (lz4 fallback). Preflight
+counts logs at 1/8 of raw size, which is the conservative end of these ratios.
+
+ZFS keeps its cache (ARC) in RAM, which the simulation also needs. The pool
+caps the ARC at 8 GiB through `options zfs zfs_arc_max=8589934592` in
+`/etc/modprobe.d/zfs.conf`, plus the live parameter. Choose another cap at
+creation with `--arc-max SIZE`; to change it later, edit that line and write
+the new value in bytes to `/sys/module/zfs/parameters/zfs_arc_max` as root.
+
 ### KSM (kernel same-page merging)
 
 The single biggest RAM lever. Each monerod holds ~300 MB of private

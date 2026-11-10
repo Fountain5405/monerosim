@@ -4,6 +4,21 @@
 
 ### Added
 
+- **Optional ZFS scratch pool** (`run_sim.sh --zfs-scratch [MOUNTPOINT]`,
+  `scripts/zfs_scratch.sh`). One root-run script creates, mounts, grows and
+  reports on a file-backed ZFS pool (zstd, 16K records, ARC capped at 8 GiB,
+  never destroys anything). With the flag, a run's archive, daemon dirs and
+  `shared/` live on the pool, where logs compress 8x or more. The runner
+  refuses to start on an unmounted pool and prints the `mount` or `create`
+  command, estimates disk use at preflight and prints the `grow` command when
+  the pool is short (`--zfs-scratch-ignore-space` overrides;
+  `--zfs-scratch-min-free` sets the live threshold), shows a `Scratch:` line
+  in the monitor, and grows the pool during the run with `sudo -n` or, on a
+  terminal, `sudo`. Detached, it leaves a banner and `SCRATCH_GROW_NEEDED`
+  holding the command to run by hand. The runner never holds root and
+  configures no sudo rule. Without the flag nothing changes. Docs:
+  `docs/RUNNING_SIMULATIONS.md`, `docs/PERFORMANCE_AND_SCALE.md`.
+
 - **Stock-equivalence test for `monerod-sim`** (`scripts/stock_equivalence.sh`).
   Every patch in `patches/series` is gated by a `--sim-*` style flag and must
   be inert without it. The test runs quickstart twice with the same seed, on
