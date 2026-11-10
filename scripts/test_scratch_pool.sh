@@ -303,5 +303,30 @@ wait "$wp" 2>/dev/null
 [[ -s "$ST/sudo.log" ]] && ! grep -qv '^-n ' "$ST/sudo.log" \
     && pass "watch_never_prompts_without_tty" || fail "watch sudo log: $(cat "$ST/sudo.log" 2>&1)"
 
+echo "== no-flag tail of build_and_generate survives set -e (C1/M13)"
+RUNENV_BLK=$(awk '/echo "MONEROSIM_RUN_ID=/{f=1; print "    {"} f{print} f&&/> "\$SHADOW_OUTPUT\/run_env.sh"/{exit}' run_sim.sh)
+SRCSTATE_BLK=$(awk '/echo "recorded_at:/{f=1; print "    {"} f{print} f&&/source_state.txt/{exit}' run_sim.sh)
+eval "blk_runenv() {
+$RUNENV_BLK
+}
+blk_srcstate() {
+$SRCSTATE_BLK
+}"
+BO="$T/blk_out"; mkdir -p "$BO"
+blk_run() {  # blk_run FUNC MOUNT; sets BRC, output files under $BO
+    ( set -euo pipefail; RUN_ID=r RUN_DIR="$BO" DATA_DIR="$BO/data" SHADOW_OUTPUT="$BO" ARCHIVE_DIR="$BO"
+      DAEMON_DATA_BASE=/d SHARED_DIR=/s CLOCK_MODE=""; SCRATCH_MOUNT="$2"; "$1" ); BRC=$?
+}
+rm -f "$BO"/*
+blk_run blk_runenv ""; r1=$BRC; blk_run blk_srcstate ""; r2=$BRC
+[[ $r1 -eq 0 && $r2 -eq 0 && -s "$BO/run_env.sh" && -s "$BO/source_state.txt" ]] \
+    && ! grep -qE "^(MONEROSIM_SCRATCH|scratch:)" "$BO/run_env.sh" "$BO/source_state.txt" \
+    && pass "no_flag_blocks_rc0_no_scratch_line" || fail "rc $r1 $r2: $(cat "$BO"/* 2>&1)"
+rm -f "$BO"/*
+blk_run blk_runenv "$M"; r1=$BRC; blk_run blk_srcstate "$M"; r2=$BRC
+[[ $r1 -eq 0 && $r2 -eq 0 ]] && grep -qx "MONEROSIM_SCRATCH=\"$M\"" "$BO/run_env.sh" \
+    && grep -qx "scratch: $M" "$BO/source_state.txt" \
+    && pass "flag_blocks_record_scratch" || fail "rc $r1 $r2: $(cat "$BO"/* 2>&1)"
+
 echo
 [[ $fails -eq 0 ]] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

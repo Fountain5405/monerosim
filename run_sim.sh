@@ -1289,7 +1289,7 @@ build_and_generate() {
     {
         echo "recorded_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo "clock_mode: ${CLOCK_MODE:-default}"
-        [[ -n "$SCRATCH_MOUNT" ]] && echo "scratch: $SCRATCH_MOUNT"
+        [[ -z "$SCRATCH_MOUNT" ]] || echo "scratch: $SCRATCH_MOUNT"
         if _head=$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null); then
             echo "commit: $_head"
             _dirty=$(git -C "$SCRIPT_DIR" status --porcelain --untracked-files=no 2>/dev/null)
@@ -1365,7 +1365,7 @@ build_and_generate() {
         echo "MONEROSIM_DAEMON_DATA_DIR=\"$DAEMON_DATA_BASE\""
         echo "MONEROSIM_SHARED_DIR=\"$SHARED_DIR\""
         echo "MONEROSIM_CLOCK_MODE=\"${CLOCK_MODE:-default}\""
-        [[ -n "$SCRATCH_MOUNT" ]] && echo "MONEROSIM_SCRATCH=\"$SCRATCH_MOUNT\""
+        [[ -z "$SCRATCH_MOUNT" ]] || echo "MONEROSIM_SCRATCH=\"$SCRATCH_MOUNT\""
     } > "$SHADOW_OUTPUT/run_env.sh"
 }
 
