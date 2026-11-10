@@ -985,7 +985,7 @@ check_disk_space() {
     # archive base) have no estimate and are reported as such.
     local live_tsv live_rc=0 other_remaining_kb=0 other_unknown=0 other_count=0
     live_tsv=$(python3 scripts/run_sim_helpers.py live-runs \
-        --archive-base "$archive_dir" --exclude-pid $$ 2>/dev/null) || live_rc=$?
+        --archive-base "$archive_dir" --exclude-pid $$ ${SCRATCH_MOUNT:+--tmp-root "$RUN_TMP_ROOT"} 2>/dev/null) || live_rc=$?
     if [[ -n "$live_tsv" ]]; then
         log_info "Other live runs on this box:"
         local rid pid elapsed daemons used est rem src par el_txt est_txt
@@ -1026,7 +1026,7 @@ check_disk_space() {
 
     local estimated_mb
     estimated_mb=$(python3 scripts/run_sim_helpers.py estimate-disk-mb \
-        --archive-dir "$archive_dir" \
+        --archive-dir "${SCRATCH_LINK_BASE:-$archive_dir}" ${SCRATCH_MOUNT:+--scratch} \
         --num-miners "$num_miners" \
         --num-users "$num_users" \
         --num-relays "$num_relays" \
@@ -1055,7 +1055,9 @@ check_disk_space() {
         log_info "Archive disk space: $(format_kb "$archive_free_kb") (on $archive_dir)"
     fi
 
-    if [[ "$estimated_kb" -gt "$effective_free_kb" ]]; then
+    if [[ -n "$SCRATCH_MOUNT" ]]; then
+        scratch_check_space "$estimated_kb" "$effective_free_kb" "$free_kb" "$source"
+    elif [[ "$estimated_kb" -gt "$effective_free_kb" ]]; then
         echo ""
         log_warn "Not enough disk space for this simulation!"
         log_info "  Estimated: $(format_kb "$estimated_kb")"

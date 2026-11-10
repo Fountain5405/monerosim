@@ -116,3 +116,32 @@ scratch_unlink_run() {
     [[ -n "${SCRATCH_LINK_BASE:-}" && -L "$SCRATCH_LINK_BASE/$1" ]] && rm -f "$SCRATCH_LINK_BASE/$1"
     return 0
 }
+
+# scratch_grow_gb SHORT_KB POOL_KB: whole GiB to grow by = shortfall + 10% of pool.
+scratch_grow_gb() { echo $(( ($1 + $2 / 10 + 1048575) / 1048576 )); }
+
+# scratch_check_space ESTIMATED_KB EFFECTIVE_FREE_KB FREE_KB SOURCE: preflight
+# verdict on the pool (logs counted at 1/8). EFFECTIVE_FREE_KB is free space
+# after other live runs' reservations; FREE_KB is the raw df free, which the
+# live grow tick compares against. Refuses with the grow command, no prompt.
+scratch_check_space() {
+    SCRATCH_EST_KB=$1; SCRATCH_FREE_AT_START_KB=$3
+    log_info "Scratch pool $SCRATCH_POOL at $SCRATCH_MOUNT: logs counted at 1/8 of raw size, rates $4"
+    if (( $1 <= $2 )); then
+        log_ok "Disk space on the pool: $(format_kb "$2") free (estimated need: $(format_kb "$1"))"
+        return 0
+    fi
+    local short=$(($1 - $2)) pool_kb gb
+    pool_kb=$(( $(zpool list -Hp -o size "$SCRATCH_POOL" 2>/dev/null || echo 0) / 1024 ))
+    gb=$(scratch_grow_gb "$short" "$pool_kb")
+    local cmd="sudo $SCRIPT_DIR/scripts/zfs_scratch.sh grow +${gb}G --pool $SCRATCH_POOL"
+    if [[ "$SCRATCH_IGNORE_SPACE" == true ]]; then
+        log_warn "Not enough space on the pool (short $(format_kb "$short")); continuing (--zfs-scratch-ignore-space). To grow: $cmd"
+        return 0
+    fi
+    log_warn "Not enough space on the pool: estimated $(format_kb "$1"), available $(format_kb "$2"), short $(format_kb "$short")"
+    echo "  Grow the pool, then launch again:"
+    echo "    $cmd"
+    bash "$SCRIPT_DIR/scripts/sweep_stale_runs.sh" "$RUN_TMP_ROOT" 2>/dev/null | grep -E "^(stale|kept) " | sed 's/^/    /' || true
+    exit 1
+}
