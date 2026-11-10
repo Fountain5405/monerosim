@@ -151,6 +151,8 @@ Where things land:
 | `source_state.txt` | gains `scratch: <mount>` |
 | `run_env.sh` | gains `MONEROSIM_SCRATCH="<mount>"` |
 
+Run directories left by dead runs on the pool are reclaimed with `scripts/sweep_stale_runs.sh <mount>/tmp`; the default sweep looks only at `/tmp`.
+
 Concurrent runs can share one pool. The live-runs check and the preflight reserve nothing on the archive filesystem for a run that is on another filesystem, so a scratch run does not count against the host disk and a host run does not count against the pool.
 
 ### Preflight, monitor and growth
@@ -159,7 +161,7 @@ The preflight estimates the run's disk use with logs counted at 1/8 of their raw
 
 The live monitor shows a `Scratch:` line with free space, the fill rate over a rolling 30-minute window, and hours of headroom. When free space drops below the threshold, the runner tries to grow the pool by the larger of (remaining estimate minus free) and 10% of the pool, at most once per 10 minutes, in this order:
 
-1. `sudo -n`, which works only if your sudo credentials are already cached.
+1. `sudo -n`, which succeeds only when sudo needs no password at that moment, for example with credentials cached in that same terminal. Cached credentials are per-terminal by default, so a detached run usually falls through to the banner.
 2. On a terminal, plain `sudo`, which asks for your password.
 3. Otherwise a banner, and `<run dir>/SCRATCH_GROW_NEEDED` holding the exact command.
 
