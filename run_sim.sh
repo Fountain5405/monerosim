@@ -128,9 +128,10 @@ Options:
                          omit to auto-size from estimated chain growth.
                          Requires sudo. Cleaned up after shadow exits, even if
                          you Ctrl-C run_sim.sh in the meantime.
-  --zfs-scratch [MOUNTPOINT]   Run on a file-backed ZFS scratch pool (scripts/zfs_scratch.sh);
-                         MOUNTPOINT defaults to $MONEROSIM_SCRATCH. Exits 1 if the
-                         pool is not mounted. Not with --ramdisk.
+  --zfs-scratch [MOUNTPOINT]   Run on a file-backed ZFS scratch pool
+                         (scripts/zfs_scratch.sh); MOUNTPOINT defaults to
+                         $MONEROSIM_SCRATCH. Exits 1 if the pool is not
+                         mounted. Not with --ramdisk.
   --zfs-scratch-min-free SIZE   Keep SIZE free on the pool (e.g. 50G).
   --zfs-scratch-ignore-space    Proceed even if the pool looks too small.
   --no-monitor           Skip live progress display
@@ -159,15 +160,17 @@ Options:
                          data directories (blockchain LMDB, monerod config,
                          and — with --no-archive also — bitmonero.log and
                          peerlist_dump.jsonl files)
-                         remain under the run's /tmp/monerosim-<runid>/ dir (on the pool under --zfs-scratch)
-                         for you to inspect by hand (marked with .keep so
-                         later launches' stale-run sweep leaves it alone).
+                         remain under the run's /tmp/monerosim-<runid>/ dir
+                         (on the pool under --zfs-scratch) for you to inspect
+                         by hand (marked with .keep so later launches'
+                         stale-run sweep leaves it alone).
                          Can occupy tens of GB; rm -rf it when you're done.
 
 Concurrency: every run lives in its own archived_runs/<run_id>/ (shadow.data,
-shadow_output, logs) and its own /tmp/monerosim-<run_id>/ daemon namespace (on the pool under --zfs-scratch), so
-any number of runs can be launched concurrently FROM THIS CHECKOUT. Preflight
-lists the other live runs and reserves their projected disk growth.
+shadow_output, logs) and its own /tmp/monerosim-<run_id>/ daemon namespace
+(on the pool under --zfs-scratch), so any number of runs can be launched
+concurrently FROM THIS CHECKOUT. Preflight lists the other live runs and
+reserves their projected disk growth.
   --help                 Show help
 
 Examples:
@@ -1146,7 +1149,7 @@ build_and_generate() {
         if [[ -e "$DATA_DIR" ]]; then
             log_err "Scratch data dir already exists: $DATA_DIR (Shadow refuses an existing -d path)"
             rmdir "$DATA_BASE/$RUN_ID" 2>/dev/null || true
-            rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true
+            rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true; [[ -n "${SCRATCH_LINK_BASE:-}" ]] && scratch_unlink_run "$RUN_ID" || true
             exit 1
         fi
     else
@@ -1217,7 +1220,7 @@ build_and_generate() {
             else
                 log_err "A leftover $RUN_TMP_DIR exists with no live owner; remove it manually and relaunch."
             fi
-            rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true
+            rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true; [[ -n "${SCRATCH_LINK_BASE:-}" ]] && scratch_unlink_run "$RUN_ID" || true
             [[ -n "$DATA_BASE" ]] && rmdir "$DATA_BASE/$RUN_ID" 2>/dev/null || true
             exit 1
         fi
@@ -2099,7 +2102,7 @@ check_pinned_paths() {
     log_err "Pinned path already in use: ${in_use[*]}"
     log_err "Refusing: this run would destroy that state. Remove the pinned path from the config,"
     log_err "or pass --allow-shared-paths if you are sure nothing else is using it."
-    rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true
+    rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true; [[ -n "${SCRATCH_LINK_BASE:-}" ]] && scratch_unlink_run "$RUN_ID" || true
     [[ -n "$DATA_BASE" ]] && rmdir "$DATA_BASE/$RUN_ID" 2>/dev/null || true
     exit 1
 }

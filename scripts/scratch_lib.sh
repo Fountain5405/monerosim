@@ -36,6 +36,9 @@ scratch_fs_ok() {
     [[ "$(stat -f -c %T "$1" 2>/dev/null || true)" == zfs ]] || return 1
     ds=$(zfs list -H -o name "$1" 2>/dev/null || true)
     [[ -n "$ds" ]] || return 1
+    # An unmounted dir on a ZFS host sits on the parent dataset: require the
+    # dataset to be mounted exactly here.
+    [[ "$(zfs get -H -o value mountpoint "$ds" 2>/dev/null || true)" == "$(readlink -f "$1")" ]] || return 1
     comp=$(zfs get -H -o value compression "$ds" 2>/dev/null || true)
     [[ -n "$comp" && "$comp" != off ]]
 }
@@ -106,4 +109,10 @@ scratch_place_data() {
 scratch_link_run() {
     [[ -n "$SCRATCH_LINK_BASE" ]] || return 0
     ln -sT "$1" "$SCRATCH_LINK_BASE/$2" 2>/dev/null
+}
+
+# scratch_unlink_run RUN_ID: drop the link made by scratch_link_run (never a real dir).
+scratch_unlink_run() {
+    [[ -n "${SCRATCH_LINK_BASE:-}" && -L "$SCRATCH_LINK_BASE/$1" ]] && rm -f "$SCRATCH_LINK_BASE/$1"
+    return 0
 }

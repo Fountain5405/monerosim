@@ -26,7 +26,7 @@ cat > "$T/bin/zfs" <<'EOS'
 #!/bin/bash
 case "$1" in
   list) echo "monerosim-scratch/data";;
-  get) echo zstd;;
+  get) if [[ "$*" == *mountpoint* ]]; then cat "$ST/zmount" 2>/dev/null || echo "$FAKE_M"; else echo zstd; fi;;
 esac
 EOS
 cat > "$T/bin/sudo" <<'EOS'
@@ -56,7 +56,7 @@ defaults() {
     WARNS=""; ERRS=""; unset MONEROSIM_ARCHIVE_BASE MONEROSIM_SCRATCH
     rm -f "$ST"/*; scratch_is_tty() { return 1; }
 }
-M="$T/mnt"
+M="$T/mnt"; export FAKE_M="$M"
 record() { printf 'POOL=monerosim-scratch\nFILE=/srv/x.img\nMOUNT=%s\n' "$M" > "$T/etc/scratch-monerosim-scratch.conf"; }
 norecord() { rm -f "$T/etc/"*.conf; }
 mounted() { echo zfs > "$ST/fstype"; mkdir -p "$M"; }
@@ -67,6 +67,12 @@ out=$( (resolve_scratch) 2>&1 ); rc=$?
 [[ $rc -eq 1 ]] && pass "rc 1" || fail "rc $rc"
 [[ "$out" == *"zfs_scratch.sh mount --pool monerosim-scratch"* ]] && pass "mount command printed" || fail "output: $out"
 [[ ! -e "$M/archived_runs" && ! -e "$M/tmp" && ! -e "$M" ]] && pass "nothing created" || fail "created under $M"
+
+echo "== zfs host, unmounted dir (dataset mounted at a parent): refused"
+defaults; record; SCRATCH_REQUEST="$M"; mkdir -p "$M"; echo zfs > "$ST/fstype"; echo "$T" > "$ST/zmount"
+out=$( (resolve_scratch) 2>&1 ); rc=$?
+[[ $rc -eq 1 && "$out" == *"zfs_scratch.sh mount --pool"* && ! -e "$M/tmp" ]] \
+    && pass "zfs_host_unmounted_dir_refused" || fail "rc $rc: $out"
 
 echo "== no pool: create template"
 defaults; norecord; SCRATCH_REQUEST="$M"
@@ -135,6 +141,17 @@ allocate_run_dir() { mkdir -p "$1/fixed_id"; echo fixed_id; }   # deterministic 
 ln -s /nowhere "$LB/fixed_id"
 ( alloc_part ) >/dev/null 2>&1; rc=$?
 [[ $rc -eq 1 && -z "$(ls "$AB")" ]] && pass "collision: rc 1, run dir removed" || fail "rc $rc left: $(ls "$AB")"
+
+echo "== collision with a real directory: refused, directory untouched"
+rm -rf "$AB" "$LB"; mkdir -p "$AB" "$LB/fixed_id"; touch "$LB/fixed_id/keep"
+( alloc_part ) >/dev/null 2>&1; rc=$?
+[[ $rc -eq 1 && -z "$(ls "$AB")" && -f "$LB/fixed_id/keep" ]] && pass "rc 1, run dir removed, dir intact" || fail "rc $rc left: $(ls "$AB")"
+
+echo "== scratch_unlink_run removes a link, never a real dir"
+rm -rf "$LB"; mkdir -p "$LB/real"; ln -s /nowhere "$LB/lnk"; SCRATCH_LINK_BASE="$LB"
+scratch_unlink_run lnk; scratch_unlink_run real; scratch_unlink_run absent; rc=$?
+[[ $rc -eq 0 && ! -L "$LB/lnk" && -d "$LB/real" ]] && pass "link gone, real dir kept, rc 0" || fail "rc $rc"
+SCRATCH_LINK_BASE=""; scratch_unlink_run real; [[ -d "$LB/real" ]] && pass "no-op without a link base" || fail "removed with empty base"
 
 echo
 [[ $fails -eq 0 ]] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
