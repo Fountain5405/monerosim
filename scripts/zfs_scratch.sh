@@ -7,7 +7,7 @@
 #   zfs_scratch.sh [--dry-run] create --file PATH --size SIZE --mount DIR \
 #                                     [--pool NAME] [--arc-max SIZE]
 #   zfs_scratch.sh [--dry-run] mount [--pool NAME]
-#   zfs_scratch.sh [--dry-run] grow +SIZE [--pool NAME]
+#   zfs_scratch.sh [--dry-run] grow +SIZE [--pool NAME]   (+SIZE comes first)
 #   zfs_scratch.sh status [--pool NAME]
 #   e.g. sudo scripts/zfs_scratch.sh create --file /srv/monerosim-scratch.img \
 #            --size 400G --mount /srv/scratch
@@ -81,20 +81,25 @@ cmd_create() {
   local size arc; size=$(bytes "$SIZE"); arc=$(bytes "$ARC_MAX")
   need_root; need_tools
   run modprobe zfs
-  if pool_exists; then echo "pool $POOL already exists; nothing to do"; return 0; fi
-  [[ ! -e $FILE ]] || die "backing file $FILE already exists; refusing to reuse it"
-  if [[ -d $MOUNT ]] && [[ -n $(ls -A "$MOUNT") ]]; then die "mount dir $MOUNT is not empty"; fi
-  reserve_check "$(dirname "$FILE")" "$size"
-  run fallocate -l "$size" "$FILE"
-  run zpool create -o ashift=12 -O recordsize=16K -O atime=off -m "$MOUNT" "$POOL" "$FILE"
-  run zfs set compression=zstd "$POOL" 2>/dev/null || run zfs set compression=lz4 "$POOL"
-  if (( DRY )); then
-    echo "DRY-RUN: set zfs_arc_max=$arc in $MODPROBE_CONF and $ARC_PARAM"
+  if pool_exists; then
+    [[ -e $ETC/scratch-$POOL.conf ]] && { echo "pool $POOL already exists; nothing to do"; return 0; }
+    echo "pool $POOL exists but has no record; writing it"
   else
-    { grep -v '^options zfs zfs_arc_max=' "$MODPROBE_CONF" 2>/dev/null || true
-      echo "options zfs zfs_arc_max=$arc"; } > "$MODPROBE_CONF.new"
-    cat "$MODPROBE_CONF.new" > "$MODPROBE_CONF"; rm -f "$MODPROBE_CONF.new"
-    echo "$arc" > "$ARC_PARAM" || echo "warning: could not set live ARC cap" >&2
+    [[ ! -e $FILE ]] || die "backing file $FILE already exists; refusing to reuse it"
+    if [[ -d $MOUNT ]] && [[ -n $(ls -A "$MOUNT") ]]; then die "mount dir $MOUNT is not empty"; fi
+    [[ -d $(dirname "$FILE") ]] || die "directory $(dirname "$FILE") does not exist"
+    reserve_check "$(dirname "$FILE")" "$size"
+    run fallocate -l "$size" "$FILE"
+    run zpool create -o ashift=12 -O recordsize=16K -O atime=off -m "$MOUNT" "$POOL" "$FILE"
+    run zfs set compression=zstd "$POOL" 2>/dev/null || run zfs set compression=lz4 "$POOL"
+    if (( DRY )); then
+      echo "DRY-RUN: set zfs_arc_max=$arc in $MODPROBE_CONF and $ARC_PARAM"
+    else
+      { grep -v '^options zfs zfs_arc_max=' "$MODPROBE_CONF" 2>/dev/null || true
+        echo "options zfs zfs_arc_max=$arc"; } > "$MODPROBE_CONF.new"
+      mv "$MODPROBE_CONF.new" "$MODPROBE_CONF"
+      echo "$arc" > "$ARC_PARAM" || echo "warning: could not set live ARC cap" >&2
+    fi
   fi
   run chown "${SUDO_USER:-$(id -un)}": "$MOUNT"
   if (( DRY )); then echo "DRY-RUN: write $ETC/scratch-$POOL.conf"

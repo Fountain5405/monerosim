@@ -132,6 +132,27 @@ fresh; record; run mount
 check "rc 0" '[[ $RC -eq 0 ]]'
 check "import" 'has "zpool import -d $T $P"'
 
+echo "create_arc_max_override"
+fresh; run "${CREATE[@]}" --arc-max 4G
+check "arc param 4G" 'grep -qx 4294967296 "$T/arc_param"'
+
+echo "create_missing_record_for_existing_pool"
+fresh; : > "$T/pool"; run "${CREATE[@]}"
+check "rc 0" '[[ $RC -eq 0 ]]'
+check "no pool create" '! calls | grep -qE "^(fallocate|zpool create)"'
+check "record written" 'grep -qx "POOL=$P" "$T/etc/scratch-$P.conf" && grep -qx "FILE=$T/p.img" "$T/etc/scratch-$P.conf" && grep -qx "MOUNT=$T/m" "$T/etc/scratch-$P.conf"'
+
+echo "create_refuses_missing_parent_dir"
+fresh; run create --file "$T/nodir/p.img" --size 40G --mount "$T/m"
+check "rc 1" '[[ $RC -eq 1 ]]'
+check "no fallocate" "$NOFALLOC"
+
+echo "mount_mounts_imported_unmounted"
+fresh; record; : > "$T/pool"; echo no > "$T/mounted"; run mount
+check "rc 0" '[[ $RC -eq 0 ]]'
+check "zfs mount" 'has "zfs mount $P"'
+check "no import" '! calls | grep -q "^zpool import"'
+
 echo "mount_noop"
 fresh; record; : > "$T/pool"; run mount
 check "rc 0" '[[ $RC -eq 0 ]]'
