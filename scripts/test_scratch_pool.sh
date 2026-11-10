@@ -109,6 +109,16 @@ resolve_scratch >/dev/null 2>&1; scratch_place_data
 [[ "$DATA_BASE" == "$M/runs" && -z "$SCRATCH_LINK_BASE" && "$WARNS" == *re-inflate* ]] \
     && pass "DATA_BASE on the pool, warned" || fail "data=$DATA_BASE link=$SCRATCH_LINK_BASE warns=$WARNS"
 
+echo "== link base equal to the pool archive base: no link"
+defaults; mounted; SCRATCH_REQUEST="$M"; MONEROSIM_ARCHIVE_BASE="$M/archived_runs"
+resolve_scratch >/dev/null 2>&1; scratch_place_data
+[[ -z "$SCRATCH_LINK_BASE" ]] && pass "link_base_cleared_when_equal_to_archive_base" || fail "link base '$SCRATCH_LINK_BASE'"
+
+echo "== record lookup compares canonical paths"
+defaults; record
+[[ "$(scratch_record_pool "$M/")" == monerosim-scratch && "$(scratch_record_pool "$M/../mnt")" == monerosim-scratch ]] \
+    && pass "record_pool_canonical_compare" || fail "record lookup '$(scratch_record_pool "$M/")'"
+
 echo "== parsing"
 defaults; parse_args --zfs-scratch "$M" --config c.yaml
 [[ "$SCRATCH_REQUEST" == "$M" && "$CONFIG" == c.yaml ]] && pass "path consumed" || fail "req '$SCRATCH_REQUEST' config '$CONFIG'"
@@ -192,7 +202,7 @@ check_disk_space "$T/ab" >/dev/null 2>&1 </dev/null; rc=$?
 [[ $rc -eq 0 && "$WARNS" == *"grow +20G"* ]] && pass "ignore_space_continues" || fail "rc $rc warns: $WARNS"
 preflight_defaults; EST_MB=1024
 check_disk_space "$T/ab" >/dev/null 2>&1 </dev/null; rc=$?
-[[ $rc -eq 0 && "$INFOS" == *1/8* && -n "$SCRATCH_EST_KB" && "$SCRATCH_FREE_AT_START_KB" == 52428800 ]] \
+[[ $rc -eq 0 && "$INFOS" == *1/8* && -n "$SCRATCH_EST_KB" && "$SCRATCH_FREE_AT_START_KB" == 52428800 && "$SCRATCH_POOL_AT_START_KB" == 104857600 ]] \
     && pass "enough_space_states_assumptions" || fail "rc $rc est '$SCRATCH_EST_KB' free '$SCRATCH_FREE_AT_START_KB' infos: $INFOS"
 preflight_defaults; SCRATCH_MOUNT=""; SCRATCH_LINK_BASE=""; EST_MB=1024
 ( check_disk_space "$T/ab" >/dev/null 2>&1 </dev/null )
@@ -207,6 +217,7 @@ out=$( (check_disk_space "$T/ab" </dev/null) 2>&1 ); rc=$?
 echo "== live watch: rolling fill rate, grow ladder, banner and marker"
 cat > "$T/bin/df" <<'EOS'
 #!/bin/bash
+[[ -e "$ST/df_fail" ]] && exit 1
 echo "Filesystem 1024-blocks Used Available Capacity Mounted"; echo "dev 0 0 $(cat "$ST/free") 0% /m"
 EOS
 cat > "$T/bin/zpool" <<'EOS'
@@ -232,7 +243,7 @@ wdef() {   # wdef POOL_GIB FREE_GIB
     defaults; ARCHIVE_DIR="$T/arch"; RUN_DIR="$T/runw"; rm -rf "$ARCHIVE_DIR" "$RUN_DIR"; mkdir -p "$ARCHIVE_DIR" "$RUN_DIR"
     SCRATCH_MOUNT="$M"; SCRATCH_POOL=monerosim-scratch; MONITOR_INTERVAL=1
     SCRATCH_SAMPLES=(); SCRATCH_LAST_ATTEMPT=0; SCRATCH_GIVE_UP=false; SCRATCH_BANNER=""
-    SCRATCH_EST_KB=$(gib 200); SCRATCH_FREE_AT_START_KB=$(gib 95)
+    SCRATCH_EST_KB=$(gib 200); SCRATCH_FREE_AT_START_KB=$(gib 95); SCRATCH_POOL_AT_START_KB=$(gib 100)
     echo "$1" > "$ST/pool"; gib "$2" > "$ST/free"
 }
 tickf() { gib "$2" > "$ST/free"; scratch_watch_tick "$1"; }   # tickf EPOCH FREE_GIB
@@ -290,6 +301,19 @@ o2=$(scratch_print_banner $((T0+30))); o3=$(scratch_print_banner $((T0+1800)))
 SCRATCH_BANNER=""; o4=$(scratch_print_banner $((T0+1830)))
 [[ "$o1" == x && -z "$o2" && "$o3" == x && -z "$o4" ]] \
     && pass "banner_printed_on_change_or_30min" || fail "banner print '$o1' '$o2' '$o3' '$o4'"
+
+wdef 100 5; tickf $T0 5; g1=$(tail -1 "$ST/sudo.log")
+echo 205 > "$ST/pool"; tickf $((T0+700)) 108; tickf $((T0+1400)) 15
+[[ "$g1" == "-n $GROW" && "$(tail -1 "$ST/sudo.log")" == "-n $FSD/scripts/zfs_scratch.sh grow +21G --pool monerosim-scratch" ]] \
+    && pass "second_grow_not_inflated_by_first" || fail "two grows: $(cat "$ST/sudo.log")"
+
+wdef 100 5; touch "$ST/df_fail"
+sl=$( set -euo pipefail; scratch_watch_tick $T0; echo "$SCRATCH_STATUS_LINE" ); rc=$?
+[[ $rc -eq 0 && ! -f "$ST/sudo.log" && "$sl" == *unavailable* ]] \
+    && pass "df_failure_skips_tick" || fail "df fail rc $rc line '$sl' sudo $(cat "$ST/sudo.log" 2>&1)"
+wdef 100 5; echo 1 > "$ST/sudo_n_rc"; scratch_is_tty() { return 1; }; tickf $T0 5
+grep -q "sudo -n failed (rc=1)" "$ARCHIVE_DIR/monerosim.log" && pass "sudo_n_rc_logged" || fail "log: $(cat "$ARCHIVE_DIR/monerosim.log")"
+rm -f "$ST/sudo_n_rc"
 
 wdef 0 5; SCRATCH_EST_KB=$(gib 1); SCRATCH_FREE_AT_START_KB=$(gib 95); SCRATCH_MIN_FREE=50G
 echo 0 > "$ST/pool"; tickf $T0 5

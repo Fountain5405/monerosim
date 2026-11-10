@@ -48,7 +48,7 @@ scratch_record_pool() {
     local f
     for f in "${ZFS_SCRATCH_ETC:-/etc/monerosim}"/scratch-*.conf; do
         [[ -r "$f" ]] || continue
-        if [[ "$(sed -n 's/^MOUNT=//p' "$f")" == "$1" ]]; then
+        if [[ "$(readlink -m "$(sed -n 's/^MOUNT=//p' "$f")")" == "$(readlink -m "$1")" ]]; then
             sed -n 's/^POOL=//p' "$f"
             return 0
         fi
@@ -96,6 +96,7 @@ scratch_place_data() {
     if [[ -n "$SCRATCH_LINK_BASE" ]]; then
         mkdir -p "$SCRATCH_LINK_BASE"
         SCRATCH_LINK_BASE=$(readlink -f "$SCRATCH_LINK_BASE")
+        [[ "$SCRATCH_LINK_BASE" != "$(readlink -f "$ARCHIVE_BASE")" ]] || SCRATCH_LINK_BASE=""
     fi
     if [[ -z "$DATA_BASE" && "$(stat -c %d "$ARCHIVE_BASE")" != "$(stat -c %d "$SCRATCH_MOUNT")" ]]; then
         log_warn "Archive base $ARCHIVE_BASE is off the scratch pool: archiving copies and the logs re-inflate there"
@@ -126,15 +127,16 @@ scratch_grow_gb() { echo $(( ($1 + $2 / 10 + 1048575) / 1048576 )); }
 # live grow tick compares against. Refuses with the grow command, no prompt.
 scratch_check_space() {
     SCRATCH_EST_KB=$1; SCRATCH_FREE_AT_START_KB=$3
+    local pool_b pool_kb
+    pool_b=$(zpool list -Hp -o size "$SCRATCH_POOL" 2>/dev/null) || pool_b=0
+    [[ $pool_b =~ ^[0-9]+$ ]] || pool_b=0
+    pool_kb=$((pool_b / 1024)); SCRATCH_POOL_AT_START_KB=$pool_kb
     log_info "Scratch pool $SCRATCH_POOL at $SCRATCH_MOUNT: logs counted at 1/8 of raw size, rates $4"
     if (( $1 <= $2 )); then
         log_ok "Disk space on the pool: $(format_kb "$2") free (estimated need: $(format_kb "$1"))"
         return 0
     fi
-    local short=$(($1 - $2)) pool_b pool_kb gb
-    pool_b=$(zpool list -Hp -o size "$SCRATCH_POOL" 2>/dev/null) || pool_b=0
-    [[ $pool_b =~ ^[0-9]+$ ]] || pool_b=0
-    pool_kb=$((pool_b / 1024))
+    local short=$(($1 - $2)) gb
     gb=$(scratch_grow_gb "$short" "$pool_kb")
     local cmd="sudo $SCRIPT_DIR/scripts/zfs_scratch.sh grow +${gb}G --pool $SCRATCH_POOL"
     if [[ "$SCRATCH_IGNORE_SPACE" == true ]]; then
@@ -169,14 +171,16 @@ scratch_try_grow() {
         scratch_log "$SCRATCH_BANNER"; return 0
     fi
     scratch_log "pool low; trying: sudo -n ${cmd[*]}"
-    if sudo -n "${cmd[@]}" >/dev/null 2>&1; then scratch_log "grew the pool by ${1}G"; return 0; fi
+    rc=0; sudo -n "${cmd[@]}" >/dev/null 2>&1 || rc=$?
+    if (( rc == 0 )); then scratch_log "grew the pool by ${1}G"; return 0; fi
     if scratch_is_tty; then
-        scratch_log "sudo -n refused; prompting: sudo ${cmd[*]}"
+        scratch_log "sudo -n failed (rc=$rc); prompting: sudo ${cmd[*]}"
         SCRATCH_PROMPTED=true
         if sudo "${cmd[@]}"; then scratch_log "grew the pool by ${1}G"; return 0; fi
     fi
     SCRATCH_BANNER="Scratch pool low. Run: sudo ${cmd[*]}"
     echo "$SCRATCH_BANNER" > "$RUN_DIR/SCRATCH_GROW_NEEDED"
+    scratch_log "sudo -n failed (rc=$rc); no terminal"
     scratch_log "$SCRATCH_BANNER"
 }
 
@@ -186,7 +190,10 @@ scratch_try_grow() {
 scratch_watch_tick() {
     local now=$1 free pool_b pool_kb thr s oldest span g remaining
     local -a kept=()
-    free=$(df -Pk "$SCRATCH_MOUNT" | awk 'NR==2{print $4}')
+    free=$(df -Pk "$SCRATCH_MOUNT" 2>/dev/null | awk 'NR==2{print $4}') || free=""
+    if ! [[ $free =~ ^[0-9]+$ ]]; then
+        SCRATCH_STATUS_LINE="Scratch:    free space reading unavailable"; return 0
+    fi
     pool_b=$(zpool list -Hp -o size "$SCRATCH_POOL" 2>/dev/null) || pool_b=0
     [[ $pool_b =~ ^[0-9]+$ ]] || pool_b=0
     pool_kb=$((pool_b / 1024))
@@ -210,7 +217,10 @@ scratch_watch_tick() {
         fi
     elif [[ $SCRATCH_GIVE_UP == false ]] && (( now - SCRATCH_LAST_ATTEMPT >= 600 )); then
         SCRATCH_LAST_ATTEMPT=$now
-        remaining=$(( SCRATCH_EST_KB - (SCRATCH_FREE_AT_START_KB - free) )); (( remaining < 0 )) && remaining=0
+        if (( pool_kb > 0 && ${SCRATCH_POOL_AT_START_KB:-0} > 0 )); then   # growth is not consumption
+            remaining=$(( SCRATCH_EST_KB - (SCRATCH_FREE_AT_START_KB + pool_kb - SCRATCH_POOL_AT_START_KB - free) ))
+        else remaining=$(( SCRATCH_EST_KB - (SCRATCH_FREE_AT_START_KB - free) )); fi
+        (( remaining >= 0 )) || remaining=0
         g=$(( (remaining - free + 1048575) / 1048576 )); s=$(( (pool_kb / 10 + 1048575) / 1048576 ))
         (( g < s )) && g=$s; (( g < 1 )) && g=1
         scratch_try_grow "$g"
