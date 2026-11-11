@@ -77,7 +77,7 @@ out=$( (resolve_scratch) 2>&1 ); rc=$?
 echo "== no pool: create template"
 defaults; norecord; SCRATCH_REQUEST="$M"
 out=$( (resolve_scratch) 2>&1 ); rc=$?
-[[ $rc -eq 1 && "$out" == *"zfs_scratch.sh create --file"* && "$out" == *"--mount $M"* ]] \
+[[ $rc -eq 1 && "$out" == *"zfs_scratch.sh create --file"* && "$out" == *"--mount $M --owner $(id -un)"* ]] \
     && pass "create template, rc 1" || fail "rc $rc: $out"
 
 echo "== tty: offer to mount, answer yes"

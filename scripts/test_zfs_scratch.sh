@@ -21,15 +21,19 @@ cat > "$T/bin/fake" <<'FAKE'
 # One fake for every command; $0's basename picks the behaviour.
 n=$(basename "$0"); a="$*"
 case "$n $a" in
-  "id -u"|"id -un"|"df "*|"stat "*) ;;                  # probes: not logged
+  "id "*|"df "*|"stat "*) ;;                            # probes: not logged
   *) echo "$n $a" >> "$ZT/calls.log" ;;
 esac
 case "$n" in
-  id) if [[ "$1" == -u ]]; then cat "$ZT/uid" 2>/dev/null || echo 0; else echo tester; fi ;;
+  id) if [[ "$1" == -u && -n "${2:-}" ]]; then [[ "$2" == nosuch ]] && exit 1; echo 1006
+      elif [[ "$1" == -u ]]; then cat "$ZT/uid" 2>/dev/null || echo 0; else echo tester; fi ;;
+  fallocate) : > "${!#}"; [[ -e "$ZT/falloc_fail" ]] && exit 1 ;;   # leaves the file, as a real failure can
   df) echo Avail; echo $(( $(cat "$ZT/df_kb") )) ;;
   stat) cat "$ZT/fsize" ;;
   zpool)
     case "$1" in
+      create) [[ -e "$ZT/create_fail" ]] || exit 0
+              [[ -e "$ZT/create_makes_pool" ]] && : > "$ZT/pool"; exit 1 ;;
       list) [[ -e "$ZT/pool" ]] || exit 1
             if [[ "$a" == *-vHP* ]]; then echo "${a##* }"; printf '\t%s\n' "$(cat "$ZT/vdev")"
             elif [[ "$a" == *size,free* ]]; then printf '%s\t%s\n' $((40*1073741824)) $((30*1073741824))
@@ -52,7 +56,8 @@ for c in zpool zfs fallocate id modprobe chown df stat; do ln -s fake "$T/bin/$c
 
 # fresh <case>: reset state and print the case dir; each case gets a clean $T/w
 fresh() {
-  rm -rf "$T/w" "$T/calls.log" "$T/pool" "$T/zstd_fail" "$T/uid" "$T/etc" "$T/p.img" "$T/m"
+  rm -rf "$T/w" "$T/calls.log" "$T/pool" "$T/zstd_fail" "$T/uid" "$T/etc" "$T/p.img" "$T/m" \
+         "$T/create_fail" "$T/create_makes_pool" "$T/falloc_fail"
   mkdir -p "$T/w"; : > "$T/calls.log"
   echo $((500*1048576)) > "$T/df_kb"          # 500 GiB avail
   echo yes > "$T/mounted"; echo $((40*GiB)) > "$T/fsize"
@@ -229,6 +234,53 @@ check "rc 0" '[[ $RC -eq 0 ]]'
 check "size and free" '[[ "$OUT" == *"size"*"40G"* && "$OUT" == *"free"*"30G"* ]]'
 check "compressratio" '[[ "$OUT" == *compressratio*2.31x* ]]'
 check "file and host free" '[[ "$OUT" == *"$T/p.img"* && "$OUT" == *"host free"*"500G"* ]]'
+
+echo "create_refuses_relative_file"
+fresh; pushd "$T/w" >/dev/null; run create --file rel.img --size 40G --mount "$T/m"; popd >/dev/null
+check "rc 2" '[[ $RC -eq 2 ]]'
+check "says absolute" '[[ "$ERR" == *absolute* ]]'
+check "nothing run, no file" '! calls | grep -qE "^(modprobe|fallocate|zpool create)" && [[ ! -e "$T/w/rel.img" ]]'
+
+echo "dry_run_refuses_relative_file"
+fresh; pushd "$T/w" >/dev/null; run --dry-run create --file rel.img --size 40G --mount "$T/m"; popd >/dev/null
+check "rc 2" '[[ $RC -eq 2 ]]'
+
+echo "create_refuses_relative_mount"
+fresh; pushd "$T/w" >/dev/null; run create --file "$T/p.img" --size 40G --mount scratch; popd >/dev/null
+check "rc 2" '[[ $RC -eq 2 ]]'
+check "nothing run" '! calls | grep -qE "^(modprobe|fallocate|zpool create)"'
+
+echo "create_removes_its_file_when_zpool_create_fails"
+fresh; : > "$T/create_fail"; run "${CREATE[@]}"
+check "rc 1" '[[ $RC -eq 1 ]]'
+check "file removed" '[[ ! -e "$T/p.img" ]]'
+check "says removed" '[[ "$ERR" == *removed* ]]'
+check "no chown, compression or record" '! calls | grep -qE "^(chown|zfs set)" && [[ ! -e "$T/etc/scratch-$P.conf" ]]'
+
+echo "create_removes_its_file_when_fallocate_fails"
+fresh; : > "$T/falloc_fail"; run "${CREATE[@]}"
+check "rc 1" '[[ $RC -eq 1 ]]'
+check "file removed" '[[ ! -e "$T/p.img" ]]'
+check "no zpool create" '! calls | grep -q "^zpool create"'
+
+echo "create_keeps_file_if_a_pool_exists_after_failed_create"
+fresh; : > "$T/create_fail"; : > "$T/create_makes_pool"; run "${CREATE[@]}"
+check "rc 1" '[[ $RC -eq 1 ]]'
+check "file kept" '[[ -e "$T/p.img" ]]'
+
+echo "create_owner_gets_the_mount"
+fresh; export SUDO_USER=alice; run "${CREATE[@]}" --owner bob; unset SUDO_USER
+check "rc 0" '[[ $RC -eq 0 ]]'
+check "chown bob" 'has "chown bob: $T/m" && ! calls | grep -q "^chown alice"'
+
+echo "create_unknown_owner"
+fresh; run "${CREATE[@]}" --owner nosuch
+check "rc 2" '[[ $RC -eq 2 ]]'
+check "nothing run" '! calls | grep -qE "^(modprobe|fallocate|zpool create|chown)"'
+
+echo "owner_only_for_create"
+fresh; record; : > "$T/pool"; run grow +10G --owner bob
+check "rc 2" '[[ $RC -eq 2 ]]'
 
 echo
 if [[ $fails -eq 0 ]]; then echo "all passed"; else echo "$fails FAILED"; exit 1; fi

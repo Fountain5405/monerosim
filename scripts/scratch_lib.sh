@@ -75,7 +75,7 @@ resolve_scratch() {
             fi
         else
             echo "No scratch pool at $mnt. Create one:" >&2
-            echo "  sudo $helper create --file <backing file> --size <size> --mount $mnt" >&2
+            echo "  sudo $helper create --file <backing file> --size <size> --mount $mnt --owner $(id -un)" >&2
         fi
         scratch_fs_ok "$mnt" || exit 1
     fi

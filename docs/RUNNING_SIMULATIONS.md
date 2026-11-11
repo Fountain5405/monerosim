@@ -107,10 +107,10 @@ Logs are ~97% of a large run's bytes and compress 8-35x. `--zfs-scratch` puts a 
 
 ### One-time setup
 
-Install ZFS (`sudo apt install zfsutils-linux`), then create the pool as root. The script never destroys a pool and never deletes or truncates the backing file; `create` refuses an existing backing file or a non-empty mountpoint, and exits 3 if the host disk would keep less than 50 GiB.
+Install ZFS (`sudo apt install zfsutils-linux`), then create the pool as root. Both paths must be absolute. `--owner` names the account that will run the sims and gets the mountpoint; it defaults to the account that ran sudo, so pass it when you administer the box from a different account. The script never destroys a pool and never deletes or truncates a backing file it did not just create; `create` refuses an existing backing file or a non-empty mountpoint, exits 3 if the host disk would keep less than 50 GiB, and removes its new backing file again if `zpool create` fails. Run it with `--dry-run` first to see every command it would run.
 
 ```bash
-sudo scripts/zfs_scratch.sh create --file /srv/monerosim-scratch.img --size 400G --mount /srv/scratch
+sudo scripts/zfs_scratch.sh create --file /srv/monerosim-scratch.img --size 400G --mount /srv/scratch --owner simuser
 ```
 
 The pool is `monerosim-scratch` unless `--pool NAME` is given. It uses `compression=zstd` (lz4 if zstd is unavailable), `recordsize=16K` and `atime=off`, and the ARC cap is set to 8 GiB (`--arc-max SIZE` to change it). `create` writes a record, `/etc/monerosim/scratch-<pool>.conf`, and prints a line to put in your shell profile:

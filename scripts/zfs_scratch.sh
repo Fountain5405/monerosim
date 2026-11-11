@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # zfs_scratch.sh - create, mount, grow and report a file-backed ZFS scratch
 # pool for Monerosim. Root-only (run with sudo) except `status` and --dry-run.
-# Never destroys a pool and never deletes or truncates the backing file.
+# Never destroys a pool or deletes a file it did not create in the same run.
 #
 # Usage:
 #   zfs_scratch.sh [--dry-run] create --file PATH --size SIZE --mount DIR \
-#                                     [--pool NAME] [--arc-max SIZE]
+#                    [--owner USER] [--pool NAME] [--arc-max SIZE]
 #   zfs_scratch.sh [--dry-run] mount [--pool NAME]
 #   zfs_scratch.sh [--dry-run] grow +SIZE [--pool NAME]   (+SIZE comes first)
 #   zfs_scratch.sh status [--pool NAME]
 #   e.g. sudo scripts/zfs_scratch.sh create --file /srv/monerosim-scratch.img \
-#            --size 400G --mount /srv/scratch
-# Sizes are binary (G = GiB), parsed by numfmt --from=iec. --pool defaults to
-# monerosim-scratch; --arc-max defaults to 8G.
+#            --size 400G --mount /srv/scratch --owner simuser
+# PATH and DIR are absolute. Sizes are binary (G = GiB, numfmt --from=iec).
+# --owner is the account that runs the sims (default: the sudo caller).
+# --pool defaults to monerosim-scratch; --arc-max defaults to 8G.
 #
 # --dry-run (anywhere on the line) runs every read-only probe and check, prints
 # each mutating command as "DRY-RUN: <command>", and needs no root.
@@ -35,10 +36,10 @@ ETC=${ZFS_SCRATCH_ETC:-/etc/monerosim}
 MODPROBE_CONF=${ZFS_SCRATCH_MODPROBE_CONF:-/etc/modprobe.d/zfs.conf}
 ARC_PARAM=${ZFS_SCRATCH_ARC_PARAM:-/sys/module/zfs/parameters/zfs_arc_max}
 RESERVE=$((50 * 1073741824))
-DRY=0 POOL=monerosim-scratch FILE="" SIZE="" MOUNT="" ARC_MAX=8G
+DRY=0 POOL=monerosim-scratch FILE="" SIZE="" MOUNT="" ARC_MAX=8G OWNER=""
 
 die(){ echo "zfs_scratch.sh: $*" >&2; exit 1; }
-usage(){ echo "zfs_scratch.sh: $*" >&2; sed -n '3,12p' "$0" >&2; exit 2; }
+usage(){ echo "zfs_scratch.sh: $*" >&2; sed -n '3,13p' "$0" >&2; exit 2; }
 run(){ if (( DRY )); then echo "DRY-RUN: $*"; else "$@"; fi; }
 bytes(){ numfmt --from=iec "$1" 2>/dev/null || usage "bad size: $1"; }
 need_root(){ (( DRY )) || [[ $(id -u) -eq 0 ]] || die "must run as root: use sudo"; }
@@ -54,6 +55,12 @@ is_vdev(){
   done <<<"$out"
   return 1
 }
+# drop_new_file REASON: create made $FILE moments ago and then failed; remove
+# it so a rerun is not refused, unless a pool came into being after all.
+drop_new_file(){
+  pool_exists && die "$1, but pool $POOL exists; left $FILE in place"
+  rm -f -- "$FILE"; die "$1; removed $FILE, which this run had just created"
+}
 avail_bytes(){ echo $(( $(df --output=avail -k "$1" | tail -n 1) * 1024 )); }
 # reserve_check <dir> <added-bytes>: exit 3 if the host fs would drop under 50 GiB
 reserve_check(){
@@ -67,7 +74,7 @@ load_record(){
   [[ -n $FILE ]] || die "record $r has no FILE="
 }
 
-if [[ ${1:-} == -h || ${1:-} == --help ]]; then sed -n '3,15p' "$0"; exit 0; fi
+if [[ ${1:-} == -h || ${1:-} == --help ]]; then sed -n '3,16p' "$0"; exit 0; fi
 ARGS=()
 for a in "$@"; do [[ $a == --dry-run ]] && DRY=1 || ARGS+=("$a"); done
 set -- ${ARGS[@]+"${ARGS[@]}"}
@@ -78,10 +85,11 @@ if [[ $CMD == grow && $# -ge 1 && $1 != --* ]]; then GROW=$1; shift; fi
 while [[ $# -gt 0 ]]; do
   case $1 in
     --pool) [[ $# -ge 2 ]] || usage "--pool needs a value"; POOL=$2; shift 2 ;;
-    --file|--size|--mount|--arc-max)
+    --file|--size|--mount|--arc-max|--owner)
       [[ $CMD == create ]] || usage "$1 only applies to create"
       [[ $# -ge 2 ]] || usage "$1 needs a value"
-      case $1 in --file) FILE=$2;; --size) SIZE=$2;; --mount) MOUNT=$2;; --arc-max) ARC_MAX=$2;; esac
+      case $1 in --file) FILE=$2;; --size) SIZE=$2;; --mount) MOUNT=$2;; --arc-max) ARC_MAX=$2;;
+                 --owner) OWNER=$2;; esac
       shift 2 ;;
     *) usage "unknown argument: $1" ;;
   esac
@@ -91,7 +99,10 @@ done
 
 cmd_create() {
   [[ -n $FILE && -n $SIZE && -n $MOUNT ]] || usage "create needs --file, --size and --mount"
+  [[ $FILE == /* && $MOUNT == /* ]] || usage "--file and --mount must be absolute paths"
   local size arc; size=$(bytes "$SIZE"); arc=$(bytes "$ARC_MAX")
+  OWNER=${OWNER:-${SUDO_USER:-$(id -un)}}
+  id -u "$OWNER" >/dev/null 2>&1 || usage "no such user: $OWNER"
   need_root; need_tools
   run modprobe zfs
   if pool_exists; then
@@ -107,8 +118,9 @@ cmd_create() {
     if [[ -d $MOUNT ]] && [[ -n $(ls -A "$MOUNT") ]]; then die "mount dir $MOUNT is not empty"; fi
     [[ -d $(dirname "$FILE") ]] || die "directory $(dirname "$FILE") does not exist"
     reserve_check "$(dirname "$FILE")" "$size"
-    run fallocate -l "$size" "$FILE"
-    run zpool create -o ashift=12 -O recordsize=16K -O atime=off -m "$MOUNT" "$POOL" "$FILE"
+    run fallocate -l "$size" "$FILE" || drop_new_file "fallocate failed"
+    run zpool create -o ashift=12 -O recordsize=16K -O atime=off -m "$MOUNT" "$POOL" "$FILE" \
+      || drop_new_file "zpool create failed"
   fi
   run zfs set compression=zstd "$POOL" 2>/dev/null || run zfs set compression=lz4 "$POOL"
   if (( DRY )); then
@@ -119,7 +131,7 @@ cmd_create() {
     mv "$MODPROBE_CONF.new" "$MODPROBE_CONF"
     echo "$arc" > "$ARC_PARAM" || echo "warning: could not set live ARC cap" >&2
   fi
-  run chown "${SUDO_USER:-$(id -un)}": "$MOUNT"
+  run chown "$OWNER": "$MOUNT"
   if (( DRY )); then echo "DRY-RUN: write $ETC/scratch-$POOL.conf"
   else
     mkdir -p "$ETC"
