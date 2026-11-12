@@ -476,6 +476,23 @@ raised later with `zfs set recordsize=` if LMDB write amplification proves
 irrelevant. The pool uses zstd (lz4 fallback). Preflight
 counts logs at 1/8 of raw size, which is the conservative end of these ratios.
 
+The pool uses 512-byte sectors (`ashift=9`), and this matters as much as the
+record size. A compressed record still occupies whole sectors, so with 4K
+sectors a 16K record can never shrink below 4K: the ratio is capped at 4x.
+The first acceptance pool (2026-11-12, `ashift=12`) measured 3.9x on
+quickstart's daemon logs, at that cap. Zstd-3 per record over the same 272 MB
+of logs, rounded to whole sectors:
+
+| recordsize | ashift=9 | ashift=12 |
+|-----------:|---------:|----------:|
+| 16K        | 8.8x     | 4.0x      |
+| 64K        | 13.7x    | 9.3x      |
+| 128K       | 15.5x    | 11.8x     |
+| 1M         | 17.4x    | 16.9x     |
+
+`ashift` is fixed when the pool is created; `recordsize` can be raised at any
+time.
+
 ZFS keeps its cache (ARC) in RAM, which the simulation also needs. The pool
 caps the ARC at 8 GiB through `options zfs zfs_arc_max=8589934592` in
 `/etc/modprobe.d/zfs.conf`, plus the live parameter. Choose another cap at

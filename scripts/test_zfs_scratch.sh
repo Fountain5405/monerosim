@@ -87,7 +87,7 @@ check "no record" '[[ ! -e "$T/etc/scratch-$P.conf" ]]'
 
 echo "create_order"
 exp=("modprobe zfs" "fallocate -l 42949672960 $T/p.img"
-     "zpool create -o ashift=12 -O recordsize=16K -O atime=off -m $T/m $P $T/p.img"
+     "zpool create -o ashift=9 -O recordsize=16K -O atime=off -m $T/m $P $T/p.img"
      "zfs set compression=zstd $P" "chown alice: $T/m")
 fresh; export SUDO_USER=alice; run "${CREATE[@]}"; unset SUDO_USER
 got=$(calls | grep -E '^(modprobe|fallocate|zpool create|zfs set|chown)')

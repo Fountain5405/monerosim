@@ -113,7 +113,7 @@ Install ZFS (`sudo apt install zfsutils-linux`), then create the pool as root. B
 sudo scripts/zfs_scratch.sh create --file /srv/monerosim-scratch.img --size 400G --mount /srv/scratch --owner simuser
 ```
 
-The pool is `monerosim-scratch` unless `--pool NAME` is given. It uses `compression=zstd` (lz4 if zstd is unavailable), `recordsize=16K` and `atime=off`, and the ARC cap is set to 8 GiB (`--arc-max SIZE` to change it). `create` writes a record, `/etc/monerosim/scratch-<pool>.conf`, and prints a line to put in your shell profile:
+The pool is `monerosim-scratch` unless `--pool NAME` is given. It uses `compression=zstd` (lz4 if zstd is unavailable), `recordsize=16K`, 512-byte sectors (`ashift=9`; 4K sectors would cap a 16K record's compression at 4x, see `docs/PERFORMANCE_AND_SCALE.md`) and `atime=off`, and the ARC cap is set to 8 GiB (`--arc-max SIZE` to change it). `create` writes a record, `/etc/monerosim/scratch-<pool>.conf`, and prints a line to put in your shell profile:
 
 ```bash
 export MONEROSIM_SCRATCH=/srv/scratch
