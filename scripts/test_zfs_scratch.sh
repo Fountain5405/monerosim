@@ -35,7 +35,9 @@ case "$n" in
       create) [[ -e "$ZT/create_fail" ]] || exit 0
               [[ -e "$ZT/create_makes_pool" ]] && : > "$ZT/pool"; exit 1 ;;
       list) [[ -e "$ZT/pool" ]] || exit 1
-            if [[ "$a" == *-vHP* ]]; then echo "${a##* }"; printf '\t%s\n' "$(cat "$ZT/vdev")"
+            # real zpool prints every column on each line, -o name or not
+            if [[ "$a" == *-vHP* ]]; then printf '%s\t40G\t1M\t39G\t-\t-\t0%%\t0%%\t1.00x\tONLINE\t-\n' "${a##* }"
+                 printf '\t%s\t40G\t1M\t39G\t-\t-\t0%%\t0%%\t-\tONLINE\n' "$(cat "$ZT/vdev")"
             elif [[ "$a" == *size,free* ]]; then printf '%s\t%s\n' $((40*1073741824)) $((30*1073741824))
             elif [[ "$a" == *"-o size"* ]]; then echo $((50*1073741824))
             else echo "${a##* }"; fi ;;

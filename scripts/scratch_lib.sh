@@ -162,25 +162,29 @@ scratch_log() { printf '[scratch %s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
 # scratch_try_grow G: dry-run, then sudo -n, then sudo on a terminal, else a
 # banner and a marker file for the owner. Never configures sudo.
 scratch_try_grow() {
-    local cmd=("$SCRIPT_DIR/scripts/zfs_scratch.sh" grow "+${1}G" --pool "$SCRATCH_POOL") rc=0
+    local cmd=("$SCRIPT_DIR/scripts/zfs_scratch.sh" grow "+${1}G" --pool "$SCRATCH_POOL") rc=0 err
     SCRATCH_PROMPTED=false
-    "${cmd[0]}" --dry-run "${cmd[@]:1}" >/dev/null 2>&1 || rc=$?
+    err=$("${cmd[0]}" --dry-run "${cmd[@]:1}" 2>&1 >/dev/null) || rc=$?
     if (( rc == 3 )); then
         SCRATCH_GIVE_UP=true
         SCRATCH_BANNER="Scratch pool low and the host disk is the limit: growing by ${1}G would leave under 50 GiB free on the host. Free host space."
         scratch_log "$SCRATCH_BANNER"; return 0
     fi
+    if (( rc != 0 )); then   # the script refuses; sudo would not change that
+        SCRATCH_BANNER="Scratch pool low; grow would fail: ${err##*$'\n'}"
+        scratch_log "$SCRATCH_BANNER"; return 0
+    fi
     scratch_log "pool low; trying: sudo -n ${cmd[*]}"
-    rc=0; sudo -n "${cmd[@]}" >/dev/null 2>&1 || rc=$?
+    rc=0; err=$(sudo -n "${cmd[@]}" 2>&1 >/dev/null) || rc=$?
     if (( rc == 0 )); then scratch_log "grew the pool by ${1}G"; return 0; fi
     if scratch_is_tty; then
-        scratch_log "sudo -n failed (rc=$rc); prompting: sudo ${cmd[*]}"
+        scratch_log "sudo -n failed (rc=$rc): ${err##*$'\n'}; prompting: sudo ${cmd[*]}"
         SCRATCH_PROMPTED=true
         if sudo "${cmd[@]}"; then scratch_log "grew the pool by ${1}G"; return 0; fi
     fi
     SCRATCH_BANNER="Scratch pool low. Run: sudo ${cmd[*]}"
     echo "$SCRATCH_BANNER" > "$RUN_DIR/SCRATCH_GROW_NEEDED"
-    scratch_log "sudo -n failed (rc=$rc); no terminal"
+    scratch_log "sudo -n failed (rc=$rc): ${err##*$'\n'}; no terminal"
     scratch_log "$SCRATCH_BANNER"
 }
 

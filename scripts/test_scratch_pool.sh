@@ -227,13 +227,13 @@ EOS
 cat > "$T/bin/sudo" <<'EOS'
 #!/bin/bash
 echo "$*" >> "$ST/sudo.log"
-if [[ "$1" == -n ]]; then exit "$(cat "$ST/sudo_n_rc" 2>/dev/null || echo 0)"; fi
+if [[ "$1" == -n ]]; then cat "$ST/sudo_n_err" >&2 2>/dev/null; exit "$(cat "$ST/sudo_n_rc" 2>/dev/null || echo 0)"; fi
 exit "$(cat "$ST/sudo_rc" 2>/dev/null || echo 0)"
 EOS
 FSD="$T/fsd"; mkdir -p "$FSD/scripts"
 cat > "$FSD/scripts/zfs_scratch.sh" <<'EOS'
 #!/bin/bash
-[[ "$1" == --dry-run ]] && exit "$(cat "$ST/dry_rc" 2>/dev/null || echo 0)"
+[[ "$1" == --dry-run ]] && { cat "$ST/dry_err" >&2 2>/dev/null; exit "$(cat "$ST/dry_rc" 2>/dev/null || echo 0)"; }
 exit 99
 EOS
 chmod +x "$T/bin/"* "$FSD/scripts/zfs_scratch.sh"
@@ -314,6 +314,20 @@ sl=$( set -euo pipefail; scratch_watch_tick $T0; echo "$SCRATCH_STATUS_LINE" ); 
 wdef 100 5; echo 1 > "$ST/sudo_n_rc"; scratch_is_tty() { return 1; }; tickf $T0 5
 grep -q "sudo -n failed (rc=1)" "$ARCHIVE_DIR/monerosim.log" && pass "sudo_n_rc_logged" || fail "log: $(cat "$ARCHIVE_DIR/monerosim.log")"
 rm -f "$ST/sudo_n_rc"
+
+wdef 100 5; rm -f "$ST/sudo.log"; echo 1 > "$ST/dry_rc"
+echo "zfs_scratch.sh: /x.img is not a vdev of pool monerosim-scratch; refusing to grow it" > "$ST/dry_err"
+scratch_is_tty() { return 1; }; tickf $T0 5
+[[ ! -f "$ST/sudo.log" && "$SCRATCH_BANNER" == *"not a vdev"* ]] \
+    && grep -q "grow would fail.*not a vdev" "$ARCHIVE_DIR/monerosim.log" \
+    && pass "dry_run_refusal_logged_without_sudo" || fail "refusal: '$SCRATCH_BANNER' sudo $(cat "$ST/sudo.log" 2>&1) log $(cat "$ARCHIVE_DIR/monerosim.log")"
+rm -f "$ST/dry_rc" "$ST/dry_err"
+
+wdef 100 5; rm -f "$ST/sudo.log"; echo 1 > "$ST/sudo_n_rc"; echo "sudo: a password is required" > "$ST/sudo_n_err"
+scratch_is_tty() { return 1; }; tickf $T0 5
+grep -q "sudo -n failed (rc=1): sudo: a password is required" "$ARCHIVE_DIR/monerosim.log" \
+    && pass "sudo_n_stderr_logged" || fail "log: $(cat "$ARCHIVE_DIR/monerosim.log")"
+rm -f "$ST/sudo_n_rc" "$ST/sudo_n_err"
 
 wdef 0 5; SCRATCH_EST_KB=$(gib 1); SCRATCH_FREE_AT_START_KB=$(gib 95); SCRATCH_MIN_FREE=50G
 echo 0 > "$ST/pool"; tickf $T0 5

@@ -50,7 +50,7 @@ is_vdev(){
   # zpool prints a vdev by the path it was created with, so resolve both sides.
   local real out p; real=$(readlink -f "$1"); out=$(zpool list -vHP -o name "$POOL" 2>/dev/null) || return 1
   while IFS= read -r p; do
-    p=${p#"${p%%[![:space:]]*}"}
+    p=${p#"${p%%[![:space:]]*}"}; p=${p%%$'\t'*}   # vdev lines carry every column
     [[ $p == /* && "$(readlink -f "$p")" == "$real" ]] && return 0
   done <<<"$out"
   return 1
