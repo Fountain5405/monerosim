@@ -499,6 +499,19 @@ caps the ARC at 8 GiB through `options zfs zfs_arc_max=8589934592` in
 creation with `--arc-max SIZE`; to change it later, edit that line and write
 the new value in bytes to `/sys/module/zfs/parameters/zfs_arc_max` as root.
 
+**Acceptance on quickstart (2026-11-13, 40G file-backed pool, `ashift=9`,
+`recordsize=16K`, zstd).** Run `20261113_120754_quickstart`: pool
+`compressratio` 7.41x (440 MB logical in 61 MB); daemon logs 259 MB in 31 MB
+(8.4x, against 8.8x predicted above); 19/19 smoke assertions, wall 749 s, the
+same as a run without the flag (767 s). Archiving kept each log's inode, so
+logs move by rename. `compress_archives.sh` through the run's link then took
+the run from 61 MB to 22 MB allocated on the pool. Growth, run
+`20261113_172648_quickstart` with `--zfs-scratch-min-free` 1G above free
+space: the watcher grew the pool by 4G (40G to 44G, ceiling of 10% of the
+pool) through `sudo -n` about a minute after launch, and the run passed
+19/19. Without sudo rights the same tick wrote the banner, the
+`SCRATCH_GROW_NEEDED` marker and the log lines, and retried 600 s later.
+
 ### KSM (kernel same-page merging)
 
 The single biggest RAM lever. Each monerod holds ~300 MB of private
