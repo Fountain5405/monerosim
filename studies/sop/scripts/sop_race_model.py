@@ -298,6 +298,12 @@ class SimConfig:
                                           # they are public on the new tip, so the attacker carries
                                           # pa - k. False (every earlier result) carries all pa, which
                                           # counts the published ones twice (pcmdp 08fb4b4's fix)
+    deterministic_ties: bool = False      # 2026-11-19: MRL #146 section 5.1 since 2026-11-18, a hash of the
+                                          # tips decides a tie, so the attacker knows the outcome: a bit
+                                          # redrawn at every block (as tevador's DETERMINISTIC_TIES), a tie
+                                          # is accepted when it favours the attacker (one share fewer to
+                                          # publish), a lost tie does not end the attack. Draws the RNG only
+                                          # when on, so other presets keep their streams
     cap_blocks: int = 0                   # studies/sop/scripts/sop_mdp.py truncation (2026-10-25): once either
                                           # side holds this many blocks since the fork the attacker is
                                           # forced to act: publish if honest has none, reveal if the
@@ -323,6 +329,10 @@ RULE_PRESETS = {
     # publishes only the ones it needs (the rest stay private for the next race)
     "20261020_146": {"either_window": True, "count_honest_pending": True,
                      "count_attacker_pending": True, "reveal_publishes_needed": True},
+    # 20261020_146 with #146's deterministic tie breaking (section 5.1 as edited 2026-11-18)
+    "20261118_146": {"either_window": True, "count_honest_pending": True,
+                     "count_attacker_pending": True, "reveal_publishes_needed": True,
+                     "deterministic_ties": True},
 }
 
 
@@ -449,6 +459,7 @@ class SopEnv:
         self.last_is_block = False
         self.last_is_attacker = False
         self.tie_lost = False
+        self.tie_bit = False      # deterministic_ties: the attacker wins a tie with the current tips
         self._acc: Optional[bool] = None
 
     # -- lifecycle -----------------------------------------------------------
@@ -459,6 +470,7 @@ class SopEnv:
         self.att_pending = self.hon_pending = 0
         self.att_fork = self.hon_fork = 0
         self.att_w = self.hon_w = self.att_x = self.hon_x = 0
+        self.tie_bit = False
         self.objects = 0
         self.done = self.n_objects == 0
         if not self.done:
@@ -513,7 +525,9 @@ class SopEnv:
         if cfg.count_attacker_pending and cfg.rule == "sop" and past_window:
             att_weight += self.att_pending
         wins = att_weight > hon_weight
-        if past_window and not wins and att_weight == hon_weight and cfg.tie_win_prob > 0:
+        if cfg.deterministic_ties and past_window and not wins and att_weight == hon_weight:
+            wins = self.tie_bit
+        elif past_window and not wins and att_weight == hon_weight and cfg.tie_win_prob > 0:
             wins = self.rng.random() < cfg.tie_win_prob
             self.tie_lost = not wins
         self._acc = past_window and wins
@@ -547,6 +561,7 @@ class SopEnv:
         self.hon_blocks.clear()
         self.att_blocks.clear()
         self.att_w = self.hon_w = self.att_x = self.hon_x = 0
+        self.tie_bit = False       # one tip again
 
     def _give_up(self) -> Tuple[int, int]:
         a, h = self._a_h()
@@ -562,7 +577,8 @@ class SopEnv:
         cfg = self.cfg
         if cfg.reveal_publishes_needed and cfg.count_attacker_pending and cfg.rule == "sop":
             hon_weight = self.hon_w + (self.hon_pending if cfg.count_honest_pending else 0)
-            self.att_pending -= min(max(0, hon_weight - self.att_w + 1), self.att_pending)
+            need = hon_weight - self.att_w + (0 if cfg.deterministic_ties and self.tie_bit else 1)
+            self.att_pending -= min(max(0, need), self.att_pending)
         self.stats.reveals += 1
         self.stats.reorg_depths.append(h)
         self.stats.att_final_blocks += a
@@ -630,6 +646,8 @@ class SopEnv:
                     self.att_fork += 1
                 self.hon_pending += 1
             return
+        if cfg.deterministic_ties:      # a new tip: its hash decides the next tie afresh
+            self.tie_bit = self.rng.random() < 0.5
         if is_attacker:
             embed = self.att_pending if cfg.attacker_embeds else 0
             if self.att_blocks:

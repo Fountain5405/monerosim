@@ -72,3 +72,39 @@ def test_a_short_146_rollout():
     r = evaluate({"G": 5, "L": 1, "Z": 1, "O": 1}, 0.45, 2.0, 1, perish=True, rule="20261020_146")
     assert r["rule"] == "20261020_146"
     assert 0.0 < r["share"] < 1.0 and r["reveals"] > 0
+
+
+# MRL #146's deterministic tie breaking (section 5.1, edited 2026-11-18): preset 20261118_146
+
+def test_the_2026_11_18_preset_adds_deterministic_ties_only():
+    old, new = RULE_PRESETS["20261020_146"], RULE_PRESETS["20261118_146"]
+    assert new == dict(old, deterministic_ties=True)
+    assert not race_env(0.45, 1, 1, rule="20261020_146").cfg.deterministic_ties
+    assert race_env(0.45, 1, 1, rule="20261118_146").cfg.deterministic_ties
+
+
+def test_a_tie_is_accepted_only_when_the_tie_bit_favours_the_attacker():
+    for bit in (False, True):
+        env = env_with("20261118_146", [15, 15, 15], [15, 15, 15], 5, 5)    # 48 + 5 against 48 + 5
+        env.tie_bit = bit
+        assert env.accepted() is bit
+        assert env.tie_lost is False            # a lost tie does not end the attack
+    env = env_with("20261020_146", [15, 15, 15], [15, 15, 15], 5, 5)
+    env.tie_bit = True
+    assert not env.accepted()                    # the old preset gives ties to the honest chain
+
+
+def test_a_won_tie_publishes_one_share_fewer():
+    # 48 + 10 against 48 + 5: strictly ahead needs k = 6 of the 10 (carry 4); a won tie needs 5 (carry 5)
+    for bit, carry in ((False, 4), (True, 5)):
+        env = env_with("20261118_146", [15, 15, 15], [15, 15, 15], 10, 5)
+        env.tie_bit = bit
+        env._reveal()
+        assert env.att_pending == carry
+        assert env.tie_bit is False              # one tip again
+
+
+def test_a_short_rollout_under_deterministic_ties():
+    r = evaluate({"G": 5, "L": 1, "Z": 1, "O": 1, "M": 0}, 0.45, 2.0, 1, perish=True, rule="20261118_146")
+    assert r["rule"] == "20261118_146"
+    assert 0.0 < r["share"] < 1.0 and r["reveals"] > 0
