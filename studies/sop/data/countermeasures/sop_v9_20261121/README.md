@@ -55,6 +55,23 @@ around them, seeds 4-9; `search/out/refine_plan.txt`).
 
 ## The sop_tight solves (running)
 
+2026-11-21 22:30 UTC: the x +-64 solves fail at the second policy iteration
+(SuperLU "gstrf was called with invalid arguments", its 32-bit index, at
+3.6 M states), so the table is rerun at x +-48 (`jobs_x48.txt`, 2.05 M
+states). Done so far (`out/`), the optimal rate of reorgs of 11+ per block
+interval (profile = g in each):
+
+| alpha | x +-32 | x +-48 | exact game, x +-48 policy (window / none) |
+|---|---|---|---|
+| 0.33 | 5.468e-6 | 5.746e-6 (converged, profile running) | |
+| 0.45 | 9.371e-3 | 9.442e-3 | 9.514e-3 / 9.515e-3 (11,893 reorgs, 20 M objects) |
+
+The x cap matters more than under v8 (x +-32 to +-48: +5 % at 0.33, +0.75 %
+at 0.45), so x +-56 runs at both (`jobs_x56.txt`); x +-48 may still be a few
+per cent low at 0.33. Compare at 0.33: v8 6.358e-6 and ties to honest
+5.742e-6 (both x +-128).
+
+
 `jobs.txt`: 12 alphas at x +-64, pending 64, b_max 8 (3.6 M states; about
 2.4 h per policy iteration); clamp checks b_max 4 at 0.40 and 0.45. The
 b_max 12 checks at x +-64 (5.2 M states) failed with a SuperLU MemoryError

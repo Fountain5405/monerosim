@@ -1,0 +1,2 @@
+v9_a0.33_x56 --alpha 0.33 --x-min -56 --x-max 56 --p-max 56 --b-max 8
+v9_a0.45_x56 --alpha 0.45 --x-min -56 --x-max 56 --p-max 56 --b-max 8 --exact-objects 20000000
