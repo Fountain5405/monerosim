@@ -1,0 +1,3 @@
+0.45 runs 16 intervals 1e+08 attacks 633826 rate 0.00633826 sigma 8e-06
+0.40 runs 32 intervals 4e+08 attacks 91854 rate 0.000229635 sigma 7.6e-07
+0.3333 runs 96 intervals 6e+09 attacks 4579 rate 7.63167e-07 sigma 1.1e-08
