@@ -38,7 +38,8 @@ def load(path: str):
     z = np.load(path)
     a = json.loads(str(z["args"]))
     m = RevenueSoP(a["alpha"], a_max=a["a_max"], h_max=a["h_max"], x_min=a["x_min"], x_max=a["x_max"],
-                   p_max=a["p_max"], ties=a["ties"], window=a["window"])
+                   p_max=a["p_max"], ties=a["ties"], window=a["window"],
+                   honest_pass=a.get("honest_pass", 2))
     policy = z["policy"].astype(int)
     if len(policy) != m.n:
         raise ValueError(f"{path}: {len(policy)} actions for {m.n} states")
@@ -71,7 +72,8 @@ def main(argv=None) -> int:
     for seed in args.seeds:
         out = play(m, policy, args.days, seed, args.rule)
         out["policy"] = args.policy
-        out["model"] = {k: margs[k] for k in ("a_max", "h_max", "x_min", "x_max", "p_max", "ties", "window")}
+        out["model"] = {k: margs.get(k, 2 if k == "honest_pass" else None)
+                        for k in ("a_max", "h_max", "x_min", "x_max", "p_max", "ties", "window", "honest_pass")}
         print(json.dumps(out), flush=True)
     return 0
 
