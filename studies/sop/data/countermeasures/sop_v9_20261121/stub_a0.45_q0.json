@@ -1,0 +1,1 @@
+{"alpha": 0.45, "stubbornness": 10, "min_depth": 11, "x_min": -16, "x_max": 96, "p_max": 64, "q_max": 0, "det_ties": false, "v9": false, "b_max": 8, "states": 176280, "rate": 0.004326849401656931, "reachable": 113941, "give_up_share": 0.007219287932173725, "s": 57.1}

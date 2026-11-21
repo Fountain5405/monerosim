@@ -1,0 +1,9 @@
+stub_a0.3333_q0 0.3333 --q-max 0
+stub_a0.3333_dt_q0 0.3333 --q-max 0 --det-ties
+stub_a0.3333_v9_q0 0.3333 --q-max 0 --v9 --b-max 8
+stub_a0.40_q0 0.40 --q-max 0
+stub_a0.40_dt_q0 0.40 --q-max 0 --det-ties
+stub_a0.40_v9_q0 0.40 --q-max 0 --v9 --b-max 8
+stub_a0.45_q0 0.45 --q-max 0
+stub_a0.45_dt_q0 0.45 --q-max 0 --det-ties
+stub_a0.45_v9_q0 0.45 --q-max 0 --v9 --b-max 8
