@@ -108,3 +108,43 @@ def test_a_short_rollout_under_deterministic_ties():
     r = evaluate({"G": 5, "L": 1, "Z": 1, "O": 1, "M": 0}, 0.45, 2.0, 1, perish=True, rule="20261118_146")
     assert r["rule"] == "20261118_146"
     assert 0.0 < r["share"] < 1.0 and r["reveals"] > 0
+
+
+# MRL #146 v9 (section 5.1, edited 2026-11-20): a tie goes to the chain with more blocks since the fork,
+# then to the hash; preset 20261120_146
+
+def test_the_2026_11_20_preset_adds_longer_chain_ties_only():
+    old, new = RULE_PRESETS["20261118_146"], RULE_PRESETS["20261120_146"]
+    assert new == dict(old, longer_chain_ties=True)
+    assert not race_env(0.45, 1, 1, rule="20261118_146").cfg.longer_chain_ties
+    assert race_env(0.45, 1, 1, rule="20261120_146").cfg.longer_chain_ties
+
+
+def test_v9_a_tie_goes_to_the_chain_with_more_blocks():
+    for bit in (False, True):
+        env = env_with("20261120_146", [11, 11, 11, 11], [15, 15, 15], 5, 5)    # 4 blocks, 48 + 5 each
+        env.tie_bit = bit
+        assert env.accepted()                    # more blocks: the bit does not matter
+        env = env_with("20261120_146", [15, 15, 15], [11, 11, 11, 11], 5, 5)
+        env.tie_bit = bit
+        assert not env.accepted()                # fewer blocks: lost, whatever the bit
+        env = env_with("20261120_146", [15, 15, 15], [15, 15, 15], 5, 5)
+        env.tie_bit = bit
+        assert env.accepted() is bit             # equal blocks: the hash, as 20261118_146
+    env = env_with("20261118_146", [15, 15, 15], [11, 11, 11, 11], 5, 5)
+    env.tie_bit = True
+    assert env.accepted()                        # 20261118_146 ignores the block counts
+
+
+def test_v9_a_tie_won_by_height_publishes_one_share_fewer():
+    # 48 + 10 against 48 + 5 with 4 attacker blocks to 3: the tie is won, k = 5 of the 10, carry 5
+    env = env_with("20261120_146", [11, 11, 11, 11], [15, 15, 15], 10, 5)
+    env.tie_bit = False
+    env._reveal()
+    assert env.att_pending == 5
+
+
+def test_a_short_rollout_under_v9_ties():
+    r = evaluate({"G": 5, "L": 1, "Z": 1, "O": 1, "M": 0}, 0.45, 2.0, 1, perish=True, rule="20261120_146")
+    assert r["rule"] == "20261120_146"
+    assert 0.0 < r["share"] < 1.0 and r["reveals"] > 0

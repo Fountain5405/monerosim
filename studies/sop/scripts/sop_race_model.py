@@ -304,6 +304,10 @@ class SimConfig:
                                           # is accepted when it favours the attacker (one share fewer to
                                           # publish), a lost tie does not end the attack. Draws the RNG only
                                           # when on, so other presets keep their streams
+    longer_chain_ties: bool = False       # 2026-11-21: #146 v9 (section 5.1 as edited 2026-11-20): with
+                                          # deterministic_ties, a tie goes first to the chain with more
+                                          # blocks since the fork (the higher tip), and only equal block
+                                          # counts go to the hash bit. Draws nothing new
     cap_blocks: int = 0                   # studies/sop/scripts/sop_mdp.py truncation (2026-10-25): once either
                                           # side holds this many blocks since the fork the attacker is
                                           # forced to act: publish if honest has none, reveal if the
@@ -333,6 +337,10 @@ RULE_PRESETS = {
     "20261118_146": {"either_window": True, "count_honest_pending": True,
                      "count_attacker_pending": True, "reveal_publishes_needed": True,
                      "deterministic_ties": True},
+    # 20261118_146 with #146 v9's height-first tie breaking (section 5.1 as edited 2026-11-20)
+    "20261120_146": {"either_window": True, "count_honest_pending": True,
+                     "count_attacker_pending": True, "reveal_publishes_needed": True,
+                     "deterministic_ties": True, "longer_chain_ties": True},
 }
 
 
@@ -526,12 +534,20 @@ class SopEnv:
             att_weight += self.att_pending
         wins = att_weight > hon_weight
         if cfg.deterministic_ties and past_window and not wins and att_weight == hon_weight:
-            wins = self.tie_bit
+            wins = self._tie_win()
         elif past_window and not wins and att_weight == hon_weight and cfg.tie_win_prob > 0:
             wins = self.rng.random() < cfg.tie_win_prob
             self.tie_lost = not wins
         self._acc = past_window and wins
         return self._acc
+
+    def _tie_win(self) -> bool:
+        """deterministic_ties: would the attacker's chain win a tie in score now?"""
+        if self.cfg.longer_chain_ties:
+            a, h = len(self.att_blocks), len(self.hon_blocks)
+            if a != h:
+                return a > h
+        return self.tie_bit
 
     def legal(self) -> Tuple[bool, bool, bool, bool]:
         a, h = self._a_h()
@@ -577,7 +593,7 @@ class SopEnv:
         cfg = self.cfg
         if cfg.reveal_publishes_needed and cfg.count_attacker_pending and cfg.rule == "sop":
             hon_weight = self.hon_w + (self.hon_pending if cfg.count_honest_pending else 0)
-            need = hon_weight - self.att_w + (0 if cfg.deterministic_ties and self.tie_bit else 1)
+            need = hon_weight - self.att_w + (0 if cfg.deterministic_ties and self._tie_win() else 1)
             self.att_pending -= min(max(0, need), self.att_pending)
         self.stats.reveals += 1
         self.stats.reorg_depths.append(h)
