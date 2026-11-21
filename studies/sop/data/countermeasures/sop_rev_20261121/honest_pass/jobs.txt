@@ -1,0 +1,12 @@
+rev_a0.45_att8_hp3 --alpha 0.45 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 3
+rev_a0.44_att8_hp3 --alpha 0.44 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 3
+rev_a0.43_att8_hp3 --alpha 0.43 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 3
+rev_a0.42_att8_hp3 --alpha 0.42 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 3
+rev_a0.40_att8_hp3 --alpha 0.40 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 3
+rev_a0.38_att8_hp3 --alpha 0.38 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 3
+rev_a0.45_att8_hp4 --alpha 0.45 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 4
+rev_a0.44_att8_hp4 --alpha 0.44 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 4
+rev_a0.43_att8_hp4 --alpha 0.43 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 4
+rev_a0.42_att8_hp4 --alpha 0.42 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 4
+rev_a0.40_att8_hp4 --alpha 0.40 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 4
+rev_a0.38_att8_hp4 --alpha 0.38 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 4

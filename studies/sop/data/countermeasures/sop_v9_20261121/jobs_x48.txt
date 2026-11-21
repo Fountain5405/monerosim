@@ -1,0 +1,11 @@
+v9_a0.10_x48 --alpha 0.10 --x-min -48 --x-max 48 --p-max 48 --b-max 8
+v9_a0.15_x48 --alpha 0.15 --x-min -48 --x-max 48 --p-max 48 --b-max 8
+v9_a0.20_x48 --alpha 0.20 --x-min -48 --x-max 48 --p-max 48 --b-max 8
+v9_a0.25_x48 --alpha 0.25 --x-min -48 --x-max 48 --p-max 48 --b-max 8
+v9_a0.30_x48 --alpha 0.30 --x-min -48 --x-max 48 --p-max 48 --b-max 8
+v9_a0.35_x48 --alpha 0.35 --x-min -48 --x-max 48 --p-max 48 --b-max 8
+v9_a0.38_x48 --alpha 0.38 --x-min -48 --x-max 48 --p-max 48 --b-max 8 --exact-objects 20000000
+v9_a0.42_x48 --alpha 0.42 --x-min -48 --x-max 48 --p-max 48 --b-max 8 --exact-objects 20000000
+v9_a0.48_x48 --alpha 0.48 --x-min -48 --x-max 48 --p-max 48 --b-max 8 --exact-objects 20000000
+v9_a0.45_x32 --alpha 0.45 --x-min -32 --x-max 32 --p-max 32 --b-max 8 --exact-objects 20000000
+v9_a0.33_x32 --alpha 0.33 --x-min -32 --x-max 32 --p-max 32 --b-max 8

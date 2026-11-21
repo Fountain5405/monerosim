@@ -28,3 +28,30 @@ rev_a0.40_none12 exit 0 2026-11-21T13:57:17Z
 rev_a0.45_none12 exit 0 2026-11-21T13:57:35Z
 rev_a0.40_none12 race exit 0 2026-11-21T14:05:45Z
 rev_a0.45_none12 race exit 0 2026-11-21T14:06:14Z
+rev_a0.30_att12 exit 0 2026-11-21T16:30:07Z
+rev_a0.30_att12 race exit 0 2026-11-21T16:38:43Z
+rev_a0.40_att12 exit 0 2026-11-21T16:48:44Z
+rev_a0.44_none12 exit 0 2026-11-21T16:48:54Z
+rev_a0.43_none12 exit 0 2026-11-21T16:49:51Z
+rev_a0.42_none12 exit 0 2026-11-21T16:51:08Z
+rev_a0.40_att12 race exit 0 2026-11-21T16:57:29Z
+rev_a0.44_none12 race exit 0 2026-11-21T16:57:33Z
+rev_a0.43_none12 race exit 0 2026-11-21T16:58:39Z
+rev_a0.35_att12 exit 0 2026-11-21T16:59:03Z
+rev_a0.42_none12 race exit 0 2026-11-21T17:00:03Z
+rev_a0.45_att12 exit 0 2026-11-21T17:01:34Z
+rev_a0.35_att12 race exit 0 2026-11-21T17:07:25Z
+rev_a0.33_att12 exit 0 2026-11-21T17:09:28Z
+rev_a0.45_att12 race exit 0 2026-11-21T17:10:19Z
+rev_a0.33_att12 race exit 0 2026-11-21T17:17:38Z
+rev_a0.40_att12_x64 exit 1 2026-11-21T17:18:20Z
+rev_a0.36_att12 exit 0 2026-11-21T17:19:49Z
+rev_a0.36_att12 race exit 0 2026-11-21T17:28:20Z
+rev_a0.38_att12 exit 0 2026-11-21T17:30:25Z
+rev_a0.37_att12 exit 0 2026-11-21T17:38:06Z
+rev_a0.38_att12 race exit 0 2026-11-21T17:39:09Z
+rev_a0.37_att12 race exit 0 2026-11-21T17:46:29Z
+rev_a0.39_att12 exit 0 2026-11-21T18:06:17Z
+rev_a0.39_att12 race exit 0 2026-11-21T18:14:55Z
+rev_a0.41_att12 exit 0 2026-11-21T18:16:43Z
+rev_a0.41_att12 race exit 0 2026-11-21T18:25:29Z

@@ -1,8 +1,12 @@
 # SoP under MRL #146 v9, revenue: the #146 revenue MDP (2026-11-21)
 
-Status: partial. The caps-8 sweep and the window-free runs at 0.40 and 0.45
-are done; the caps-12 sweep, the cap checks and window-free runs at
-0.42-0.44 are running (box90, `~/mdp_work/sop_rev_20261121/`).
+Status: partial (updated 2026-11-21 19:30 UTC). Done: the caps-8 sweep, the
+window-free caps-12 runs at 0.40-0.45, the caps-12 sweep at 0.30-0.41 and
+0.45, the honest-pass-3 heuristic at caps 8 (`honest_pass/`). Running (box90,
+`~/mdp_work/sop_rev_20261121/` and `~/mdp_work/sop_revhp_20261121/`): caps 12
+at 0.42-0.44, caps 16 at 0.40, honest-pass 4 and 5, honest-pass 3 at caps 10.
+Failed: caps 12 at x +-64 (12.4 M states; SuperLU's malloc, not the box's
+memory).
 
 Rucknium's gist asks for the revenue-maximising attacker of every
 countermeasure; SoP was the one protocol without a revenue MDP. Code:
@@ -29,37 +33,51 @@ fewer, v9 ties).
 - `exact_no_window.share`: the policy in the exact game without the window,
   a check of the model (it matches `share` to 0.001).
 
-## Results so far (`rev_table.py`)
+## Results so far (`rev_table.py`, run in this directory or in `honest_pass/`)
 
-| alpha | run | model (optimistic) | earns: exact / race (3 seeds) | earns - alpha |
+What the policies earn in the true game, exact game / race model (3 seeds;
+the race spread is 0.0001-0.002), minus alpha:
+
+| alpha | att8 | att12 | none12 | hp3 (caps 8) |
 |---|---|---|---|---|
-| 0.30 | att8 | 0.3001 | 0.2996 / 0.2990 | -0.001 |
-| 0.33 | att8 | 0.3306 | 0.3250 / 0.3248 | -0.005 |
-| 0.35 | att8 | 0.3520 | 0.3414 / 0.3411 | -0.009 |
-| 0.38 | att8 | 0.3908 | 0.3487 / 0.3482 | -0.032 |
-| 0.40 | att8 | 0.4306 | 0.3316 / 0.3312 | -0.069 |
-| 0.40 | none12 | 0.5180 | 0.2526 / 0.2518 | -0.148 |
-| 0.42 | att8 | 0.4958 | 0.3457 / 0.3450 | -0.075 |
-| 0.43 | att8 | 0.5405 | 0.3825 / 0.3817 | -0.048 |
-| 0.44 | att8 | 0.5918 | 0.4372 / 0.4354 | -0.005 |
-| 0.45 | att8 | 0.6496 | 0.4984 / 0.4973 | **+0.047** |
-| 0.45 | none12 | 0.7242 | 0.5136 / 0.5124 | **+0.062** |
+| 0.30 | 0.2996 / 0.2990 (-0.001) | 0.2996 / 0.2990 (-0.001) | | |
+| 0.33 | 0.3250 / 0.3248 (-0.005) | 0.3250 / 0.3248 (-0.005) | | |
+| 0.35 | 0.3414 / 0.3411 (-0.009) | 0.3414 / 0.3411 (-0.009) | | |
+| 0.38 | 0.3487 / 0.3482 (-0.032) | 0.3488 / 0.3483 (-0.032) | | 0.3775 / 0.3769 (-0.003) |
+| 0.40 | 0.3316 / 0.3312 (-0.069) | 0.3325 / 0.3321 (-0.068) | 0.2526 / 0.2518 (-0.148) | 0.3877 / 0.3876 (-0.012) |
+| 0.41 | 0.3461 / 0.3452 (-0.065) | 0.3482 / 0.3473 (-0.063) | | |
+| 0.42 | 0.3457 / 0.3450 (-0.075) | running | 0.3206 / 0.3204 (-0.100) | 0.3991 / 0.3984 (-0.022) |
+| 0.43 | 0.3825 / 0.3817 (-0.048) | running | 0.3730 / 0.3724 (-0.058) | 0.4117 / 0.4116 (-0.018) |
+| 0.44 | 0.4372 / 0.4354 (-0.005) | running | 0.4370 / 0.4355 (-0.004) | **0.4517 / 0.4504 (+0.010)** |
+| 0.45 | 0.4984 / 0.4973 (+0.047) | **0.5169 / 0.5154 (+0.065)** | 0.5136 / 0.5124 (+0.062) | 0.5047 / 0.5032 (+0.053) |
 
-att8: `--window attacker`, caps 8/8 blocks, x +-32, pending 32 (2.0 M
-states). none12: `--window none`, caps 12/12, x +-48, pending 48 (1.6 M).
+The models' own (optimistic) shares at 0.45: att8 0.6496, att12 0.6590,
+none12 0.7242, hp3 0.5857 (hp3 is a heuristic, not a bound). The stationary
+check (`profile`) matches every model share. For the att and none runs the
+policy's window-free exact share matches the model's share to 0.0012 (for
+hp3 the two are different games by design).
 
-- **At alpha 0.45 these attackers profit**: 0.497-0.513 of the main chain.
-  The race-model search's best attacker earns 0.430 there and puts the
-  threshold at 0.455 (`../sop_v9_20261121/`), so that threshold was set by a
-  weak family. With these policies the crossing is between 0.44 and 0.45
-  (about 0.441 by linear interpolation of the att8 runs).
-- Below about 0.44 the policies of the relaxed models earn less than honest
-  mining in the true game: they count on reveals the window forbids. An
-  attacker can always mine honestly, so these runs say nothing about whether
-  a profitable attack exists there.
+att8 / att12: `--window attacker` (honest side past the window at its second
+block), caps 8/8 blocks, x +-32, pending 32 (2.0 M states) / caps 12, x +-48,
+pending 48 (7.0 M). none12: `--window none`, caps 12 (1.6 M). hp3:
+`--honest-pass 3` (pcmdp 4676f8d): the honest side counts as past the window
+only at its third block, a heuristic (2.9 M states).
+
+- **The attack profits from alpha 0.44**: the hp3 policy earns 0.450-0.452
+  there, and at 0.45 the att12 policy earns 0.515-0.517. The race-model
+  search's best earns 0.430 at 0.45 and puts the threshold at 0.455
+  (`../sop_v9_20261121/`): that threshold was set by a weak family.
+  Interpolating hp3 between 0.43 (-0.018) and 0.44 (+0.010), the profitable
+  range starts at about 0.436. Better policies can only lower it.
+- Policies from models that let the honest side pass the window early earn
+  less than honest mining below 0.44: they count on reveals the true window
+  forbids. Moving the honest pass to the third block brings them within
+  0.003-0.02 of alpha at 0.38-0.43; honest-pass 4 and 5 are running.
 - The model's optimistic share exceeds alpha down to 0.30, so it gives no
-  useful lower bound on the threshold: the honest-side relaxation is nearly
-  as generous as no window at all (the model's share and the policy's
-  window-free exact share agree). A tighter model of the honest window is
-  the open problem.
-- The attacker's reorgs average 4.1-4.8 blocks (race model); the longest per run is 6-12 blocks.
+  useful lower bound on the threshold: the relaxation (the honest side past
+  the window at its second block) is nearly as generous as no window at all.
+  A tighter model of the honest window is the open problem.
+- Caps 12 instead of 8 change what the policies earn by 0.0021 or less at
+  0.30-0.41, and by +0.018 at 0.45.
+- The attacker's reorgs average 4.1-4.8 blocks (race model); the longest per
+  run is 6-12 blocks.
