@@ -1,8 +1,9 @@
 # SoP under MRL #146 v9 (height-first ties), disruption and threshold (2026-11-21)
 
-Status: partial. The validation and the race-model threshold search are
-done; the `pcmdp.sop_tight` solves are still running (box90,
-`~/mdp_work/sop_v9_20261121/`, about 1-3 days each).
+Status: nearly complete (2026-11-22 07:15 UTC). Done: the validation, the
+race-model threshold search and the `pcmdp.sop_tight` table at x +-48. Still
+running (box90, `~/mdp_work/sop_v9_20261121/`): the x +-56 checks at 0.33 and
+0.45, b_max 12 at 0.40, b_max 4 at x +-64.
 
 tevador edited #146 on 2026-11-20 (v9): section 5.1 first drops the tied
 chains whose tip is below the highest, then breaks what is left by the hash.
@@ -53,32 +54,42 @@ around them, seeds 4-9; `search/out/refine_plan.txt`).
   best earns 0.430 (G=6 L=1 M=0 R=1, 6 seeds; its share rises steeply
   between 0.45 and 0.46, hence the crossing at 0.455).
 
-## The sop_tight solves (running)
+## The sop_tight solves (table done; checks running)
 
 2026-11-21 22:30 UTC: the x +-64 solves fail at the second policy iteration
 (SuperLU "gstrf was called with invalid arguments", its 32-bit index, at
 3.6 M states), so the table is rerun at x +-48 (`jobs_x48.txt`, 2.05 M
-states). Done so far (`out/`, 2026-11-22 04:30 UTC), the optimal rate of
-reorgs of 11+ per block interval (profile = g in each), against the same
-model with ties to the honest chain (`../sop_hs_20261118/`) and with v8's
-hash ties (`../sop_dt_20261119/`), both at x +-128:
+states). All twelve alphas done (`out/v9_a<alpha>_x48.json`, 2026-11-22
+07:15 UTC). The optimal rate of reorgs of 11+ per block interval (profile = g
+in each), against the same model with ties to the honest chain
+(`../sop_hs_20261118/`) and with v8's hash ties (`../sop_dt_20261119/`), both
+at x +-128, and the policy in the exact game with the window (20 M objects;
+reorgs counted):
 
-| alpha | v9, x +-48 | ties to honest | v8 | v9 vs honest | v9 vs v8 |
-|---|---|---|---|---|---|
-| 0.10 | 8.593e-18 | 8.593e-18 | 2.576e-17 | 0.00 % | -66.6 % |
-| 0.20 | 1.0625e-9 | 1.0625e-9 | 1.2429e-9 | 0.00 % | -14.5 % |
-| 0.25 | 3.6853e-8 | 3.6853e-8 | 4.1833e-8 | 0.00 % | -11.9 % |
-| 0.33 | 5.7460e-6 | 5.7417e-6 | 6.3583e-6 | +0.08 % | -9.6 % |
-| 0.40 | 5.4692e-4 | 5.4009e-4 | 5.8633e-4 | +1.27 % | -6.7 % |
-| 0.45 | 9.4424e-3 | 9.2584e-3 | 9.6524e-3 | +1.99 % | -2.2 % |
+| alpha | v9, x +-48 | ties to honest | v8 | v9 vs honest | v9 vs v8 | exact game |
+|---|---|---|---|---|---|---|
+| 0.10 | 8.593e-18 | 8.593e-18 | 2.576e-17 | 0.00 % | -66.6 % | |
+| 0.15 | 1.4731e-11 | 1.4731e-11 | 1.7979e-11 | 0.00 % | -18.1 % | |
+| 0.20 | 1.0625e-9 | 1.0625e-9 | 1.2429e-9 | 0.00 % | -14.5 % | |
+| 0.25 | 3.6853e-8 | 3.6853e-8 | 4.1833e-8 | 0.00 % | -11.9 % | |
+| 0.30 | 8.9334e-7 | 8.9321e-7 | 9.9628e-7 | +0.01 % | -10.3 % | |
+| 0.33 | 5.7460e-6 | 5.7417e-6 | 6.3583e-6 | +0.08 % | -9.6 % | |
+| 0.35 | 2.0254e-5 | 2.0213e-5 | 2.2323e-5 | +0.20 % | -9.3 % | |
+| 0.38 | 1.4407e-4 | 1.4308e-4 | 1.5703e-4 | +0.69 % | -8.3 % | 1.35e-4 (169) |
+| 0.40 | 5.4692e-4 | 5.4009e-4 | 5.8633e-4 | +1.27 % | -6.7 % | 5.62e-4 (703) |
+| 0.42 | 1.9484e-3 | 1.9133e-3 | 2.0479e-3 | +1.83 % | -4.9 % | 2.00e-3 (2,499) |
+| 0.45 | 9.4424e-3 | 9.2584e-3 | 9.6524e-3 | +1.99 % | -2.2 % | 9.51e-3 (11,893) |
+| 0.48 | 2.6186e-2 | 2.5861e-2 | 2.6392e-2 | +1.26 % | -0.8 % | 2.63e-2 (32,922) |
 
 - Under v9 the optimal deep-reorg attacker gains almost nothing from the tie
   rule: nothing measurable up to 0.25, +0.08 % at 0.33, +2 % at 0.45. v8's
   hash ties gave it +4 % to +14 % (3x at 0.10). The height-first rule takes
   back what the hash rule gave.
-- Exact game at 0.40 (20 M objects, x +-48 policy): 5.62e-4 with the window
-  (703 reorgs, about 4 % sampling error), against g 5.469e-4; at 0.45
-  9.514e-3 / 9.515e-3 (window / none) against g 9.442e-3.
+- The exact game agrees with g within about 1 sigma of its sampling error
+  (1/sqrt(reorgs)) at every alpha checked.
+- b_max 12 against 8 at 0.45 (x +-48): 9.44252e-3 against 9.44240e-3, so the
+  clamp on the block lead does not bind; 0.40 and the b_max 4 runs are still
+  running.
 - x +-32 against x +-48: 5.468e-6 at 0.33 and 9.371e-3 at 0.45. With ties to
   the honest chain x +-64 and +-128 agree to 11 digits at 0.30, and x +-48
   matches them to 0.003 % or better up to 0.25, so x +-48 looks converged at

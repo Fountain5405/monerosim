@@ -80,6 +80,11 @@ window only at its third / fourth block, a heuristic (2.9 M / 3.7 M states).
   the honest side at its fifth block is close to the true window for these
   policies. hp5 at 0.37-0.41, hp6, hp7 and hp5 at caps 10 are running. Caps
   16 against 12 at 0.40 (att): no change (0.3326 against 0.3325).
+- 2026-11-22 07:15 UTC: hp6 at 0.40 is break-even too (0.4006 / 0.4001,
+  +0.0001). At 0.37 the hp5 model's optimum is honest mining (0.3700). hp3
+  at caps 10 against caps 8: 0.4594 / 0.4582 at 0.44 (+0.018, was +0.010),
+  0.5188 / 0.5163 at 0.45 (+0.066), still below hp5 at 0.42-0.43. hp5 at
+  0.38-0.41, hp6 at 0.39-0.43, hp7 and hp4/hp5 at caps 10 are running.
 - The later the model lets the honest side pass the window, the better its
   policy does in the true game below 0.44: from honest-pass 2 (att) to 3 to 4
   the shortfall at 0.40 (caps 8) goes from -0.069 to -0.012 to -0.001, i.e. to honest
