@@ -709,6 +709,11 @@ The standard error of a share at these points is 0.0002-0.0003.
 
 - **Under #146's rule the threshold falls by 0.012, from 0.469 to 0.456.**
   The daemon-rule crossing reproduces the perish re-search above (0.4684).
+  (Corrected 2026-11-22: 0.456 is this family's threshold, not SoP's. A
+  #146 revenue MDP's policies profit from between 0.41 and 0.415 under #146
+  v9, replayed in the race model and in pcmdp's exact game; under v9 this
+  search gives 0.4548 (`rule146v9_*.jsonl`). See `studies/sop/STATUS.md`
+  and `studies/sop/data/countermeasures/sop_rev_20261121/`.)
 - **It is the attacker's reveal decision that gains.** With O=0 the #146
   rule's best crossing is the daemon rule's, 0.4684, to four digits. Counting
   the shares at the reveal helps only an attacker that also counts them when

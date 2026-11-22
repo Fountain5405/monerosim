@@ -1,9 +1,9 @@
 # SoP under MRL #146 v9 (height-first ties), disruption and threshold (2026-11-21)
 
-Status: nearly complete (2026-11-22 07:15 UTC). Done: the validation, the
-race-model threshold search and the `pcmdp.sop_tight` table at x +-48. Still
-running (box90, `~/mdp_work/sop_v9_20261121/`): the x +-56 checks at 0.33 and
-0.45.
+Status: complete (2026-11-22 22:30 UTC). The validation, the race-model
+threshold search (superseded as a threshold by `../sop_rev_20261121/`) and
+the `pcmdp.sop_tight` table at x +-48 with its cap checks. Written up in
+`studies/sop/STATUS.md` (2026-11-22).
 
 tevador edited #146 on 2026-11-20 (v9): section 5.1 first drops the tied
 chains whose tip is below the highest, then breaks what is left by the hash.
@@ -54,7 +54,7 @@ around them, seeds 4-9; `search/out/refine_plan.txt`).
   best earns 0.430 (G=6 L=1 M=0 R=1, 6 seeds; its share rises steeply
   between 0.45 and 0.46, hence the crossing at 0.455).
 
-## The sop_tight solves (table done; checks running)
+## The sop_tight solves
 
 2026-11-21 22:30 UTC: the x +-64 solves fail at the second policy iteration
 (SuperLU "gstrf was called with invalid arguments", its 32-bit index, at
@@ -83,7 +83,7 @@ reorgs counted):
 
 - Under v9 the optimal deep-reorg attacker gains almost nothing from the tie
   rule: nothing measurable up to 0.25, +0.08 % at 0.33, +2 % at 0.45. v8's
-  hash ties gave it +4 % to +14 % (3x at 0.10). The height-first rule takes
+  hash ties gave it +4 % to +22 % (3x at 0.10). The height-first rule takes
   back what the hash rule gave.
 - The exact game agrees with g within about 1 sigma of its sampling error
   (1/sqrt(reorgs)) at every alpha checked.
@@ -95,7 +95,8 @@ reorgs counted):
 - x +-32 against x +-48: 5.468e-6 at 0.33 and 9.371e-3 at 0.45. With ties to
   the honest chain x +-64 and +-128 agree to 11 digits at 0.30, and x +-48
   matches them to 0.003 % or better up to 0.25, so x +-48 looks converged at
-  low alpha; x +-56 at 0.33 and 0.45 checks it (`jobs_x56.txt`).
+  low alpha. x +-56 (2.78 M states) confirms it: 5.746072e-6 at 0.33 and
+  9.443428e-3 at 0.45, against 5.746036e-6 and 9.442401e-3 at x +-48.
 
 
 

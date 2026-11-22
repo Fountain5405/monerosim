@@ -786,3 +786,35 @@ Reading:
   attacker uses no honest shares, so it is the "daemon attacker" column.
 - Neither model includes propagation delay, which raises SoP's rates further
   (previous section).
+
+## SoP under #146 v8 and v9 ties, and a #146 revenue MDP (2026-11-19 to 11-22)
+
+tevador revised #146 section 5.1 twice after the 2026-11-18 meeting: v8
+(2026-11-18) breaks a tie by a hash of the tips; v9 (2026-11-20) first gives
+it to the chain with more blocks since the fork. pow-countermeasure-mdp
+`sop_tight --ties deterministic|v9` (0141087, 04f324b) and race-model presets
+`20261118_146` and `20261120_146` implement them; the reference notes are in
+pcmdp `docs/references/monero.md`.
+
+- **Disruption.** Under v8 the optimal attacker's reorgs of 11+ rise 4-22 %
+  at alpha 0.15-0.45 (3x at 0.10) over ties to the honest chain; under v9
+  they are within 0-2 % of it. tevador's fixed attacker in his own v8 and v9
+  logic agrees with our model within 2 sigma. Data:
+  `studies/sop/data/countermeasures/sop_dt_20261119/`, `sop_v9_20261121/`
+  (v9 at x +-48: x +-64 exceeds SuperLU's 32-bit index at 3.6 M states; x
+  +-56 agrees to 1e-4).
+- **Revenue (the gist's next step 2 for SoP).** pcmdp `sop_revenue`
+  (e803066, 4676f8d) is the tight model with both block counts, solved for
+  the attacker's share of the main chain. #146's window cannot be tracked
+  exactly (it needs the honest pending shares, about 10^5 times the states),
+  so the model approximates it (`--window none|attacker`,
+  `--honest-pass n`: the honest side counts as past the window at its n-th
+  block) and every policy is replayed in pcmdp's exact game and in the race
+  model (`studies/sop/scripts/sop_revenue_race.py`); the replay is what the
+  policy earns. The best policies (honest-pass 5) profit from between 0.41
+  and 0.415, against the attacker search's 0.455. Tables:
+  `studies/sop/data/countermeasures/sop_rev_20261121/README.md`.
+- **Open:** an upper bound on the revenue under #146 (the relaxed window's
+  optimum is above alpha down to 0.30), larger caps (SuperLU's limits bind
+  near 7-9 M states), and more than one honest miner.
+

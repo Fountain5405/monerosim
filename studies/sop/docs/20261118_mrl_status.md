@@ -1,4 +1,4 @@
-Status (2026-11-18): current: the status report for the MRL meeting of 2026-11-18. The findings of record are in `studies/sop/STATUS.md`.
+Status (2026-11-18): current: the status report for the MRL meeting of 2026-11-18. The findings of record are in `studies/sop/STATUS.md`. Corrected 2026-11-22: the SoP revenue threshold of sections 5 and 8 (0.456) is superseded; see the dated notes there.
 
 # Selfish-mining countermeasures for Monero: status for MRL (2026-11-18)
 
@@ -32,7 +32,9 @@ Fountain5405. Code: <https://github.com/Fountain5405/pow-countermeasure-mdp>
   profits from 0.456 of hashrate (race model). This replaces our October
   figure (0.468 in the same model), which did not count the attacker's own
   pending shares as #146 does. A stronger attacker could profit below it
-  (section 5).
+  (section 5). (Corrected 2026-11-22: one does. Policies from a #146
+  revenue MDP profit from between 0.41 and 0.415 under #146 v9; see the
+  note in section 5.)
 - Reward splitting raises the revenue threshold at gamma 0, from 0.329 to
   between 0.35 and 0.38 (RS) and between 0.38 and 0.40 (PRS). It leaves deep
   reorgs at Nakamoto's rate and makes them cheaper for the attacker.
@@ -190,6 +192,19 @@ Checks of the corrected model:
 
 ## 5. SoP revenue threshold (race model)
 
+**Corrected 2026-11-22.** 0.456 is the threshold of the searched strategy
+family, not of SoP. A revenue MDP for #146 (pow-countermeasure-mdp
+`sop_revenue`, added 2026-11-21 under #146 v9's tie rule) finds policies
+that, replayed in the exact SoP game and in the race model (two separately
+written implementations, agreeing to 0.002), earn 0.0000 more than their
+hashrate at alpha 0.40, +0.0003 at 0.41, +0.0010 at 0.415, +0.002 at 0.42,
++0.023 at 0.44 and +0.065 at 0.45 (0.517 of the main chain, where the
+search's best earns 0.430). The profitable range therefore starts between
+0.41 and 0.415. Under v9 the search itself gives 0.4548. The MDP cannot track
+#146's window exactly, so its own optimum is not a bound; the replayed
+policies are lower bounds on the attacker. Details:
+`studies/sop/STATUS.md` and `studies/sop/data/countermeasures/sop_rev_20261121/`.
+
 - **Under #146's rule the strongest attacker our search found profits from
   0.456 of hashrate** (K=3, w=16).
   - For comparison, in the same model a hand-written stubborn attacker under
@@ -282,7 +297,7 @@ Qubic episode.
 | Next step 1: one MDP framework for the Zhang & Preneel (2019) countermeasures, Aumayr et al. (2026) and SoP | Done | pow-countermeasure-mdp (GPL-3) has all eight protocols in Zhang & Preneel's MDP code (Nakamoto, UTB, UDTB, SHTB, PoP, Fruitchains, RS, Subchains), PRS from Aumayr et al., and SoP. SoP has no reference MDP, so it is our own model of #146's text (section 4). | Revenue matches the published values (71 Zhang & Preneel points to 8e-5; Aumayr's `output.json` to 8e-6). Three published numbers differ from the authors' own models solved exactly (section 6). |
 | Next step 1: the reference code (Zhang & Preneel, Aumayr et al., Zur, Eyal & Tamar) | Changed | The protocol models are rewritten in Python and checked against the reference code's values. pto's model framework (MIT) is used as is; only its PTO solver is replaced, by exact policy iteration: for rates below about 1e-6 per block, which many deep-reorg rates are, it returns wrong values. | Section 6. |
 | Next step 1: MDP + RL where an MDP is too large | Not needed so far | Every protocol is solved exactly, at up to 3.9 M states (5 M in one SoP variant run). SoP uses a reduced model, checked against an exact simulation of the SoP game at alpha 0.38-0.48. | None. |
-| Next step 2: revenue maximisation | Done, except SoP | Revenue-optimal policy for every protocol, alpha 0.10-0.48, every gamma. SoP's revenue comes from a strategy search in the race model: there is no SoP revenue MDP under #146's rules yet. | RS and PRS raise the gamma-0 threshold to 0.35-0.38 and 0.38-0.40; Subchains and Fruitchains lower it. SoP: 0.456 against the best attacker found (section 5). |
+| Next step 2: revenue maximisation (corrected 2026-11-22: a #146 revenue MDP now exists, and its policies profit from 0.41-0.415; see the section 5 note) | Done, except SoP | Revenue-optimal policy for every protocol, alpha 0.10-0.48, every gamma. SoP's revenue comes from a strategy search in the race model: there is no SoP revenue MDP under #146's rules yet. | RS and PRS raise the gamma-0 threshold to 0.35-0.38 and 0.38-0.40; Subchains and Fruitchains lower it. SoP: 0.456 against the best attacker found (section 5). |
 | Next step 2: disruption maximisation, reorgs of depth k > 10 | Done | Majority reorgs of 11+ blocks per block interval. 11 because canonical monerod's spend lock is 10 blocks. | SoP cuts them 970x at alpha 0.33 (one per ~8 months against one per 6 hours); PoP and Subchains 2.4-2.5x. The tie rules raise them. RS, PRS and Fruitchains leave them and make them cheaper (section 2). |
 | Lesson 1: larger payoffs for deeper reorgs | Done, except SoP | A second disruption objective, the summed depth of the 11+ reorgs, for every protocol but SoP. | The attacker maximising the count stops at 11-12 blocks on average. The depth-weighted one goes deeper: Nakamoto 39.5 blocks on average at alpha 0.48, gamma 0 (cap 160); the others 14-21. Whether the caps of 20-40 bind there is not tested. |
 | Next step 3: the MDP outputs reorg length and frequency | Done | Each transition is tagged with the depth of the reorg it causes. The solved policy's stationary distribution gives the rate at each depth (to 40) and the mean depth. A second stage finds the fewest and the most deep reorgs among all revenue-optimal policies. | At gamma 0 a revenue-maximiser's deep-reorg rate is unique (Nakamoto, alpha 0.33: one per 42 h). At gamma 0.5 it can choose freely over 2-3 orders of magnitude, at gamma 1 from none to half the disruption optimum (section 3). |

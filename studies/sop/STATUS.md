@@ -1,6 +1,6 @@
 # SoP study: status
 
-Status as of 2026-11-18; paths are relative to the repository root. The study is
+Status as of 2026-11-22; paths are relative to the repository root. The study is
 active and works on main. Since 2026-11-13 it follows Rucknium's research
 directions (one MDP framework for all countermeasures, revenue and disruption
 objectives, reorg-depth output): plan and results in
@@ -27,9 +27,35 @@ race-model results under #146's rules are marked as such.
   attacker the search found. The race model agrees within 0.01. Under SoP the
   classic Eyal-Sirer miner never earns more than its hashrate. These use our
   patched daemon's rule; under MRL #146's rule see the next bullet.
-- **Threshold under MRL #146's rule (2026-11-18, race model).** The strongest
-  attacker found profits from 0.456 of hashrate, against 0.469 under our
-  daemon's rule on the same grid and seeds.
+- **Threshold under MRL #146 v9 (2026-11-22, revenue MDP).** An attacker
+  profits under #146 from between 0.41 and 0.415 of hashrate (K=3, w=16, one
+  honest miner, #146 v9's ties). The attacker search's 0.455-0.456 was set by
+  a weak strategy family.
+  - The policies come from pow-countermeasure-mdp's `sop_revenue` (#146's
+    rules with both block counts; the window is approximated, so a policy
+    is judged only by what it earns when replayed). What they earn in the
+    true game, in pcmdp's exact game and in the race model (two separately
+    written implementations, agreeing to 0.002): 0.0000 at 0.40 (nine
+    race seeds), +0.0003 at 0.41 (1.6 standard errors), +0.0010 at 0.415,
+    +0.002 at 0.42, +0.007 at 0.43, +0.023 at 0.44, +0.065 at 0.45 (0.517
+    of the main chain; the search's best earns 0.430 there).
+  - The best policies come from a model that counts the honest side past
+    the window at its fifth block (`--honest-pass 5`, caps 8 blocks); its
+    own value is within 0.001 of what its policy earns. Below 0.40 its
+    optimum is honest mining.
+  - It is a lower bound on the attacker: better policies (larger caps, a
+    better model of the window) can only lower the threshold. The MDP gives
+    no useful upper bound on revenue yet (the relaxed window's optimum is
+    above alpha down to 0.30). Caps 9 are running.
+  - Code: pcmdp e803066 / 4676f8d, monerosim c41a1d9f / 4c6ac638
+    (`studies/sop/scripts/sop_revenue_race.py`). Data and tables:
+    `studies/sop/data/countermeasures/sop_rev_20261121/`.
+- **Threshold under MRL #146's rule (2026-11-18, race model).** [SUPERSEDED
+  2026-11-22 by the bullet above: the revenue MDP finds attackers that profit
+  from 0.41-0.415; 0.456 holds only for this search family. Under #146 v9 the
+  same search gives 0.4548, `studies/sop/data/sop_search/rule146v9_*.jsonl`.]
+  The strongest attacker found profits from 0.456 of hashrate, against 0.469
+  under our daemon's rule on the same grid and seeds.
   - Under #146 a reveal counts the attacker's own pending tip shares. The
     0.012 comes from an attacker whose reveal test counts them too (search
     knob O=1). With O=0 the #146 rule gives exactly the daemon rule's
@@ -45,9 +71,12 @@ race-model results under #146's rules are marked as such.
   - Not measured in Shadow: our daemon does not implement #146's rule.
     Under the daemon's rule Shadow ran 0.006 below the race model (0.4635
     against 0.4693), and four honest pools another 0.013 below two.
-  - It is a search result: a stronger attacker could profit below it.
+  - It is a search result: a stronger attacker could profit below it (and
+    does: see the bullet above).
 - **MDP bounds.** At alpha 0.45 the optimal attack lies between 0.45 (lower)
-  and 0.7265 (upper, 4/4 caps). The solver matches pymdptoolbox and the HiGHS
+  and 0.7265 (upper, 4/4 caps). These bound only the October Model B attacker
+  (our daemon's reading), not #146. At 5/5 caps (195 M states, box90, running
+  since 2026-11-21) the upper bound lies between 0.692 and 0.709 so far. The solver matches pymdptoolbox and the HiGHS
   LP, and it reproduces the epsilon-OPT column of SSZ's Bitcoin table
   (item 11). The SSZ upper-bound column is not reproduced.
 - **Network advantage.** When the honest path is slower than d, SoP loses
@@ -97,6 +126,16 @@ race-model results under #146's rules are marked as such.
     `use_honest_shares: 'true'`.)
   - Details: "SoP: the attacker uses the honest shares on the fork point" in
     `studies/sop/docs/20261113_countermeasure_mdp_plan.md`.
+  - **#146's tie rule (2026-11-22).** These rates give every tie to the
+    honest chain. tevador changed section 5.1 twice after the 2026-11-18
+    MRL meeting: v8 (2026-11-18) breaks ties by a hash of the tips, which
+    raises the optimal attacker's rate by 4-22 % at alpha 0.15-0.45 (3x at
+    0.10); v9 (2026-11-20, current) gives a tie to the chain with more
+    blocks since the fork and only then hashes, and its rates are within
+    0-2 % of the table (0.00 % up to 0.25, +0.08 % at 0.33, +1.3 % at 0.40,
+    +2.0 % at 0.45). tevador's own attacker, in his v9 logic and in our
+    model, agrees within 2 sigma. Data: `studies/sop/data/countermeasures/`
+    `sop_dt_20261119/` (v8) and `sop_v9_20261121/` (v9).
 - **Every countermeasure, revenue and disruption (2026-11-18 grid, 804
   exact solves).** Same plan doc, Steps 3 and 4.
   - Revenue matches Zhang & Preneel's published values at all 71 points to
@@ -169,10 +208,12 @@ race-model results under #146's rules are marked as such.
   d = 5 seed spread.
 - The adoption cells are 14-node networks.
 - How often real Monero nodes sit behind a run of late relays is not measured.
-- **The SoP revenue threshold under #146's rule is a race-model number
-  only** (0.456, 2026-11-18). Shadow cannot measure it with our daemon:
+- **The SoP revenue threshold under #146's rule is a model number only**
+  (0.41-0.415 from the revenue MDP's policies, 2026-11-22; 0.456 from the
+  2026-11-18 search). Shadow cannot measure it with our daemon:
   its fork choice runs only when a block arrives, so the attacker's own
-  pending shares never count at a reveal.
+  pending shares never count at a reveal. Both game implementations have one
+  honest miner and no propagation delay.
   - The race-model search already gave the attacker the honest shares on
     the fork point (`equal_start`, `early_honest_shares`,
     `positional_shares`), and so did the October Shadow threshold cells'
