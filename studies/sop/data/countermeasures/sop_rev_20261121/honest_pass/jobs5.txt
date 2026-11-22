@@ -1,0 +1,3 @@
+rev_a0.415_att8_hp5 --alpha 0.415 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5
+rev_a0.41_att10_hp5 --alpha 0.41 --window attacker --a-max 10 --h-max 10 --x-min -40 --x-max 40 --p-max 40 --honest-pass 5
+rev_a0.415_att10_hp5 --alpha 0.415 --window attacker --a-max 10 --h-max 10 --x-min -40 --x-max 40 --p-max 40 --honest-pass 5

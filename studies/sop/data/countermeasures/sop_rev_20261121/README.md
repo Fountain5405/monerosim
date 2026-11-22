@@ -80,6 +80,17 @@ window only at its third / fourth block, a heuristic (2.9 M / 3.7 M states).
   the honest side at its fifth block is close to the true window for these
   policies. hp5 at 0.37-0.41, hp6, hp7 and hp5 at caps 10 are running. Caps
   16 against 12 at 0.40 (att): no change (0.3326 against 0.3325).
+- **2026-11-22 10:15 UTC: the hp5 curve puts the threshold near 0.41.** What
+  hp5 (caps 8) earns, exact / race (3 seeds), minus alpha: 0.37 0.3702 /
+  0.3700 (0.0000), 0.38 0.3806 / 0.3799 (-0.0001), 0.39 0.3907 / 0.3900
+  (-0.0001), 0.40 0.4007 / 0.4001 (+0.0001), 0.41 0.4109 / 0.4105 (+0.0005),
+  0.42 0.4223 / 0.4219 (+0.0019), 0.43 0.4377 / 0.4371 (+0.0071). Up to 0.39
+  its optimum is honest mining (model 0.3700, 0.3800, 0.3900); the gain turns
+  on at 0.40-0.41 and is clear from 0.42. The exact game uses one seed for
+  every alpha (its errors move together, about 0.0004 per run); the race
+  spread per seed is 0.0002-0.0004. More race seeds at 0.40 and 0.41, hp5 at
+  0.415 and at caps 10 are running. hp4 at caps 10, 0.43: +0.0064 (caps 8:
+  +0.0039).
 - 2026-11-22 07:15 UTC: hp6 at 0.40 is break-even too (0.4006 / 0.4001,
   +0.0001). At 0.37 the hp5 model's optimum is honest mining (0.3700). hp3
   at caps 10 against caps 8: 0.4594 / 0.4582 at 0.44 (+0.018, was +0.010),

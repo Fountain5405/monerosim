@@ -3,7 +3,7 @@
 Status: nearly complete (2026-11-22 07:15 UTC). Done: the validation, the
 race-model threshold search and the `pcmdp.sop_tight` table at x +-48. Still
 running (box90, `~/mdp_work/sop_v9_20261121/`): the x +-56 checks at 0.33 and
-0.45, b_max 12 at 0.40, b_max 4 at x +-64.
+0.45 and b_max 4 at x +-64.
 
 tevador edited #146 on 2026-11-20 (v9): section 5.1 first drops the tied
 chains whose tip is below the highest, then breaks what is left by the hash.
@@ -88,8 +88,8 @@ reorgs counted):
 - The exact game agrees with g within about 1 sigma of its sampling error
   (1/sqrt(reorgs)) at every alpha checked.
 - b_max 12 against 8 at 0.45 (x +-48): 9.44252e-3 against 9.44240e-3, so the
-  clamp on the block lead does not bind; 0.40 and the b_max 4 runs are still
-  running.
+  clamp on the block lead does not bind; at 0.40 5.469251e-4 against
+  5.469215e-4. The b_max 4 runs (x +-64) are still running.
 - x +-32 against x +-48: 5.468e-6 at 0.33 and 9.371e-3 at 0.45. With ties to
   the honest chain x +-64 and +-128 agree to 11 digits at 0.30, and x +-48
   matches them to 0.003 % or better up to 0.25, so x +-48 looks converged at
