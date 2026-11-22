@@ -63,7 +63,7 @@ interval (profile = g in each):
 
 | alpha | x +-32 | x +-48 | exact game, x +-48 policy (window / none) |
 |---|---|---|---|
-| 0.33 | 5.468e-6 | 5.746e-6 (converged, profile running) | |
+| 0.33 | 5.468e-6 | 5.746e-6 | |
 | 0.45 | 9.371e-3 | 9.442e-3 | 9.514e-3 / 9.515e-3 (11,893 reorgs, 20 M objects) |
 
 The x cap matters more than under v8 (x +-32 to +-48: +5 % at 0.33, +0.75 %
