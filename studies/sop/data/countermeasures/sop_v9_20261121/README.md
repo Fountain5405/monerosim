@@ -58,18 +58,32 @@ around them, seeds 4-9; `search/out/refine_plan.txt`).
 2026-11-21 22:30 UTC: the x +-64 solves fail at the second policy iteration
 (SuperLU "gstrf was called with invalid arguments", its 32-bit index, at
 3.6 M states), so the table is rerun at x +-48 (`jobs_x48.txt`, 2.05 M
-states). Done so far (`out/`), the optimal rate of reorgs of 11+ per block
-interval (profile = g in each):
+states). Done so far (`out/`, 2026-11-22 04:30 UTC), the optimal rate of
+reorgs of 11+ per block interval (profile = g in each), against the same
+model with ties to the honest chain (`../sop_hs_20261118/`) and with v8's
+hash ties (`../sop_dt_20261119/`), both at x +-128:
 
-| alpha | x +-32 | x +-48 | exact game, x +-48 policy (window / none) |
-|---|---|---|---|
-| 0.33 | 5.468e-6 | 5.746e-6 | |
-| 0.45 | 9.371e-3 | 9.442e-3 | 9.514e-3 / 9.515e-3 (11,893 reorgs, 20 M objects) |
+| alpha | v9, x +-48 | ties to honest | v8 | v9 vs honest | v9 vs v8 |
+|---|---|---|---|---|---|
+| 0.10 | 8.593e-18 | 8.593e-18 | 2.576e-17 | 0.00 % | -66.6 % |
+| 0.20 | 1.0625e-9 | 1.0625e-9 | 1.2429e-9 | 0.00 % | -14.5 % |
+| 0.25 | 3.6853e-8 | 3.6853e-8 | 4.1833e-8 | 0.00 % | -11.9 % |
+| 0.33 | 5.7460e-6 | 5.7417e-6 | 6.3583e-6 | +0.08 % | -9.6 % |
+| 0.40 | 5.4692e-4 | 5.4009e-4 | 5.8633e-4 | +1.27 % | -6.7 % |
+| 0.45 | 9.4424e-3 | 9.2584e-3 | 9.6524e-3 | +1.99 % | -2.2 % |
 
-The x cap matters more than under v8 (x +-32 to +-48: +5 % at 0.33, +0.75 %
-at 0.45), so x +-56 runs at both (`jobs_x56.txt`); x +-48 may still be a few
-per cent low at 0.33. Compare at 0.33: v8 6.358e-6 and ties to honest
-5.742e-6 (both x +-128).
+- Under v9 the optimal deep-reorg attacker gains almost nothing from the tie
+  rule: nothing measurable up to 0.25, +0.08 % at 0.33, +2 % at 0.45. v8's
+  hash ties gave it +4 % to +14 % (3x at 0.10). The height-first rule takes
+  back what the hash rule gave.
+- Exact game at 0.40 (20 M objects, x +-48 policy): 5.62e-4 with the window
+  (703 reorgs, about 4 % sampling error), against g 5.469e-4; at 0.45
+  9.514e-3 / 9.515e-3 (window / none) against g 9.442e-3.
+- x +-32 against x +-48: 5.468e-6 at 0.33 and 9.371e-3 at 0.45. With ties to
+  the honest chain x +-64 and +-128 agree to 11 digits at 0.30, and x +-48
+  matches them to 0.003 % or better up to 0.25, so x +-48 looks converged at
+  low alpha; x +-56 at 0.33 and 0.45 checks it (`jobs_x56.txt`).
+
 
 
 `jobs.txt`: 12 alphas at x +-64, pending 64, b_max 8 (3.6 M states; about

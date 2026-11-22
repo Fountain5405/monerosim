@@ -71,6 +71,15 @@ window only at its third / fourth block, a heuristic (2.9 M / 3.7 M states).
   (`../sop_v9_20261121/`): that threshold was set by a weak family.
   Interpolating hp4 between 0.42 (-0.0008) and 0.43 (+0.0039), the
   profitable range starts at about 0.422. Better policies can only lower it.
+- **2026-11-22 04:30 UTC: honest-pass 5 policies profit from about 0.40-0.42.**
+  They earn (exact / race, 3 seeds) 0.4007 / 0.4001 at 0.40 (+0.0001,
+  break-even), 0.4223 / 0.4219 at 0.42 (+0.002), 0.4377 / 0.4371 at 0.43
+  (+0.007), 0.4484 / 0.4481 at 0.435 (+0.013), 0.4632 / 0.4631 at 0.44
+  (+0.023), 0.5100 / 0.5098 at 0.45 (+0.060); `honest_pass/out/*hp5*`. The
+  hp5 model's own share is within 0.001 of what its policy earns, so passing
+  the honest side at its fifth block is close to the true window for these
+  policies. hp5 at 0.37-0.41, hp6, hp7 and hp5 at caps 10 are running. Caps
+  16 against 12 at 0.40 (att): no change (0.3326 against 0.3325).
 - The later the model lets the honest side pass the window, the better its
   policy does in the true game below 0.44: from honest-pass 2 (att) to 3 to 4
   the shortfall at 0.40 (caps 8) goes from -0.069 to -0.012 to -0.001, i.e. to honest
