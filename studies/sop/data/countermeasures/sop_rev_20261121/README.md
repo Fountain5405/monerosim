@@ -80,6 +80,13 @@ window only at its third / fourth block, a heuristic (2.9 M / 3.7 M states).
   the honest side at its fifth block is close to the true window for these
   policies. hp5 at 0.37-0.41, hp6, hp7 and hp5 at caps 10 are running. Caps
   16 against 12 at 0.40 (att): no change (0.3326 against 0.3325).
+- **2026-11-22 19:15 UTC: the threshold is between 0.41 and 0.415.** hp5
+  at 0.415 earns 0.4165 / 0.4160 (exact / race, 3 seeds; +0.0010, about 4
+  standard errors). The other heuristics do no better: hp6 +0.0003 at 0.41
+  and -0.0001 at 0.38; hp4 at caps 10 0.0000 at 0.42; hp4 at 0.425 -0.0010.
+  hp7 at 0.42 (6.2 M states) failed in SuperLU (MemoryError) and is not
+  rerun: hp6 already does worse than hp5. hp5 at caps 9 is running (its
+  model share at 0.41 moves from 0.41047 at caps 8 to 0.41051).
 - **2026-11-22 13:15 UTC: the threshold is between 0.41 and 0.42.** Nine
   race seeds (2000 d each; `race/<name>.jsonl` and `race/<name>_s4-9.jsonl`)
   for the hp5 policies: 0.39995 at 0.40 (-0.00005, standard error 0.00016),
