@@ -55,10 +55,19 @@ def play(m, policy, days: float, seed: int, rule: str) -> dict:
     t0 = time.time()
     res = rollout(env, act, env.n_objects)
     st = env.stats
+    intervals = env.n_objects / env.cfg.w
+    hist = {}
+    for d in st.reorg_depths:
+        hist[d] = hist.get(d, 0) + 1
+    deep = sum(n for d, n in hist.items() if d >= 11)
     return {"alpha": m.alpha, "seed": seed, "days": days, "rule": rule, "share": res["share"],
             "reveals": res["reveals"], "mean_reorg": res["mean_reorg"], "max_reorg": res["max_reorg"],
             "att_final": st.att_final_blocks, "hon_final": st.hon_final_blocks,
-            "att_orphaned": st.att_orphaned_blocks, "s": round(time.time() - t0, 1)}
+            "att_orphaned": st.att_orphaned_blocks,
+            # 2026-11-23: the reorg depths (honest blocks orphaned per reveal), for the gist's reorg
+            # length and frequency; rate = reorgs of 11+ per block interval (w objects)
+            "depth_hist": {str(d): hist[d] for d in sorted(hist)}, "block_intervals": intervals,
+            "reorgs_11plus": deep, "rate_11plus": deep / intervals, "s": round(time.time() - t0, 1)}
 
 
 def main(argv=None) -> int:
