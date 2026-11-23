@@ -8,6 +8,31 @@ limits, 8.9-12.4 M states, and hp7 at 6.2 M): caps 12 at x +-64, hp5 at caps
 10, hp7 at 0.42. Policies (`pol/`) stay on box90
 (`~/mdp_work/sop_rev_20261121/`, `~/mdp_work/sop_revhp_20261121/`).
 
+## The tie rule's share of the result (2026-11-23, `ties/`)
+
+The same model (hp5, caps 8) solved under ties to the honest chain (#146 as
+of 2026-10-20, the rule of the 2026-11-18 MRL report; race preset
+`20261020_146`) and under v8's hash ties (`--ties deterministic`, preset
+`20261118_146`), each policy replayed in the race model under its own rule
+(3 seeds) and in the exact game. Earned minus alpha, race model:
+
+| alpha | ties to honest | v8 | v9 (`honest_pass/`) |
+|---|---|---|---|
+| 0.40 | -0.0000 | +0.0002 | +0.0001 |
+| 0.41 | +0.0003 | +0.0006 | +0.0005 |
+| 0.42 | +0.0016 | +0.0021 | +0.0019 |
+| 0.43 | +0.0058 | +0.0076 | +0.0071 |
+| 0.45 | +0.0529 | +0.0618 | +0.0598 |
+
+- The tie rule moves the gain by 0.0003-0.009; the profitable range starts
+  near 0.41-0.42 under all three. The drop from the search's 0.456 comes
+  from the better attacker, not from the tie rule, and holds for the rule
+  the MRL report used.
+- Order at every alpha: ties to honest < v9 < v8.
+- The exact game agrees with the race model to 0.002 (its single seed runs
+  0.0002-0.0007 above it at 0.40-0.43). The ties-to-honest race spread is
+  0.0007-0.0009 per seed, against 0.0003-0.0004 under v8 and v9.
+
 Rucknium's gist asks for the revenue-maximising attacker of every
 countermeasure; SoP was the one protocol without a revenue MDP. Code:
 pow-countermeasure-mdp e803066 (`pcmdp.sop_revenue`; its module docstring has

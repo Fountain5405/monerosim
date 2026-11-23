@@ -48,6 +48,12 @@ race-model results under #146's rules are marked as such.
     no useful upper bound on revenue yet (the relaxed window's optimum is
     above alpha down to 0.30). Caps 9 instead of 8 add at most 0.0008
     (0.40-0.43).
+  - The tie rule is not the cause (2026-11-23): the same model under ties
+    to the honest chain (the rule of the 2026-11-18 report and search)
+    profits by 0.0000 / +0.0003 / +0.0016 / +0.0058 at 0.40 / 0.41 / 0.42 /
+    0.43, and under v8's hash ties by +0.0002 / +0.0006 / +0.0021 / +0.0076
+    (v9: +0.0001 / +0.0005 / +0.0019 / +0.0071). The drop from 0.456 is the
+    better attacker.
   - Code: pcmdp e803066 / 4676f8d, monerosim c41a1d9f / 4c6ac638
     (`studies/sop/scripts/sop_revenue_race.py`). Data and tables:
     `studies/sop/data/countermeasures/sop_rev_20261121/`.

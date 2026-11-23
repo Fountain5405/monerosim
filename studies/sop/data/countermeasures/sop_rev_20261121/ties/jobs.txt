@@ -1,0 +1,10 @@
+rev_a0.40_hp5_honest honest 20261020_146 --alpha 0.40 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5
+rev_a0.40_hp5_v8 deterministic 20261118_146 --alpha 0.40 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5
+rev_a0.41_hp5_honest honest 20261020_146 --alpha 0.41 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5
+rev_a0.41_hp5_v8 deterministic 20261118_146 --alpha 0.41 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5
+rev_a0.42_hp5_honest honest 20261020_146 --alpha 0.42 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5
+rev_a0.42_hp5_v8 deterministic 20261118_146 --alpha 0.42 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5
+rev_a0.43_hp5_honest honest 20261020_146 --alpha 0.43 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5
+rev_a0.43_hp5_v8 deterministic 20261118_146 --alpha 0.43 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5
+rev_a0.45_hp5_honest honest 20261020_146 --alpha 0.45 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5
+rev_a0.45_hp5_v8 deterministic 20261118_146 --alpha 0.45 --window attacker --a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5

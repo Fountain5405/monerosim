@@ -202,7 +202,10 @@ hashrate at alpha 0.40, +0.0003 at 0.41, +0.0010 at 0.415, +0.002 at 0.42,
 search's best earns 0.430). The profitable range therefore starts between
 0.41 and 0.415. Under v9 the search itself gives 0.4548. The MDP cannot track
 #146's window exactly, so its own optimum is not a bound; the replayed
-policies are lower bounds on the attacker. Details:
+policies are lower bounds on the attacker. Under this report's own rule
+(ties to the honest chain) the same model's policies profit by +0.0003 at
+0.41 and +0.0016 at 0.42 (2026-11-23), so the correction is not an effect of
+#146's later tie rules. Details:
 `studies/sop/STATUS.md` and `studies/sop/data/countermeasures/sop_rev_20261121/`.
 
 - **Under #146's rule the strongest attacker our search found profits from
