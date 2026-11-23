@@ -1,12 +1,12 @@
 # SoP under MRL #146 v9, revenue: the #146 revenue MDP (2026-11-21)
 
-Status: partial (updated 2026-11-21 22:30 UTC). Done: the caps-8 and caps-12
-sweeps (0.30-0.45), the window-free caps-12 runs at 0.40-0.45, honest-pass 3
-and 4 at caps 8 (`honest_pass/`). Running (box90, `~/mdp_work/sop_rev_20261121/`
-and `~/mdp_work/sop_revhp_20261121/`): caps 16 at 0.40, honest-pass 5 and 6
-at caps 8, honest-pass 3 and 4 at caps 10, more alphas near the crossing.
-Failed: caps 12 at x +-64 (12.4 M states; SuperLU's malloc, not the box's
-memory).
+Status: complete (2026-11-23 10:30 UTC); written up in `studies/sop/STATUS.md`
+("Threshold under MRL #146 v9"). Under #146 v9 the attacker profits from
+between 0.41 and 0.415 of hashrate, with policies of the honest-pass-5 model
+replayed in the exact game and the race model. Failed and not rerun (SuperLU
+limits, 8.9-12.4 M states, and hp7 at 6.2 M): caps 12 at x +-64, hp5 at caps
+10, hp7 at 0.42. Policies (`pol/`) stay on box90
+(`~/mdp_work/sop_rev_20261121/`, `~/mdp_work/sop_revhp_20261121/`).
 
 Rucknium's gist asks for the revenue-maximising attacker of every
 countermeasure; SoP was the one protocol without a revenue MDP. Code:
@@ -84,7 +84,7 @@ window only at its third / fourth block, a heuristic (2.9 M / 3.7 M states).
   0.40012 / 0.41052 against 0.40010 / 0.41047 at 0.40 / 0.41; earned 0.4007 /
   0.4001 and 0.4109 / 0.4106 (exact / race), the same within noise. The caps
   do not move the threshold. At 0.415 and 0.42 caps 9 add 0.0001-0.0003
-  (+0.0011 and +0.0021 earned in the race model); 0.43 is still running.
+  (+0.0011 and +0.0021 earned in the race model), 0.0008 at 0.43 (+0.0079).
 - **2026-11-22 19:15 UTC: the threshold is between 0.41 and 0.415.** hp5
   at 0.415 earns 0.4165 / 0.4160 (exact / race, 3 seeds; +0.0010, about 4
   standard errors). The other heuristics do no better: hp6 +0.0003 at 0.41

@@ -46,7 +46,8 @@ race-model results under #146's rules are marked as such.
   - It is a lower bound on the attacker: better policies (larger caps, a
     better model of the window) can only lower the threshold. The MDP gives
     no useful upper bound on revenue yet (the relaxed window's optimum is
-    above alpha down to 0.30). Caps 9 are running.
+    above alpha down to 0.30). Caps 9 instead of 8 add at most 0.0008
+    (0.40-0.43).
   - Code: pcmdp e803066 / 4676f8d, monerosim c41a1d9f / 4c6ac638
     (`studies/sop/scripts/sop_revenue_race.py`). Data and tables:
     `studies/sop/data/countermeasures/sop_rev_20261121/`.
