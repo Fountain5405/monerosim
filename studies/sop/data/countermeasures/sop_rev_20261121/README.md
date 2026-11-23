@@ -83,7 +83,8 @@ window only at its third / fourth block, a heuristic (2.9 M / 3.7 M states).
 - 2026-11-23 01:15 UTC: hp5 at caps 9 (6.5 M states) against caps 8: model
   0.40012 / 0.41052 against 0.40010 / 0.41047 at 0.40 / 0.41; earned 0.4007 /
   0.4001 and 0.4109 / 0.4106 (exact / race), the same within noise. The caps
-  do not move the threshold. 0.415-0.43 at caps 9 are still running.
+  do not move the threshold. At 0.415 and 0.42 caps 9 add 0.0001-0.0003
+  (+0.0011 and +0.0021 earned in the race model); 0.43 is still running.
 - **2026-11-22 19:15 UTC: the threshold is between 0.41 and 0.415.** hp5
   at 0.415 earns 0.4165 / 0.4160 (exact / race, 3 seeds; +0.0010, about 4
   standard errors). The other heuristics do no better: hp6 +0.0003 at 0.41
