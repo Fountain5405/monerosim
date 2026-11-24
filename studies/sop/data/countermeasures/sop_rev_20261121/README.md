@@ -31,7 +31,7 @@ depth of every reorg (honest blocks orphaned per reveal; monerosim 86231f59,
   the tail.
 - The tail is cut by the policy's caps: with caps 8-9 almost nothing goes
   past 9 blocks; with caps 12, 2.1 % of the reorgs at 0.45 are 11 or 12
-  blocks deep, 1.15e-3 reorgs of 11+ per block interval (one per about 14
+  blocks deep, 1.15e-3 reorgs of 11+ per block interval (one per about 29
   hours), 12 % of the disruption-optimal attacker's 9.44e-3 under v9. With
   caps 12 binding at 12 this is a lower bound for that policy family. Under
   Nakamoto at gamma 0 the revenue-optimal attacker's share was 14 % at 0.33

@@ -56,7 +56,7 @@ race-model results under #146's rules are marked as such.
     better attacker.
   - Its reorgs (2026-11-23, race model): mostly 2-7 blocks, mean 4.4-4.8 at
     every alpha. With caps 12 at alpha 0.45, 2.1 % are 11-12 blocks deep:
-    1.15e-3 reorgs of 11+ per block interval (one per about 14 hours), 12 %
+    1.15e-3 reorgs of 11+ per block interval (one per about 29 hours), 12 %
     of the disruption-optimal attacker's rate, a lower bound because the
     caps cut the tail. The caps-8/9 policies stop near 9 blocks.
   - Code: pcmdp e803066 / 4676f8d, monerosim c41a1d9f / 4c6ac638
