@@ -87,8 +87,8 @@ race-model results under #146's rules are marked as such.
     does: see the bullet above).
 - **MDP bounds.** At alpha 0.45 the optimal attack lies between 0.45 (lower)
   and 0.7265 (upper, 4/4 caps). These bound only the October Model B attacker
-  (our daemon's reading), not #146. At 5/5 caps (195 M states, box90, running
-  since 2026-11-21) the upper bound lies between 0.692 and 0.709 so far. The solver matches pymdptoolbox and the HiGHS
+  (our daemon's reading), not #146. At 5/5 caps (195 M states, box90,
+  2026-11-24) the upper bound is 0.6968. The solver matches pymdptoolbox and the HiGHS
   LP, and it reproduces the epsilon-OPT column of SSZ's Bitcoin table
   (item 11). The SSZ upper-bound column is not reproduced.
 - **Network advantage.** When the honest path is slower than d, SoP loses

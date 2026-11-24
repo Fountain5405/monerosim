@@ -949,6 +949,17 @@ optimistic policy rides the boundary award rather than revealing, as at
 |---|---|---|---|
 | 3/3 | 0.4500 | 0.8036 | 0.354 |
 | 4/4 | 0.4500 | 0.7265 | 0.277 |
+| 5/5 (2026-11-24) | 0.4500 | 0.6968 | 0.247 |
+
+(Added 2026-11-24: the 5/5 solve ran on box90, 194,981,370 states,
+65.7 h, owner's go-ahead 2026-11-21: upper bound 0.6968; the action counts
+are hold 612 M, give up 31 M, reveal 318 k, publish 36 k, the first cap at
+which the optimistic policy reveals at all. It took 0.030 off, against 0.077
+for the step before, at 2.3x the states rather than the 10x estimated. Like
+3/3 and 4/4 it bounds the Model B attacker under the October rule (own
+pending shares ignored, no honest shares), not #146: under #146 v9 a
+revenue MDP's policies profit from 0.41-0.415, `studies/sop/STATUS.md`.
+Log: `data/sop_mdp/bounds_5_5_64_24_24_a0.45_upper.log`, git-ignored.)
 
 One more block per side took 0.077 off the upper bound and 10x the
 states; the sandwich at 0.45 is [0.45, 0.73] against a best-known
