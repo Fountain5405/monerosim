@@ -8,6 +8,37 @@ limits, 8.9-12.4 M states, and hp7 at 6.2 M): caps 12 at x +-64, hp5 at caps
 10, hp7 at 0.42. Policies (`pol/`) stay on box90
 (`~/mdp_work/sop_rev_20261121/`, `~/mdp_work/sop_revhp_20261121/`).
 
+## How deep the revenue attacker's reorgs are (2026-11-23, `depth/`)
+
+The policies replayed again in the race model (v9, 2000 d x 3 seeds) with the
+depth of every reorg (honest blocks orphaned per reveal; monerosim 86231f59,
+`depth/depth_table.py`). The caps-12 policies were replayed with pcmdp
+4676f8d, whose default is the model e803066 solved.
+
+| policy | alpha | share | reveals per block | mean depth | depths 11+ | reorgs of 11+ per block interval |
+|---|---|---|---|---|---|---|
+| hp5, caps 9 | 0.40 | 0.4001 | 0.0003 | 4.74 | 0 | 0 |
+| hp5, caps 9 | 0.42 | 0.4221 | 0.0039 | 4.63 | 1 | 2.3e-7 |
+| hp5, caps 9 | 0.43 | 0.4379 | 0.014 | 4.57 | 3 | 6.9e-7 |
+| hp5, caps 8 | 0.44 | 0.4631 | 0.031 | 4.40 | 8 | 1.9e-6 |
+| att12 | 0.44 | 0.4460 | 0.046 | 4.66 | 1.7 % | 8.0e-4 |
+| hp5, caps 8 | 0.45 | 0.5098 | 0.051 | 4.37 | 6 | 1.4e-6 |
+| att12 | 0.45 | 0.5154 | 0.055 | 4.80 | 2.1 % | 1.15e-3 |
+| none12 | 0.45 | 0.5124 | 0.055 | 4.78 | 2.1 % | 1.15e-3 |
+
+- The revenue attacker's reorgs are mostly 2-7 blocks (3-5 most often;
+  mean 4.4-4.8) at every alpha. The 10-block spend lock is reached only in
+  the tail.
+- The tail is cut by the policy's caps: with caps 8-9 almost nothing goes
+  past 9 blocks; with caps 12, 2.1 % of the reorgs at 0.45 are 11 or 12
+  blocks deep, 1.15e-3 reorgs of 11+ per block interval (one per about 14
+  hours), 12 % of the disruption-optimal attacker's 9.44e-3 under v9. With
+  caps 12 binding at 12 this is a lower bound for that policy family. Under
+  Nakamoto at gamma 0 the revenue-optimal attacker's share was 14 % at 0.33
+  (plan doc, Step 4).
+- att12 at 0.43 is shown in `depth/` but earns 0.3896, less than honest
+  mining: a revenue-maximiser would not run it.
+
 ## The tie rule's share of the result (2026-11-23, `ties/`)
 
 The same model (hp5, caps 8) solved under ties to the honest chain (#146 as

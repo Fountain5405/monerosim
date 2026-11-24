@@ -54,6 +54,11 @@ race-model results under #146's rules are marked as such.
     0.43, and under v8's hash ties by +0.0002 / +0.0006 / +0.0021 / +0.0076
     (v9: +0.0001 / +0.0005 / +0.0019 / +0.0071). The drop from 0.456 is the
     better attacker.
+  - Its reorgs (2026-11-23, race model): mostly 2-7 blocks, mean 4.4-4.8 at
+    every alpha. With caps 12 at alpha 0.45, 2.1 % are 11-12 blocks deep:
+    1.15e-3 reorgs of 11+ per block interval (one per about 14 hours), 12 %
+    of the disruption-optimal attacker's rate, a lower bound because the
+    caps cut the tail. The caps-8/9 policies stop near 9 blocks.
   - Code: pcmdp e803066 / 4676f8d, monerosim c41a1d9f / 4c6ac638
     (`studies/sop/scripts/sop_revenue_race.py`). Data and tables:
     `studies/sop/data/countermeasures/sop_rev_20261121/`.

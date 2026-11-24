@@ -1,0 +1,4 @@
+~/mdp_work/sop_rev_20261121 rev_a0.43_att12
+~/mdp_work/sop_rev_20261121 rev_a0.44_att12
+~/mdp_work/sop_rev_20261121 rev_a0.45_att12
+~/mdp_work/sop_rev_20261121 rev_a0.45_none12

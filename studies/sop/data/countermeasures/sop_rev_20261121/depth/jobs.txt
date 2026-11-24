@@ -1,0 +1,11 @@
+~/mdp_work/sop_revhp_20261121 rev_a0.40_att9_hp5
+~/mdp_work/sop_revhp_20261121 rev_a0.41_att9_hp5
+~/mdp_work/sop_revhp_20261121 rev_a0.415_att9_hp5
+~/mdp_work/sop_revhp_20261121 rev_a0.42_att9_hp5
+~/mdp_work/sop_revhp_20261121 rev_a0.43_att9_hp5
+~/mdp_work/sop_revhp_20261121 rev_a0.44_att8_hp5
+~/mdp_work/sop_revhp_20261121 rev_a0.45_att8_hp5
+~/mdp_work/sop_rev_20261121 rev_a0.43_att12
+~/mdp_work/sop_rev_20261121 rev_a0.44_att12
+~/mdp_work/sop_rev_20261121 rev_a0.45_att12
+~/mdp_work/sop_rev_20261121 rev_a0.45_none12
