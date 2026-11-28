@@ -14,13 +14,16 @@ miner needs to profit, and what does it cost honest miners?
 
 How this file is ordered:
 1. **SoP under MRL #146's current rules**, from the models (MDPs and the race
-   model). These are the findings of record.
-2. **Every countermeasure in one MDP framework**: SoP against the others.
-3. **Shadow simulations of our modified monerod** (October 2026). They play an
-   earlier reading of SoP, not #146's current text; their numbers are for that
-   reading. Write-up: `studies/sop/docs/20261026_sop_attacker_search.md`,
-   items 1-11.
-4. **Superseded model results**, kept for the record.
+   model): the attacker's revenue threshold and deep reorgs. These are the
+   findings of record.
+2. **What SoP costs honest miners**, from Shadow simulations (the models
+   have no propagation delay, so they cannot show these costs).
+3. **Every countermeasure in one MDP framework**: SoP against the others.
+4. **Shadow simulations of the attacker** with our modified monerod (October
+   2026). They play an earlier reading of SoP, not #146's current text; their
+   numbers are for that reading. Write-up:
+   `studies/sop/docs/20261026_sop_attacker_search.md`, items 1-11.
+5. **Superseded model results**, kept for the record.
 
 ## 1. SoP under MRL #146's current rules (models)
 
@@ -36,7 +39,7 @@ The tools are pow-countermeasure-mdp's exact MDPs (`sop_tight` for
 disruption, `sop_revenue` for revenue) and monerosim's race model
 (`studies/sop/scripts/sop_race_model.py`, preset `20261120_146`). Both have
 one honest miner and no propagation delay. Our modified monerod does not
-implement these rules (section 3), so none of this is measured in Shadow.
+implement these rules (section 4), so none of this is measured in Shadow.
 
 - **Revenue: an attacker profits from between 0.41 and 0.415 of hashrate
   (2026-11-22).** Without SoP the optimal attacker needs 0.329 in the same
@@ -67,20 +70,23 @@ implement these rules (section 3), so none of this is measured in Shadow.
     profits by 0.0000 / +0.0003 / +0.0016 / +0.0058 at 0.40 / 0.41 / 0.42 /
     0.43. Under v8's hash ties it profits by +0.0002 / +0.0006 / +0.0021 /
     +0.0076, and under v9 by +0.0001 / +0.0005 / +0.0019 / +0.0071.
-  - **It replaces the race-model search's 0.455-0.456** (section 4), which
+  - **It replaces the race-model search's 0.455-0.456** (section 5), which
     was set by a weak strategy family. At alpha 0.45 that family's best
     earns 0.430.
   - Code: pcmdp e803066 / 4676f8d, monerosim c41a1d9f / 4c6ac638
     (`studies/sop/scripts/sop_revenue_race.py`). Data and tables:
     `studies/sop/data/countermeasures/sop_rev_20261121/`.
 - **Disruption: reorgs of 11+ blocks, attacker maximising them (#146 v9,
-  2026-11-22).** Per block interval, with plain Nakamoto (gamma 0) beside it:
+  2026-11-22).** The rate is per block interval; "one per" is the average
+  time between such reorgs at Monero's 2-minute blocks. Plain Nakamoto
+  (gamma 0) is beside SoP:
 
   | alpha | 0.25 | 0.30 | 0.33 | 0.35 | 0.40 | 0.45 |
   |---|---|---|---|---|---|---|
-  | SoP | 3.7e-8 | 8.9e-7 | 5.7e-6 | 2.0e-5 | 5.5e-4 | 9.4e-3 |
-  | one per | ~100 y | 4.3 y | 8 months | 68 days | 2.5 days | 3.5 h |
-  | Nakamoto, gamma 0 | 8.5e-4 | 3.1e-3 | 5.6e-3 | 7.8e-3 | 1.5e-2 | 2.6e-2 |
+  | SoP: rate | 3.7e-8 | 8.9e-7 | 5.7e-6 | 2.0e-5 | 5.5e-4 | 9.4e-3 |
+  | SoP: one per | ~100 years | 4.3 years | 8 months | 69 days | 2.5 days | 3.5 hours |
+  | Nakamoto: rate | 8.5e-4 | 3.1e-3 | 5.6e-3 | 7.8e-3 | 1.55e-2 | 2.6e-2 |
+  | Nakamoto: one per | 39 hours | 11 hours | 6.0 hours | 4.3 hours | 2.2 hours | 78 minutes |
 
   - SoP cuts these reorgs 23,000x at alpha 0.25, 970x at 0.33, 28x at 0.40
     and 2.7x at 0.45 (Nakamoto values from the plan doc's SoP table). That is the largest cut of any countermeasure here.
@@ -117,7 +123,64 @@ implement these rules (section 3), so none of this is measured in Shadow.
   - The policies with caps 8-9 stop near 9 blocks.
   - Data: `studies/sop/data/countermeasures/sop_rev_20261121/depth/`.
 
-## 2. Every countermeasure in one MDP framework
+## 2. What SoP costs honest miners (Shadow simulations)
+
+These costs come from Shadow simulations of our modified monerod, with SoP's
+lateness delay d = 5 s (a block that arrives more than d late weighs 0), K=3
+and w=16, without an attacker unless stated. Section 4 says how the daemon's
+reading of SoP differs from #146's text: at a reveal it never counts the
+revealing chain's pending shares. How much that difference changes these
+costs has not been measured. Item numbers refer to
+`studies/sop/docs/20261026_sop_attacker_search.md`.
+
+- **With fast links, nothing measurable (item 1, no attacker, 72 h, two
+  seeds each).**
+  - The third honest miner's share is within one standard deviation of its
+    hashrate (0.470) either way: 0.468 / 0.469 on stock, 0.458 / 0.482 under
+    SoP.
+  - The network orphan rate is 0.1-0.4 % either way, and the deepest split
+    is 1 block.
+  - What SoP changes is tip churn: honest-001 switched chains 63 and 34
+    times per 72 h, against 2 and 0 on stock. The weight rule re-judges a
+    natural fork as the competing block's shares arrive.
+- **A slow honest miner pays about twice the stock cost once its delay
+  passes d (item 3, one seed each).** Blocks the slow miner lost:
+
+  | path to the slow miner | stock | SoP |
+  |---|---|---|
+  | 3 s (inside d) | 4.4 % | 2.6 % |
+  | 6 s | 5.0 % | 10.7 % |
+  | 12 s | 13.9 % | 25.9 % |
+
+  - The fast miners lose almost nothing under SoP (0.0-0.7 %, against
+    0.3-2.4 % on stock): SoP moves the whole cost of a slow link onto the
+    slow miner and doubles it.
+  - The network loses slightly more: an orphan rate of 3.0 % against 2.4 %
+    on the 6 s path.
+- **The cause is a lateness cascade along relay chains (item 9).** monerod
+  relays only blocks on the relayer's main chain. In the test topology, a
+  line of relays between the miners, the competing blocks reach the middle
+  and far end of the line hundreds of seconds late.
+  - A longer d does not fix it. On the 6 s path the slow miner loses
+    10.7 % / 14.7 % at d = 5 (two seeds), 11.2 % at d = 10 and 10.8 % at
+    d = 20, against 5.0 % / 5.8 % on stock.
+  - The cascade needs a run of relays that all kept the other block. A line
+    of relays guarantees that; a well-meshed network mostly avoids it.
+- **Mixed networks during a rollout (items 5 and 10).**
+  - Without an attacker, 50 % adoption keeps one chain (orphan rate 0.6 %).
+  - At 75 % adoption a lone stock node was banned for 24 h by its SoP peers'
+    height-drop scoring, and resynced 4.8 h and 6.4 h behind.
+  - With an attacker, partial adoption is worse than either end for someone
+    at every step tested (alpha 0.30 and 0.45). Stock nodes ban their SoP
+    peers for 24 h. With the bans removed (`--sim-no-drop-score`) there is
+    no partition, but the attacker takes 0.991 of the single chain.
+  - SoP needs a flag day.
+- **Real propagation (item 8, the owner's two stressnet nodes).** The block
+  gap between the two nodes has a median of 25 ms, a p90 of 39 ms and a p99
+  of 946 ms, so most blocks arrive far inside d = 5 s. How often a real node
+  sits behind a run of late relays is not measured.
+
+## 3. Every countermeasure in one MDP framework
 
 - **Nakamoto disruption baseline** (countermeasure MDPs, step 1).
   - Under plain Nakamoto, an attacker maximising reorgs of 11+ blocks gets
@@ -172,7 +235,7 @@ implement these rules (section 3), so none of this is measured in Shadow.
     errors".) Details are under "Independent reviews" in
     `studies/sop/docs/20261113_countermeasure_mdp_plan.md`.
 
-## 3. Shadow simulations of our modified monerod (October 2026)
+## 4. Shadow simulations of the attacker with our modified monerod (October 2026)
 
 These cells ran real monerod processes in Shadow, with our SoP patch
 (`studies/sop/patches/monero-sim-pop.patch`), two honest miners, K=3 and
@@ -183,10 +246,8 @@ decision. #146's scoring text and tevador's simulator count them, as our
 models in section 1 do. Section 1's later rule changes (the slot rule as
 modelled there, v8/v9 ties) are not in the daemon either.
 
-The numbers below are for the daemon's reading. The deployment findings (the
-relay cascade, the bans in mixed networks) come from how monerod relays and
-scores peers, not from the scoring rule. Whether they carry over to #146's
-text has not been measured.
+The numbers below are for the daemon's reading. The costs to honest miners
+from the same simulations are in section 2.
 
 - **Threshold (daemon's reading).** SoP raises the profitability threshold
   from 0.369 to 0.4635 of hashrate, against the strongest attacker the
@@ -200,19 +261,9 @@ text has not been measured.
 - **Network advantage.** When the honest path is slower than d, SoP loses
   0.03-0.21 of protection. It still beats the stock rule by 0.15-0.2 below
   alpha 0.45, and ties it at 0.45.
-- **Slow honest miners lose about twice what they lose under stock:**
-  10.7-14.7 % against 5.0-5.8 % on a 6 s path.
-  - The cause is a lateness cascade along relay chains, because monerod
-    relays only blocks on the relayer's main chain.
-  - A longer d does not fix it (item 9).
-- **Partial adoption** (item 10) is worse than either end for someone at every
-  step tested (alpha 0.30 and 0.45).
-  - Stock nodes ban their SoP peers for 24 h.
-  - With the bans removed (`--sim-no-drop-score`) there is no partition, but
-    the attacker takes 0.991 of the single chain.
-  - SoP needs a flag day.
+- **Slow honest miners and partial adoption:** section 2.
 
-## 4. Superseded model results (kept for the record)
+## 5. Superseded model results (kept for the record)
 
 - **Threshold under MRL #146's rule (2026-11-18, race model).** [SUPERSEDED
   2026-11-22 by section 1: the revenue MDP finds attackers that profit
@@ -282,7 +333,7 @@ text has not been measured.
 
 ## Limits
 
-Models (sections 1, 2 and 4):
+Models (sections 1, 3 and 5):
 - One honest miner and no propagation delay. An independent simulator on #146
   finds that delay multiplies SoP's rate of 10+ reorgs 4.5-fold at 1 s and
   81-fold at 3 s.
@@ -307,7 +358,7 @@ Models (sections 1, 2 and 4):
 - SuperLU's 32-bit index limits the solves to about 3.6-9 M states,
   depending on the model.
 
-Shadow (section 3):
+Shadow (sections 2 and 4):
 - The d-sweep cells are one seed each; the attacker-side ones sit inside the
   d = 5 seed spread.
 - The adoption cells are 14-node networks.
