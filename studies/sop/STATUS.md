@@ -43,24 +43,30 @@ implement these rules (section 4), so none of this is measured in Shadow.
 
 - **Revenue: an attacker profits from between 0.41 and 0.415 of hashrate
   (2026-11-22).** Without SoP the optimal attacker needs 0.329 in the same
-  model, so SoP raises the bar by about 0.08.
-  - What the MDP's best policies earn minus alpha (share of the main chain):
+  setting (Sapirshtein, Sompolinsky and Zohar 2016, gamma 0), so SoP raises
+  the bar by about 0.08.
+  - What the best replayed policy at each alpha earns minus alpha (share of
+    the main chain):
 
     | alpha | 0.40 | 0.41 | 0.415 | 0.42 | 0.43 | 0.44 | 0.45 |
     |---|---|---|---|---|---|---|---|
-    | gain | 0.0000 | +0.0003 | +0.0010 | +0.002 | +0.007 | +0.023 | +0.065 |
+    | gain | 0.0000 | +0.0003 | +0.0011 | +0.002 | +0.008 | +0.023 | +0.066 |
 
-    At 0.40 the figure comes from nine race seeds; +0.0003 at 0.41 is 1.6
-    standard errors. At 0.45 the attacker takes 0.517 of the main chain.
-  - Each policy is replayed in pcmdp's exact SoP game and in the race model.
-    These are two separately written implementations, and they agree to
-    0.002. The replay is what the policy earns: the MDP cannot track #146's
-    window exactly, so the policies come from approximations of it, and a
-    policy is judged only by its replay.
-  - The best policies come from a model that counts the honest side past the
-    window at its fifth block (`--honest-pass 5`, caps 8 blocks). Its own
-    value is within 0.001 of what its policy earns. Below 0.40 its optimum is
-    honest mining. Caps 9 instead of 8 add at most 0.0008 (0.40-0.43).
+    At 0.40 and 0.41 the figures come from nine race seeds; +0.0003 at 0.41
+    is 1.6 standard errors, +0.0011 at 0.415 about 4. At 0.45 the attacker
+    takes 0.516-0.519 of the main chain.
+  - Each policy is replayed in pcmdp's exact SoP game (a direct simulation
+    of the full rules, 20 M objects, one seed) and in the race model (three
+    or nine seeds). These are two separately written implementations, and
+    they agree to about 0.002 (at most 0.0025). The replay is what the
+    policy earns: the MDP cannot track #146's window exactly, so the
+    policies come from approximations of it, and a policy is judged only by
+    its replay.
+  - Up to 0.44 the best policies come from a model that counts the honest
+    side past the window at its fifth block (`--honest-pass 5`, caps 8-9
+    blocks). Its own value is within 0.001 of what its policy earns. Below
+    0.40 its optimum is honest mining. Caps 9 instead of 8 add at most
+    0.0008 (0.40-0.43). At 0.45 the best is `--honest-pass 3` at caps 10.
   - **It is a lower bound on the attacker.** Better policies (larger caps, a
     better model of the window) can only lower the threshold. The MDP gives
     no useful upper bound on revenue yet: the relaxed window's optimum is
@@ -69,7 +75,9 @@ implement these rules (section 4), so none of this is measured in Shadow.
     to the honest chain, the rule of the 2026-11-18 report and search,
     profits by 0.0000 / +0.0003 / +0.0016 / +0.0058 at 0.40 / 0.41 / 0.42 /
     0.43. Under v8's hash ties it profits by +0.0002 / +0.0006 / +0.0021 /
-    +0.0076, and under v9 by +0.0001 / +0.0005 / +0.0019 / +0.0071.
+    +0.0076, and under v9 by +0.0001 / +0.0005 / +0.0019 / +0.0071 (caps 8,
+    three race seeds each; the differences between the rules are within
+    about one standard error).
   - **It replaces the race-model search's 0.455-0.456** (section 5), which
     was set by a weak strategy family. At alpha 0.45 that family's best
     earns 0.430.
