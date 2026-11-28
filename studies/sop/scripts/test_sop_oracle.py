@@ -6,7 +6,7 @@ overrides one of these.
 """
 import json
 
-from studies.sop.scripts.sop_oracle import check_log, compare, decide, main, parse_log_line, pool_count
+from studies.sop.scripts.sop_oracle import check_log, compare, decide, main, parse_log_line, pool_count, v9_tie_result
 
 DIFF = "1216"
 UNIT = 76
@@ -411,3 +411,22 @@ def test_v4_compare_flags_duplicate_slot_in_pool():
                regime="objective", w_alt="4800", w_main="3300", tie=False, tie_draw=None,
                pool_alt_counted=0, pool_main_counted=1, result="SWITCH", nf=48, nf_main=32)
     assert any("duplicate slot 16 in pool_main" in m for m in compare(r))
+
+
+# MRL #146 v9 ties (monero-sim-sop146-scoring.patch, --sim-sop-v9-ties, log v5)
+
+def _v5_tie(alt_h, top, alt_tip="11" * 32, main_tip="ee" * 32, result="KEEP"):
+    return {"v": 5, "tie_rule": "v9", "tie": True, "alt": [{"h": alt_h}], "top": top,
+            "alt_tip": alt_tip, "main_tip": main_tip, "result": result}
+
+
+def test_v9_tie_goes_to_the_higher_tip():
+    assert v9_tie_result(_v5_tie(alt_h=12, top=11)) == "SWITCH"
+    assert v9_tie_result(_v5_tie(alt_h=11, top=12)) == "KEEP"
+
+
+def test_v9_tie_hash_rule_fixed_vector():
+    # SHA-256("Share or Perish tie breaking" || 0x11*32 || 0xee*32): first 8 bytes little-endian
+    # = 17061242199606597201, odd, so L[1] = the 0xee tip (main here) wins
+    assert v9_tie_result(_v5_tie(alt_h=11, top=11)) == "KEEP"
+    assert v9_tie_result(_v5_tie(alt_h=11, top=11, alt_tip="ee" * 32, main_tip="11" * 32)) == "SWITCH"

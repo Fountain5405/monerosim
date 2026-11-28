@@ -1,0 +1,201 @@
+diff --git a/src/cryptonote_core/blockchain.cpp b/src/cryptonote_core/blockchain.cpp
+index b7eee36e3..16d8a2950 100644
+--- a/src/cryptonote_core/blockchain.cpp
++++ b/src/cryptonote_core/blockchain.cpp
+@@ -60,6 +60,7 @@
+ #include "common/varint.h"
+ #include "common/pruning.h"
+ #include "common/data_cache.h"
++#include "common/util.h"
+ #include "time_helper.h"
+ 
+ #undef MONERO_DEFAULT_LOG_CATEGORY
+@@ -2922,6 +2923,24 @@ bool Blockchain::sim_sop_should_switch(const std::list<block_extended_info> &alt
+   const char *tie_draw = nullptr;
+   if (!skip && !tie)
+     sw = w_alt > w_main;
++  else if (!skip && m_sim_sop_v9_ties)
++  {
++    // MRL #146 v9 (2026-11-20) section 5.1: among chains tied in score, those whose tip
++    // is below the highest tip drop out; equal tips go to
++    // H("Share or Perish tie breaking" || sorted tip hashes) mod 2^64 mod 2 (H = SHA-256
++    // here). Deterministic: every node picks the same chain.
++    const uint64_t alt_h = alt_chain.back().height;
++    if (alt_h != top)
++    {
++      sw = alt_h > top;
++      tie_draw = "v9_height";
++    }
++    else
++    {
++      sw = sim_sop_v9_hash_pick(alt_tip, main_tip);
++      tie_draw = "v9_hash";
++    }
++  }
+   else if (!skip)
+   {
+     // "If a node sees two chains of the exact same weight, it makes a random
+@@ -2964,7 +2983,8 @@ bool Blockchain::sim_sop_should_switch(const std::list<block_extended_info> &alt
+           << " -> " << res << " (" << tie_draw << " tie)");
+ 
+   std::ostringstream js;
+-  js << "{\"v\":4,\"mode\":\"" << (m_sim_sop_rejudge ? "rejudge" : "whole_branch")
++  const bool sop146 = m_sim_sop_v9_ties || m_sim_sop_share_fc;
++  js << "{\"v\":" << (sop146 ? 5 : 4) << ",\"mode\":\"" << (m_sim_sop_rejudge ? "rejudge" : "whole_branch")
+      << "\",\"reinsert\":" << (reinsert ? "true" : "false")
+      << ",\"skipped\":" << (skip ? "true" : "false")
+      << ",\"h0\":" << m_sim_sop_h0 << ",\"online\":" << (m_sim_sop_online ? "true" : "false")
+@@ -2988,11 +3008,75 @@ bool Blockchain::sim_sop_should_switch(const std::list<block_extended_info> &alt
+     js << "\"" << tie_draw << "\"";
+   else
+     js << "null";
++  if (sop146)
++    js << ",\"tie_rule\":\"" << (m_sim_sop_v9_ties ? "v9" : "draw")
++       << "\",\"trigger\":\"" << m_sim_sop_trigger << "\"";
+   js << ",\"result\":\"" << res << "\"}";
+   MINFO("SIM-SoP-DEC " << js.str());
+   return sw;
+ }
+ 
++// SIMULATION ONLY (2026-11-28, MRL #146 v9 section 5.1): the hash tie-breaker for two tied
++// chains of equal tip height. L = the two tip hashes sorted bytewise; r = the first 8 bytes of
++// SHA-256("Share or Perish tie breaking" || L[0] || L[1]) read little-endian (mod 2^64);
++// the winner is L[r mod 2]. scripts/sop_oracle.py recomputes it from the decision log.
++bool Blockchain::sim_sop_v9_hash_pick(const crypto::hash &alt_tip, const crypto::hash &main_tip) const
++{
++  static const char tag[] = "Share or Perish tie breaking";
++  const bool alt_first = memcmp(&alt_tip, &main_tip, sizeof(crypto::hash)) < 0;
++  const crypto::hash &lo = alt_first ? alt_tip : main_tip;
++  const crypto::hash &hi = alt_first ? main_tip : alt_tip;
++  std::string msg(tag, sizeof(tag) - 1);
++  msg.append(reinterpret_cast<const char *>(&lo), sizeof(crypto::hash));
++  msg.append(reinterpret_cast<const char *>(&hi), sizeof(crypto::hash));
++  crypto::hash digest;
++  if (!tools::sha256sum(reinterpret_cast<const uint8_t *>(msg.data()), msg.size(), digest))
++    return false;
++  uint64_t r = 0;
++  for (int i = 7; i >= 0; --i)
++    r = (r << 8) | reinterpret_cast<const uint8_t *>(&digest)[i];
++  return (r % 2 == 0) == alt_first;   // L[0] wins on an even r
++}
++
++// SIMULATION ONLY (2026-11-28, --sim-sop-share-fork-choice): MRL #146's scoring counts the
++// workshares in the pool that extend a chain's tip, and tevador's simulator re-scores after
++// every work object. monerod runs the fork choice only when a block arrives, so a revealing
++// chain's pending shares, which a node can accept only once it knows that chain's tip, never
++// counted. With the flag, an alternate workshare (one on an alt chain's tip) re-runs the same
++// fork choice for that alt chain, under the same locks as a block arrival (add_new_block).
++bool Blockchain::sim_sop_fork_choice_on_share(const crypto::hash &alt_tip)
++{
++  if (!m_sim_sop_enabled || !m_sim_sop_share_fc)
++    return false;
++  CRITICAL_REGION_LOCAL(m_tx_pool);
++  CRITICAL_REGION_LOCAL1(m_blockchain_lock);
++  db_rtxn_guard rtxn_guard(m_db);
++  if (!m_db->get_alt_block(alt_tip, NULL, NULL))
++    return false;   // the share's parent is on the main chain now (or unknown)
++  std::list<block_extended_info> alt_chain;
++  std::vector<uint64_t> timestamps;
++  block_verification_context bvc{};
++  if (!build_alt_chain(alt_tip, alt_chain, timestamps, bvc) || alt_chain.empty())
++    return false;
++  m_sim_sop_trigger = "share";
++  const bool sw = sim_sop_should_switch(alt_chain, alt_chain.back());
++  m_sim_sop_trigger = "block";
++  if (!sw)
++    return false;
++  MGINFO_GREEN("###### REORGANIZE on height: " << alt_chain.front().height << " of " << m_db->height() - 1
++               << " (SIM-SoP: a workshare on alt tip " << alt_tip << " tipped the score)");
++  return switch_to_alternative_blockchain(alt_chain, false);
++}
++
++void Blockchain::set_sim_sop146(bool v9_ties, bool share_fork_choice)
++{
++  m_sim_sop_v9_ties = v9_ties;
++  m_sim_sop_share_fc = share_fork_choice;
++  if (v9_ties || share_fork_choice)
++    MGINFO("SIM-SoP: #146 v9 scoring: ties " << (v9_ties ? "v9 (higher tip, then hash)" : "drawn")
++           << ", fork choice on alternate workshares " << (share_fork_choice ? "on" : "off"));
++}
++
+ void Blockchain::set_sim_sop(uint64_t w, uint64_t delay_ms, uint64_t k, bool rejudge_displaced)
+ {
+   m_sim_sop_rejudge = rejudge_displaced;
+diff --git a/src/cryptonote_core/blockchain.h b/src/cryptonote_core/blockchain.h
+index 277eb3e51..b7627d859 100644
+--- a/src/cryptonote_core/blockchain.h
++++ b/src/cryptonote_core/blockchain.h
+@@ -936,6 +936,12 @@ namespace cryptonote
+     // SIMULATION ONLY (step 3): arm the SoP weight table on the PoP engine.
+     void set_sim_sop(uint64_t w, uint64_t delay_ms, uint64_t k, bool rejudge_displaced = false);
+     bool sim_sop_enabled() const { return m_sim_sop_enabled; }
++    // SIMULATION ONLY (2026-11-28, MRL #146 v9 scoring, monero-sim-sop146-scoring.patch):
++    // --sim-sop-v9-ties and --sim-sop-share-fork-choice.
++    void set_sim_sop146(bool v9_ties, bool share_fork_choice);
++    // Re-run the SoP fork choice for the alt chain whose tip a newly pooled alternate
++    // workshare extends; true if the node reorganized onto it.
++    bool sim_sop_fork_choice_on_share(const crypto::hash &alt_tip);
+     // SIMULATION ONLY (2026-10-30 knob): stamp a block's first-seen time at
+     // its P2P notification (fluffy / full block), before any missing-tx
+     // round trip, instead of when the full block qualifies in add_new_block.
+@@ -1308,6 +1314,10 @@ namespace cryptonote
+     uint64_t m_sim_sop_h0 = 0;             // block height when this node came online (#146 h0)
+     bool m_sim_sop_online = false;         // h0 set (first sync, or startup if --offline); objective until then
+     bool m_sim_sop_rejudge = false;        // re-judge displaced blocks one at a time (implementation-hazard arm)
++    bool m_sim_sop_v9_ties = false;        // #146 v9 section 5.1 ties (higher tip, then hash) instead of a draw
++    bool m_sim_sop_share_fc = false;       // run the fork choice when an alternate workshare arrives
++    const char *m_sim_sop_trigger = "block";   // what started the current evaluation (decision log)
++    bool sim_sop_v9_hash_pick(const crypto::hash &alt_tip, const crypto::hash &main_tip) const;
+     bool m_sim_sop_seen_at_notify = false; // first-seen stamped at the P2P notification (knob, default off)
+     uint64_t m_sim_sop_reinsert_depth = 0; // > 0 while a reorg re-inserts displaced blocks
+     std::map<std::pair<crypto::hash, crypto::hash>, bool> m_sim_sop_tie_draws;   // (alt tip, main tip) -> switch
+diff --git a/src/cryptonote_core/cryptonote_core.cpp b/src/cryptonote_core/cryptonote_core.cpp
+index f40093b85..92c9128b9 100644
+--- a/src/cryptonote_core/cryptonote_core.cpp
++++ b/src/cryptonote_core/cryptonote_core.cpp
+@@ -287,6 +287,16 @@ namespace cryptonote
+   , "Simulation only: Share-or-Perish re-judges each block a reorg displaces, one at a time, as monerod re-inserts it. Default off: displaced blocks are stored without judging, so branches are compared whole (docs/20260930_sop_conformance.md)."
+   , false
+   };
++  static const command_line::arg_descriptor<bool> arg_sim_sop_v9_ties = {
++    "sim-sop-v9-ties"
++  , "Simulation only: Share-or-Perish breaks ties as MRL #146 v9 does (section 5.1, 2026-11-20): the chain with the higher tip wins, then a hash of the sorted tip hashes. Default off: a random draw per pair (#146 before 2026-11-18)."
++  , false
++  };
++  static const command_line::arg_descriptor<bool> arg_sim_sop_share_fork_choice = {
++    "sim-sop-share-fork-choice"
++  , "Simulation only: Share-or-Perish re-runs the fork choice when an alternate workshare (one on an alt chain's tip) arrives, so a revealing chain's pending shares count as MRL #146's scoring text and tevador's simulator count them. Default off: the fork choice runs only when a block arrives."
++  , false
++  };
+   static const command_line::arg_descriptor<bool> arg_sim_no_drop_score = {
+     "sim-no-drop-score"
+   , "Simulation only: do not score (and eventually ban) peers whose chain height drops, as every Share-or-Perish node already does, on a node that keeps the stock fork rule; for mixed-adoption experiments (2026-10-30). Read by the protocol handler."
+@@ -459,6 +469,8 @@ namespace cryptonote
+   command_line::add_arg(desc, arg_sim_sop_delay_s);
+   command_line::add_arg(desc, arg_sim_sop_k);
+   command_line::add_arg(desc, arg_sim_sop_rejudge_displaced);
++  command_line::add_arg(desc, arg_sim_sop_v9_ties);
++  command_line::add_arg(desc, arg_sim_sop_share_fork_choice);
+   command_line::add_arg(desc, arg_sim_sop_seen_at_notify);
+   command_line::add_arg(desc, arg_sim_no_drop_score);
+     command_line::add_arg(desc, arg_keep_fakechain);
+@@ -944,6 +956,8 @@ namespace cryptonote
+           command_line::get_arg(vm, arg_sim_sop_k),
+           command_line::get_arg(vm, arg_sim_sop_rejudge_displaced));
+       m_blockchain_storage.set_sim_sop_seen_at_notify(command_line::get_arg(vm, arg_sim_sop_seen_at_notify));
++      m_blockchain_storage.set_sim_sop146(command_line::get_arg(vm, arg_sim_sop_v9_ties),
++          command_line::get_arg(vm, arg_sim_sop_share_fork_choice));
+       MINFO("SIM-SoP: first-seen stamped at " << (command_line::get_arg(vm, arg_sim_sop_seen_at_notify)
+             ? "P2P notification (--sim-sop-seen-at-notify)" : "full-block qualification (default)"));
+       // #146 h0: an --offline node counts as synchronized from startup (its
+@@ -1649,6 +1663,10 @@ namespace cryptonote
+       // share for the tip moves this node's miner to the next slot.
+       if (extends_tip)
+         update_miner_block_template();
++      // SIMULATION ONLY (--sim-sop-share-fork-choice): an alternate workshare can tip its
++      // chain's score past the main chain's
++      else if (m_blockchain_storage.sim_sop_fork_choice_on_share(prev_id))
++        update_miner_block_template();
+     }
+     return fresh;
+   }

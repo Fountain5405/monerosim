@@ -39,3 +39,4 @@ studies/antiproxy/patches/monero-sim-peerlist-ports-per-host.patch	antiproxy	--s
 # build), so monerod-sim fails to compile with it. The antiproxy study owns
 # the fix: regenerate the patch with the new file, then uncomment this row.
 studies/antiproxy/patches/monero-sim-id-consistency.patch	antiproxy	--sim-enforce-id-consistency,--sim-shared-spy-id	a peer's advertised entry must carry its handshake id (hours; 0 = stock)
+studies/sop/patches/monero-sim-sop146-scoring.patch	sop	--sim-sop-v9-ties,--sim-sop-share-fork-choice	SoP scored as MRL #146 v9 does: v9 tie rule (higher tip, then a hash of the tips) and the fork choice re-run on alternate workshares (2026-11-28)

@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -213,6 +214,22 @@ def decide(rec: dict, nf_rule: str | None = None) -> dict:
             "w_main": w_main, "expected": expected, "skip": skip}
 
 
+def v9_tie_result(rec: dict) -> str:
+    """MRL #146 v9 section 5.1 (2026-11-20) for the two tied chains of a v5 record
+    (monero-sim-sop146-scoring.patch, --sim-sop-v9-ties): the higher tip wins; at equal tip
+    heights L = the two tip hashes sorted bytewise, r = the first 8 bytes of
+    SHA-256(b"Share or Perish tie breaking" + L[0] + L[1]) read little-endian, and L[r % 2] wins.
+    Written from the issue text, not from the patch."""
+    alt_h = rec["alt"][-1]["h"] if rec.get("alt") else rec["top"]
+    if alt_h != rec["top"]:
+        return "SWITCH" if alt_h > rec["top"] else "KEEP"
+    alt, main = bytes.fromhex(rec["alt_tip"]), bytes.fromhex(rec["main_tip"])
+    tips = sorted([alt, main])
+    digest = hashlib.sha256(b"Share or Perish tie breaking" + tips[0] + tips[1]).digest()
+    r = int.from_bytes(digest[:8], "little")
+    return "SWITCH" if tips[r % 2] == alt else "KEEP"
+
+
 def compare(rec: dict) -> list[str]:
     """Human-readable mismatches between the daemon's logged record and the
     oracle's recomputation; empty if they agree."""
@@ -255,6 +272,10 @@ def compare(rec: dict) -> list[str]:
     if d["expected"] == "TIE":
         if not rec.get("tie") or rec.get("tie_draw") is None:
             msgs.append("expected a tie (equal weights) but tie/tie_draw not set")
+        elif rec.get("v", 1) >= 5 and rec.get("tie_rule") == "v9":
+            want = v9_tie_result(rec)
+            if rec.get("result") != want:
+                msgs.append(f"v9 tie: result {rec.get('result')!r} != expected {want!r}")
     else:
         if rec.get("tie"):
             msgs.append(f"tie=true but weights differ (w_alt={d['w_alt']}, w_main={d['w_main']})")
