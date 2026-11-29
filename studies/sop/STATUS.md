@@ -148,9 +148,12 @@ costs has not been measured. Item numbers refer to
     SoP.
   - The network orphan rate is 0.1-0.4 % either way, and the deepest split
     is 1 block.
-  - What SoP changes is tip churn: honest-001 switched chains 63 and 34
-    times per 72 h, against 2 and 0 on stock. The weight rule re-judges a
-    natural fork as the competing block's shares arrive.
+  - What SoP changes is tip churn: the network's 12 daemons together
+    switched chains 63 and 34 times per 72 h, against 2 and 0 on stock
+    (honest-001 alone: 5 and 4, against 1 and 0). *Corrected 2026-11-29:*
+    this said honest-001 switched 63 and 34 times; those are the health
+    check's network totals. The weight rule re-judges a natural fork as the
+    competing block's shares arrive.
 - **A slow honest miner pays about twice the stock cost once its delay
   passes d (item 3, one seed each).** Blocks the slow miner lost:
 

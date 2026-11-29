@@ -841,6 +841,13 @@ daemon stock or every daemon SoP (K=3, w=16, delay 5 s), two seeds each.
 Shares and orphan rates are the matrix's; the reorg, fork and alt-block
 counts are honest-001's daemon health counters.
 
+*Correction (2026-11-29):* the reorg, fork and alt-block counts are not
+honest-001's. They are the health check's network totals
+(`scripts/sop_health_check.py`, `check_run`): reorgs and alt blocks summed
+over all 12 daemons, forks seen over the 10 that are not the third
+miner's. Recounted from the four archives, honest-001 alone reorganized 1
+and 0 times on stock and 5 and 4 times under SoP.
+
 | cell | third miner's share (hashrate 0.470) | main chain | network orphan rate | reorgs at honest-001 | forks seen | alt blocks added |
 |---|---|---|---|---|---|---|
 | stock s1 | 0.468 | 2136 | 0.004 | 2 | 18 | 22 |
@@ -853,7 +860,9 @@ miner's share is within one standard deviation of its hashrate in all four
 cells (sd 0.011 at ~2,140 blocks), the main chain grows at the same rate,
 the network orphan rate is 0.1-0.4% either way and the deepest split is 1
 block in every cell. What SoP changes is tip churn: honest-001 switched
-chains 63 and 34 times per 72 h under SoP against 2 and 0 on stock, with
+chains 63 and 34 times per 72 h under SoP against 2 and 0 on stock
+[2026-11-29: the network's 12 daemons together, see the correction above;
+honest-001 alone switched 5 and 4 times, against 1 and 0], with
 three to twenty times as many forks seen and alt blocks stored. The weight
 rule re-judges a natural fork as the competing block's shares arrive,
 where the stock rule settles it on first-seen and never revisits; the
