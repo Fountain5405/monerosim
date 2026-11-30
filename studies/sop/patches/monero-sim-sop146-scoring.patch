@@ -1,5 +1,5 @@
 diff --git a/src/cryptonote_core/blockchain.cpp b/src/cryptonote_core/blockchain.cpp
-index b7eee36e3..16d8a2950 100644
+index b7eee36e3..5d2a8e14a 100644
 --- a/src/cryptonote_core/blockchain.cpp
 +++ b/src/cryptonote_core/blockchain.cpp
 @@ -60,6 +60,7 @@
@@ -45,7 +45,7 @@ index b7eee36e3..16d8a2950 100644
       << "\",\"reinsert\":" << (reinsert ? "true" : "false")
       << ",\"skipped\":" << (skip ? "true" : "false")
       << ",\"h0\":" << m_sim_sop_h0 << ",\"online\":" << (m_sim_sop_online ? "true" : "false")
-@@ -2988,11 +3008,75 @@ bool Blockchain::sim_sop_should_switch(const std::list<block_extended_info> &alt
+@@ -2988,11 +3008,96 @@ bool Blockchain::sim_sop_should_switch(const std::list<block_extended_info> &alt
      js << "\"" << tie_draw << "\"";
    else
      js << "null";
@@ -106,7 +106,28 @@ index b7eee36e3..16d8a2950 100644
 +    return false;
 +  MGINFO_GREEN("###### REORGANIZE on height: " << alt_chain.front().height << " of " << m_db->height() - 1
 +               << " (SIM-SoP: a workshare on alt tip " << alt_tip << " tipped the score)");
-+  return switch_to_alternative_blockchain(alt_chain, false);
++  // A reorg writes blocks, and BlockchainLMDB::add_block opens no write txn of its own: every stock
++  // caller runs inside a batch (prepare_handle_incoming_blocks, pop_blocks). Outside one, the first
++  // write cursor dereferences a null m_write_txn (SIGSEGV in the 2026-11-28 cost cells). So, as
++  // pop_blocks does: end the read txn, then switch inside a batch. m_blockchain_lock is held, so no
++  // other thread can hold a batch now.
++  rtxn_guard.stop();
++  const bool stop_batch = m_db->batch_start();
++  bool switched = false;
++  try
++  {
++    switched = switch_to_alternative_blockchain(alt_chain, false);
++  }
++  catch (const std::exception &e)
++  {
++    MERROR("SIM-SoP: share-triggered reorg failed: " << e.what());
++    if (stop_batch)
++      m_db->batch_abort();
++    return false;
++  }
++  if (stop_batch)
++    m_db->batch_stop();
++  return switched;
 +}
 +
 +void Blockchain::set_sim_sop146(bool v9_ties, bool share_fork_choice)
