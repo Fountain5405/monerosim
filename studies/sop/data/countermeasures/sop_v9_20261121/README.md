@@ -100,6 +100,25 @@ reorgs counted):
   low alpha. x +-56 (2.78 M states) confirms it: 5.746072e-6 at 0.33 and
   9.443428e-3 at 0.45, against 5.746036e-6 and 9.442401e-3 at x +-48.
 
+## Solver and convergence (added 2026-12-01)
+
+- **Method.** Exact average-reward policy iteration (pcmdp
+  `howard.solve_tables`).
+  - Each step solves the current policy's equations by sparse LU (SuperLU,
+    through scipy).
+  - The solve stops only when no state's action improves by more than
+    1e-12 x max(1, |value|). The cap is 200 steps.
+- **Every solve converged.** All 20 solve records here (`out/`, key
+  `iterations`) stopped by that test, in 7-12 steps.
+  - Solve times (`solve_s`): 1.2-26.0 h, median 9.9 h.
+  - Sizes: 0.93-2.97 M states.
+  - The x +-64 and b_max 12 runs that failed on SuperLU (below) are not
+    among them.
+- **Each rate is checked.** It matches a separate computation from the
+  policy's stationary distribution (`profile.rate`) to 1.2e-5 relative or
+  better. The largest gaps are round-off at rates near 1e-11.
+- **Not pto's PTOSolver,** which fails at small rates (STATUS section 3).
+
 
 
 `jobs.txt`: 12 alphas at x +-64, pending 64, b_max 8 (3.6 M states; about

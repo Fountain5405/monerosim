@@ -10,6 +10,37 @@ limits, 8.9-12.4 M states, and hp7 at 6.2 M): caps 12 at x +-64, hp5 at caps
 10, hp7 at 0.42. Policies (`pol/`) stay on box90
 (`~/mdp_work/sop_rev_20261121/`, `~/mdp_work/sop_revhp_20261121/`).
 
+## Solver and convergence (added 2026-12-01)
+
+- **Method.** Exact average-reward policy iteration (Howard), pcmdp
+  `howard.solve_tables`, on the ratio objective (attacker blocks / all
+  blocks a settlement adds to the main chain).
+  - Each step solves the current policy's linear equations exactly by
+    sparse LU (SuperLU, through scipy), then improves the policy.
+  - The solve stops only when no state's action improves by more than
+    1e-12 x max(1, |value|).
+  - The cap is 200 steps. A solve that hit it would show `iterations` 200
+    in its record.
+- **Every solve converged.** The 89 solve records here (`out/`,
+  `honest_pass/out/`, key `iterations`) all stopped by that test, in 9-18
+  steps.
+  - Solve times (`solve_s`): 16.5 min to 16.9 h, median 3.4 h.
+  - Sizes: 1.6-9.6 M states (`states`).
+  - The solves that failed on SuperLU's limits (above) are not among
+    these 89.
+- **Each value is checked.** Every record's share was recomputed from the
+  policy's stationary distribution (`profile.rate`). All 89 agree to
+  6e-12, relative.
+- **Why not pto's PTOSolver.** It returns illegal or honest-mining policies
+  when rewards are small (STATUS section 3; pow-countermeasure-mdp
+  `validation/pto_scale_20261201/`). `howard` reproduces Sapirshtein,
+  Sompolinsky and Zohar's published revenue, and it matches PTO where PTO is
+  reliable (pcmdp `tests/test_howard.py`).
+- **What convergence does and does not mean.** Converged means optimal for
+  the model as built, with its caps and its approximation of #146's window.
+  The threshold rests on the replays, which are what the policies earn: a
+  lower bound on the optimal attacker.
+
 ## How deep the revenue attacker's reorgs are (2026-11-23, `depth/`)
 
 The policies replayed again in the race model (v9, 2000 d x 3 seeds) with the

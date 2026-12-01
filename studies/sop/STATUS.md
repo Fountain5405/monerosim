@@ -81,6 +81,16 @@ implement these rules (section 4), so none of this is measured in Shadow.
   - **It replaces the race-model search's 0.455-0.456** (section 5), which
     was set by a weak strategy family. At alpha 0.45 that family's best
     earns 0.430.
+  - **How the MDP was solved (added 2026-12-01).**
+    - Method: exact average-reward policy iteration (pcmdp `howard`). Each
+      step solves the policy's equations by sparse LU, and the solve stops
+      only when no state's action improves.
+    - All 89 solves converged, in 9-18 steps (the cap is 200), taking
+      16 min to 17 h each (median 3.4 h) on 1.6-9.6 M states.
+    - Each value matches a separate stationary-distribution computation to
+      6e-12.
+    - Not pto's PTOSolver, which fails for small rewards (section 3).
+    - Details are in the data README.
   - Code: pcmdp e803066 / 4676f8d, monerosim c41a1d9f / 4c6ac638
     (`studies/sop/scripts/sop_revenue_race.py`). Data and tables:
     `studies/sop/data/countermeasures/sop_rev_20261121/`.
@@ -112,6 +122,11 @@ implement these rules (section 4), so none of this is measured in Shadow.
     - The caps do not bind. x +-48 and +-56 agree to 1e-4; the clamp on the
       block lead at 4, 8 and 12 agrees to 0.08 %. x +-64 exceeds SuperLU's
       32-bit index at 3.6 M states.
+    - Solver (added 2026-12-01): the same exact policy iteration
+      (`howard`). All 20 solves converged, in 7-12 steps (cap 200), taking
+      1.2-26 h each on 0.9-3.0 M states. Each rate matches a
+      stationary-distribution computation to 1.2e-5 relative (round-off at
+      rates near 1e-11).
   - Without the honest shares on the fork point (race-model "Model B") the
     attacker is weaker: 2.4e-7 at 0.33 and 1.4e-4 at 0.40, with ties to the
     honest chain. (Corrected 2026-11-18: this said our 12-daemon sims'
