@@ -110,6 +110,13 @@ control box.
   `sop_mdp_crosscheck.py` handles both.
 - Lane-box `~/monerosim` trees have been rsync copies whose git HEAD did not
   describe the code; each run's `binary_provenance.txt` records the commit.
+- Daemon patches that reorganize outside `add_new_block` (for example a
+  fork choice re-run when a workshare arrives) must open a batch write txn
+  first (`m_db->batch_start()`, as stock `pop_blocks` does).
+  `BlockchainLMDB::add_block` opens no write txn of its own, so without a
+  batch the reorg segfaults on its first added block (5f9532b3, 2026-11-30).
+- A selfish (eyal_sirer) attacker cell under sop146 triggers no
+  share-driven fork choice; only slow-relay topologies exercise that path.
 - The repo is public: no real LAN IPs, internal hostnames, or anything about
   the stressnet monitoring hub. Machine-specific notes (hosts, accounts, push
   routes) live in `CLAUDE.local.md` on the control box, never in git.
