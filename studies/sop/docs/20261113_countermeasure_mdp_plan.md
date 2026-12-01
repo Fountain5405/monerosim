@@ -413,6 +413,15 @@ There are three mechanisms:
 - the sparse policy evaluation's Krylov solvers (rtol 1e-7) accept V near 0,
   and three of the four break down silently before gmres "converges".
 
+[2026-12-01: the third is not needed for the failure. Scaling the rewards of
+pto's own BitcoinModel by c, PTOSolver is optimal down to c = 1e-6 and fails
+from 1e-7 under pymdptoolbox-roi 4.1.5 (2020, exact `spsolve`), 4.1.9 and
+4.2.0 alike. With epsilon 1e-15, 4.1.5 is optimal at every scale down to
+1e-10. So the absolute stopping test is the trigger, and the zeroed penalty
+is why the policy it stops on takes illegal actions; the Krylov releases
+change only which wrong policy comes back. Evidence: pow-countermeasure-mdp
+`validation/pto_scale_20261201/`.]
+
 Above that range PTO's policies were optimal, but its values run low by about
 10/H relative: 2e-5 to 9e-5 absolute in revenue at H = 1e5. Our `howard.py`
 values are exact to round-off (1e-13 in revenue, 5e-7 relative at a rate of

@@ -241,7 +241,11 @@ costs has not been measured. Item numbers refer to
   - pto's PTOSolver is unusable for rates below about 1e-6 per block, a
     regime its authors did not target (part of the cause is the 2025
     mdptoolbox-roi release). So every disruption result here uses exact
-    policy iteration (howard).
+    policy iteration (howard). *Corrected 2026-12-01:* the 2025 release is
+    not a cause. pymdptoolbox-roi 4.1.5 (2020, exact solves) fails at the
+    same reward scale. The trigger is mdptoolbox's absolute stopping test,
+    and pto's zeroed penalty makes the policy it stops on take illegal
+    actions (pow-countermeasure-mdp `validation/pto_scale_20261201/`).
   - (Corrected 2026-11-18: this said "two independent reviews" and "three
     errors".) Details are under "Independent reviews" in
     `studies/sop/docs/20261113_countermeasure_mdp_plan.md`.
