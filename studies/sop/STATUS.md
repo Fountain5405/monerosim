@@ -128,16 +128,20 @@ and that the choice of MDP solver was not explained.)*
   it.)*
   - References:
     - R. A. Howard, *Dynamic Programming and Markov Processes* (MIT Press,
-      1960). It introduced policy iteration, including the version for
-      average reward per step.
+      1960). It introduced policy iteration, including the version that
+      maximises average reward per step. The method is also called the
+      Howard policy-improvement algorithm.
     - M. L. Puterman, *Markov Decision Processes: Discrete Stochastic
       Dynamic Programming* (Wiley, 1994,
       [doi:10.1002/9780470316887](https://doi.org/10.1002/9780470316887)).
-      Chapter 8 covers the average-reward criterion, with policy iteration
-      for unichain models and relative value iteration (the algorithm
-      MDPtoolbox's `mdp_relative_value_iteration` implements). Chapter 11
-      covers semi-Markov decision processes, where the objective is reward
-      per unit of time: the ratio form used here.
+      Chapter 8, "Average Reward and Related Criteria": section 8.6,
+      "Policy Iteration in Unichain Models", is the algorithm used here, and
+      section 8.5, "Value Iteration in Unichain Models", includes relative
+      value iteration, the algorithm MDPtoolbox's
+      `mdp_relative_value_iteration` implements. Chapter 11,
+      "Continuous-Time Models", is the chapter for models whose steps take
+      different amounts of time (semi-Markov decision processes), where the
+      objective is reward per unit of time: the ratio form used here.
     - A short description: Wikipedia,
       [Markov decision process, "Policy iteration"](https://en.wikipedia.org/wiki/Markov_decision_process#Policy_iteration).
   - What it does. Each state s and action a has a reward r(s, a), a
