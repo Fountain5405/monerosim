@@ -1,0 +1,99 @@
+diff --git a/src/cryptonote_core/cryptonote_core.cpp b/src/cryptonote_core/cryptonote_core.cpp
+index 92c9128b9..af8aab720 100644
+--- a/src/cryptonote_core/cryptonote_core.cpp
++++ b/src/cryptonote_core/cryptonote_core.cpp
+@@ -302,6 +302,11 @@ namespace cryptonote
+   , "Simulation only: do not score (and eventually ban) peers whose chain height drops, as every Share-or-Perish node already does, on a node that keeps the stock fork rule; for mixed-adoption experiments (2026-10-30). Read by the protocol handler."
+   , false
+   };
++  static const command_line::arg_descriptor<uint64_t> arg_sim_relay_received_alt_blocks = {
++    "sim-relay-received-alt-blocks"
++  , "Simulation only: relay a block received from a peer when it is accepted as an ALTERNATIVE block (valid, parent known, but it did not join this node's main chain) and its height is within this many blocks of the local tip (1 = competing blocks at the tip height or above). Stock monerod relays a received block only when it joins the main chain, so a competing block moves one hop only after that hop has switched to it. Each node relays a given block at most once. 0 (default) = stock. Read by the protocol handler (2026-12-02)."
++  , 0
++  };
+   static const command_line::arg_descriptor<bool> arg_sim_sop_seen_at_notify = {
+     "sim-sop-seen-at-notify"
+   , "Simulation only: Share-or-Perish stamps a block's first-seen time when its P2P block notification (fluffy or full block) arrives, after the header parses and before any missing-transaction round trip, instead of when the full block qualifies in add_new_block (PoW passes, parent known). Default off (2026-10-30 knob)."
+@@ -473,6 +478,7 @@ namespace cryptonote
+   command_line::add_arg(desc, arg_sim_sop_share_fork_choice);
+   command_line::add_arg(desc, arg_sim_sop_seen_at_notify);
+   command_line::add_arg(desc, arg_sim_no_drop_score);
++  command_line::add_arg(desc, arg_sim_relay_received_alt_blocks);
+     command_line::add_arg(desc, arg_keep_fakechain);
+     command_line::add_arg(desc, arg_fixed_difficulty);
+     command_line::add_arg(desc, arg_fakechain_hard_forks);
+diff --git a/src/cryptonote_protocol/cryptonote_protocol_handler.h b/src/cryptonote_protocol/cryptonote_protocol_handler.h
+index a5e2481b8..553321544 100644
+--- a/src/cryptonote_protocol/cryptonote_protocol_handler.h
++++ b/src/cryptonote_protocol/cryptonote_protocol_handler.h
+@@ -34,6 +34,8 @@
+ 
+ #pragma once
+ 
++#include <unordered_set>
++#include <boost/thread/mutex.hpp>
+ #include <boost/program_options/variables_map.hpp>
+ #include <string>
+ 
+@@ -195,6 +197,11 @@ namespace cryptonote
+     size_t m_block_download_max_size;
+     bool m_sync_pruned_blocks;
+     bool m_sim_no_drop_score = false;   // SIMULATION ONLY: --sim-no-drop-score (mixed-adoption experiment)
++    // SIMULATION ONLY: --sim-relay-received-alt-blocks N (0 = stock). The set holds the alternative
++    // blocks this node has relayed, so each is relayed at most once whatever the core reports.
++    uint64_t m_sim_relay_received_alt = 0;
++    boost::mutex m_sim_relayed_alt_lock;
++    std::unordered_set<crypto::hash> m_sim_relayed_alt;
+ 
+     // Values for sync time estimates
+     boost::posix_time::ptime m_sync_start_time;
+diff --git a/src/cryptonote_protocol/cryptonote_protocol_handler.inl b/src/cryptonote_protocol/cryptonote_protocol_handler.inl
+index c5afac575..b5350b8c7 100644
+--- a/src/cryptonote_protocol/cryptonote_protocol_handler.inl
++++ b/src/cryptonote_protocol/cryptonote_protocol_handler.inl
+@@ -203,6 +203,10 @@ namespace cryptonote
+     m_sim_no_drop_score = vm.count("sim-no-drop-score") && vm["sim-no-drop-score"].as<bool>();
+     if (m_sim_no_drop_score)
+       MINFO("SIM: peer height drops not scored (--sim-no-drop-score)");
++    // SIMULATION ONLY (2026-12-02): relay received alternative blocks near the tip (registered by core).
++    m_sim_relay_received_alt = vm.count("sim-relay-received-alt-blocks") ? vm["sim-relay-received-alt-blocks"].as<uint64_t>() : 0;
++    if (m_sim_relay_received_alt)
++      MGINFO_RED("*** SIMULATION: --sim-relay-received-alt-blocks " << m_sim_relay_received_alt << " is ON. This daemon relays blocks received from peers that it accepted as alternative blocks within that many blocks of its tip. Simulation/research only. ***");
+     m_sync_timer.pause();
+     m_sync_timer.reset();
+     m_add_timer.pause();
+@@ -755,6 +759,34 @@ namespace cryptonote
+       post_notify<NOTIFY_REQUEST_CHAIN>(r, context);
+       MLOG_PEER_STATE("requesting chain");
+     }
++    else if( m_sim_relay_received_alt && !bvc.m_already_exists )
++    {
++      // SIMULATION ONLY (--sim-relay-received-alt-blocks, 2026-12-02): the block is valid and its
++      // parent is known, but it did not join the main chain. Stock monerod stops here, so a competing
++      // block reaches the next hop only after this hop has switched to it. Relay it when it sits in
++      // the alternative-block store, is near the tip, and has not been relayed by this node before.
++      int where = 0;
++      const uint64_t alt_height = get_block_height(new_block);
++      const uint64_t chain_height = m_core.get_current_blockchain_height();
++      if (alt_height + m_sim_relay_received_alt >= chain_height
++          && m_core.get_blockchain_storage().have_block(new_block_hash, &where)
++          && where == HAVE_BLOCK_ALT_CHAIN)
++      {
++        bool first = false;
++        {
++          boost::unique_lock<boost::mutex> lock(m_sim_relayed_alt_lock);
++          if (m_sim_relayed_alt.size() > 100000)
++            m_sim_relayed_alt.clear();
++          first = m_sim_relayed_alt.insert(new_block_hash).second;
++        }
++        if (first)
++        {
++          MGINFO("SIM-RELAY-ALT " << new_block_hash << " height " << alt_height << " chain_height " << chain_height);
++          arg.b.txs.clear();
++          relay_block(arg, context);
++        }
++      }
++    }
+ 
+     // load json & DNS checkpoints every 10min/hour respectively,
+     // and verify them with respect to what blocks we already have
