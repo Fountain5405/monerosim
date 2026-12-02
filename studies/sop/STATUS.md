@@ -6,7 +6,7 @@ Status as of 2026-12-02; paths are relative to the repository root. The study is
 active and works on main. Since 2026-11-13 it follows Rucknium's research
 directions (one MDP framework for all countermeasures, revenue and disruption
 objectives, reorg-depth output): plan and results in
-`studies/sop/docs/20261113_countermeasure_mdp_plan.md`. The MDP code lives in
+[`studies/sop/docs/20261113_countermeasure_mdp_plan.md`](docs/20261113_countermeasure_mdp_plan.md). The MDP code lives in
 <https://github.com/Fountain5405/pow-countermeasure-mdp> since 2026-11-16.
 
 The question: does Share-or-Perish (MRL #146) raise the hashrate a selfish
@@ -22,8 +22,192 @@ How this file is ordered:
 4. **Shadow simulations of the attacker** with our modified monerod (October
    2026). They play an earlier reading of SoP, not #146's current text; their
    numbers are for that reading. Write-up:
-   `studies/sop/docs/20261026_sop_attacker_search.md`, items 1-11.
+   [`studies/sop/docs/20261026_sop_attacker_search.md`](docs/20261026_sop_attacker_search.md), items 1-11.
 5. **Superseded model results**, kept for the record.
+
+Terms, symbols, the solver and the statistics are defined in the next
+section. Paths and commits in this file are links to their sources.
+
+## Notation, terms and methods
+
+*(Added 2026-12-02, after Rucknium's comments that terms and notation were
+not defined where they were used, that statistical words were used loosely,
+and that the choice of MDP solver was not explained.)*
+
+### Terms from the protocol
+
+- **Share-or-Perish (SoP)**: tevador's proposal,
+  [MRL #146](https://github.com/monero-project/research-lab/issues/146).
+  "v8" and "v9" are our labels for the issue text as edited on 2026-11-18
+  and 2026-11-20. Our summary of the rules is
+  [pow-countermeasure-mdp `docs/references/monero.md`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/docs/references/monero.md).
+- **alpha**: the attacker's fraction of the network's hashrate. The honest
+  miners have 1 - alpha.
+- **gamma** (Nakamoto baselines only): the fraction of the honest hashrate
+  that mines on the attacker's block when two blocks tie
+  ([Sapirshtein, Sompolinsky and Zohar 2016](https://arxiv.org/abs/1507.06183),
+  "SSZ"). SoP has no gamma: its rules decide every tie.
+- **Work object**: a block or a workshare. In the models every work object a
+  miner finds is a block with probability 1/w and a workshare otherwise.
+  **w = 16**.
+- **Workshare** ("share"): a proof of work, easier than a block, mined on a
+  chain's tip. #146 scores a chain by its work objects, not only its blocks.
+- **Pending shares**: workshares on a chain's tip that no block has included
+  yet.
+- **K = 3** and **the window**: #146 lets no branch replace the main chain
+  until the branch has (K - 1) w = 32 work objects of weight past its first
+  block. "The window" is that requirement.
+- **d**: the lateness delay. A node gives weight 0 to a block that it first
+  saw more than d after the block it competes with. d = 5 s in the Shadow
+  cells unless stated.
+- **Fork point**: the last block two competing chains share. **Tip**: a
+  chain's last block.
+- **Reorg depth**: the number of main-chain blocks a node disconnects when
+  it switches chains. A **deep reorg** here is 11 blocks or more, deeper
+  than Monero's 10-block lock.
+- **The October rule**, **#146 scoring** and **#146's tie rule only**: three
+  versions of the daemon's SoP fork choice, defined in section 2.
+
+### The attacker and what is measured
+
+- **Actions** in the models: hold (keep mining in private), reveal (publish
+  the private chain against the honest blocks), publish (publish its blocks
+  while the honest side has none since the fork point) and give up (adopt
+  the honest chain).
+- **Share** (revenue): the attacker's fraction of main-chain blocks over the
+  long run. An honest miner's share is alpha. **Gain** is share minus alpha.
+- **Threshold**: the smallest alpha at which some attack has a positive
+  gain.
+- **Rate** (disruption): reorgs of 11 or more blocks per block interval. A
+  block interval is the mean time the whole network takes to find a block:
+  2 minutes, or w work objects. "One per T" is 2 minutes divided by the
+  rate.
+- **Lost blocks** (Shadow): of the blocks a miner found, the fraction that
+  are not on the final main chain. **Network orphan rate**: the same over
+  all miners.
+- **Caps**: an MDP needs finitely many states, so the models stop counting
+  at limits. "Caps 8" means at most 8 blocks per side since the fork point;
+  the attacker's lead in work objects (x) and its pending shares are limited
+  too. At a cap the attacker must settle the race.
+- **Lower bound on the attacker**: a capped model's optimal policy is a
+  legal strategy in the real game, so the real optimum is at least as good.
+  Every revenue number in section 1 is of this kind. An **upper bound**
+  needs a model that over-pays the attacker at the caps; section 1 says why
+  there is none yet.
+- **Replay**: a policy played in a direct simulation of the full rules. Two
+  separately written simulations are used: the **exact game**
+  ([pcmdp `sop_rules.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_rules.py))
+  and the **race model** ([`studies/sop/scripts/sop_race_model.py`](scripts/sop_race_model.py)). What a
+  policy earns in replay is what is reported.
+- **Seed**: one independent run with its own random-number seed.
+  - A race-model seed is one run of 2000 simulated days (1.44 million
+    blocks, 23 million work objects).
+  - A Shadow seed (cells named s1 to s4) is one 72-hour simulated network of
+    real monerod processes. Shadow runs are not bit-reproducible.
+
+### Tools
+
+| tool | what it is | source |
+|---|---|---|
+| revenue MDP | SoP under #146, attacker maximising its share | [pcmdp `sop_revenue.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_revenue.py) |
+| disruption MDP | the same, attacker maximising reorgs of 11+ blocks | [pcmdp `sop_tight.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_tight.py) |
+| bound model | exact window, over-paying caps (too loose so far) | [pcmdp `sop_bound.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_bound.py) |
+| solver | exact policy iteration | [pcmdp `howard.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/howard.py) |
+| exact game | direct simulation of the full rules | [pcmdp `sop_rules.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_rules.py) |
+| race model | a second direct simulation, in this repository | [`studies/sop/scripts/sop_race_model.py`](scripts/sop_race_model.py) |
+| Shadow cells | real monerod with our patches, in a simulated network | [`patches/series`](../../patches/series), [`studies/sop/configs/matrix/`](configs/matrix/) |
+| slow-miner loss | lost blocks per miner from a cell's logs | [`studies/sop/data/countermeasures/sop146_cost_20261128/slow_loss146.py`](data/countermeasures/sop146_cost_20261128/slow_loss146.py) |
+
+### How the MDPs are solved, and why not with MDPtoolbox
+
+- **The solver** is exact average-reward policy iteration (Howard's method),
+  [pcmdp `howard.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/howard.py).
+  - Each step solves the current policy's linear equations exactly (sparse
+    LU) and then changes every state's action to the best one.
+  - It stops when no state's action changes. It has no stopping tolerance.
+  - It maximises a ratio directly: attacker blocks over all blocks, or deep
+    reorgs per block interval.
+- **The published selfish-mining codes use MDPtoolbox**
+  (`mdp_relative_value_iteration`), with a bisection on a trial share rho
+  (SSZ's method). Its stopping test is an absolute tolerance epsilon,
+  usually 1e-4.
+- **Why not here: the tolerance.** The reason was neither the licence
+  (pow-countermeasure-mdp is GPL-3.0-or-later, like the codes it ports) nor
+  threading (our LU step is single-threaded too).
+  - The disruption objective has rewards of 1e-4 down to 1e-17 per block
+    interval. An absolute tolerance of 1e-4 stops long before such a value
+    is resolved.
+  - Measured with the Python port (pymdptoolbox-roi, through pto's
+    PTOSolver): it reported 3.4e-13 deep reorgs per block interval for a
+    policy whose exact rate is 1.34e-8, and below about 1e-6 it returned
+    policies that take illegal actions. With epsilon = 1e-15 the same solver
+    is correct
+    ([pcmdp `validation/pto_scale_20261201/`](https://github.com/Fountain5405/pow-countermeasure-mdp/tree/main/validation/pto_scale_20261201)).
+- **The two give the same answer when the tolerance is tight (2026-12-02).**
+  One small #146 revenue model (alpha 0.45, caps 3, 89,700 states) was
+  solved both ways, MDPtoolbox under GNU Octave 10.3:
+
+  | solver | stopping tolerance | attacker's share | same action as howard |
+  |---|---|---|---|
+  | howard | none (exact) | 0.4944773 | - |
+  | MDPtoolbox | 1e-9 | 0.4944773 to 0.4944782 | in all 89,700 states |
+  | MDPtoolbox | 1.25e-5 (Zhang and Preneel's epsilon / 8) | 0.4944172 to 0.4944181 | in all 89,700 states |
+  | MDPtoolbox | 1e-4 | 0.4940014 to 0.4940023 | in all 89,700 states |
+
+  - At the usual tolerances MDPtoolbox finds the optimal policy but reports
+    a share 0.00006 to 0.0005 low. The gains that set the revenue threshold
+    are +0.0003 and +0.0011 (section 1).
+  - Scripts and output:
+    [pcmdp `validation/mdptoolbox_sbs_20261202/`](https://github.com/Fountain5405/pow-countermeasure-mdp/tree/main/validation/mdptoolbox_sbs_20261202).
+- **Other checks of the solver.**
+  - It reproduces SSZ's published Bitcoin values
+    ([pcmdp `tests/test_howard.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/tests/test_howard.py)).
+  - Zhang and Preneel's and Aumayr et al.'s MATLAB codes were run unmodified
+    under Octave with MDPtoolbox as a reference for our ports; our Nakamoto
+    lower bound matches Octave's within 7e-6
+    ([pcmdp `docs/references/aumayr2026.md`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/docs/references/aumayr2026.md),
+    [`zp2019.md`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/docs/references/zp2019.md)).
+  - Each #146 solve's value is checked against a separate computation of
+    the policy's stationary distribution (section 1's solver notes), and
+    the revenue policies are replayed.
+- **Reorg depth and frequency** come from the model, not the solver. The
+  disruption MDP pays reward 1 for each accepted reorg of 11+ blocks, so its
+  optimum is the reorg rate. The depth distribution of the revenue attacker's
+  reorgs is counted in replay.
+- **Limit:** the LU step fails above about 3.6-9 million states (SuperLU's
+  32-bit index).
+
+### Statistics
+
+No significance tests or p-values are used in this file. Where a spread is
+quoted it is one of the following, and the per-seed values are in the data
+directories.
+
+- **Pooled over seeds** (Shadow lost blocks): the sum of lost blocks over
+  the sum of found blocks across an arm's seeds.
+- **Per-seed range**: the smallest and largest per-seed values.
+- **Standard error of a mean over seeds**: the sample standard deviation of
+  the per-seed values (n - 1 in the denominator) divided by the square root
+  of the number of seeds n. For a difference of two means it is the square
+  root of the sum of the two squared standard errors (Welch). With three to
+  nine seeds these are rough guides.
+- **Counting error**: when N reorgs are counted in a replay, the rate's
+  relative error is taken as 1/sqrt(N) (Poisson).
+- **Binomial standard deviation** of a miner's share of N blocks at
+  hashrate p: sqrt(p (1 - p) / N).
+
+Where the older text says "sigma" or "standard error", it is one of these:
+
+| where | what was compared | n | the number |
+|---|---|---|---|
+| section 1, gain at alpha 0.40 and 0.41 | mean gain over race seeds, against 0 | 9 seeds | standard error 0.00016 and 0.00017 (sd over seeds 0.0005); +0.0003 at 0.41 is 1.6 times it |
+| section 1, gain at alpha 0.415 | the same | 3 seeds | standard error 0.00026; +0.0011 is 4.3 times it |
+| section 1, tie rules | mean gain under two tie rules | 3 seeds each | standard errors 0.0002-0.0005; see the dated correction there |
+| section 1, disruption checks | model rate against the rate counted in the exact game | 169 reorgs (alpha 0.38) to 11,893 (0.45) | counting error 1/sqrt(N): 8 % to 0.9 % |
+| section 1, tevador's attacker | his simulator's rate against our model's | 144 of his runs | the write-up gives +- values but does not record how they were computed |
+| section 2, slow miner at 12 s | mean lost blocks, October rule against #146 scoring | 4 Shadow seeds each | 2.6 points apart; standard errors 1.4 and 0.5 points, so 1.7 times the difference's standard error (1.5) |
+| section 2, fast links | a miner's share against its hashrate 0.470 | about 2,140 blocks per cell | binomial standard deviation 0.011 |
+| section 5, race-model search | a share at one alpha | 6 seeds | "about 0.0003"; the write-up does not record the formula |
 
 ## 1. SoP under MRL #146's current rules (models)
 
@@ -37,7 +221,7 @@ our models read it, with K=3 and w=16:
 
 The tools are pow-countermeasure-mdp's exact MDPs (`sop_tight` for
 disruption, `sop_revenue` for revenue) and monerosim's race model
-(`studies/sop/scripts/sop_race_model.py`, preset `20261120_146`). Both have
+([`studies/sop/scripts/sop_race_model.py`](scripts/sop_race_model.py), preset `20261120_146`). Both have
 one honest miner and no propagation delay. Our modified monerod does not
 implement these rules (section 4), so none of this is measured in Shadow.
 *(2026-12-02: a daemon patch now scores as #146 v9 does, with v9's ties and
@@ -58,6 +242,13 @@ miners. The attacker has not been run with it yet.)*
     At 0.40 and 0.41 the figures come from nine race seeds; +0.0003 at 0.41
     is 1.6 standard errors, +0.0011 at 0.415 about 4. At 0.45 the attacker
     takes 0.516-0.519 of the main chain.
+    *(Stated exactly, 2026-12-02; "standard error" is defined under
+    "Statistics" above.)* At 0.40 and 0.41 the gain is the mean over nine
+    race seeds: -0.00005 and +0.00028, with standard errors 0.00016 and
+    0.00017. At 0.415 it is the mean over three seeds, +0.00110, with
+    standard error 0.00026. So the gain at 0.41 is not resolved from zero
+    and the gain at 0.415 is, which is why the threshold is quoted as
+    "between 0.41 and 0.415".
   - Each policy is replayed in pcmdp's exact SoP game (a direct simulation
     of the full rules, 20 M objects, one seed) and in the race model (three
     or nine seeds). These are two separately written implementations, and
@@ -108,7 +299,7 @@ miners. The attacker has not been run with it yet.)*
       everything in this section it has one honest miner and no propagation
       delay.
     - **First runs (2026-12-02): too loose to say anything; being reworked.**
-      - The model (`pcmdp/sop_bound.py` in pow-countermeasure-mdp, not yet
+      - The model ([`pcmdp/sop_bound.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_bound.py) in pow-countermeasure-mdp, not yet
         pushed) ran on 22 cells: alpha 0.30-0.45, caps of 6 and 8 blocks per
         side.
       - Its bound on the attacker's share is 0.68 at alpha 0.30 and 0.96 at
@@ -132,6 +323,16 @@ miners. The attacker has not been run with it yet.)*
     +0.0076, and under v9 by +0.0001 / +0.0005 / +0.0019 / +0.0071 (caps 8,
     three race seeds each; the differences between the rules are within
     about one standard error).
+    - **Corrected 2026-12-02:** "within about one standard error" holds at
+      0.40-0.42 only. Recomputed from the per-seed shares (standard errors
+      0.0004-0.0005 under ties to the honest chain, 0.0002-0.0003 under v8
+      and v9; [`studies/sop/data/countermeasures/sop_rev_20261121/ties/`](data/countermeasures/sop_rev_20261121/ties/)):
+      at 0.40-0.42 the rules differ by at most 1.1 times the difference's
+      standard error. At 0.43 ties to the honest chain give the attacker
+      0.0013 less than v9 and 0.0018 less than v8, which is 2.4 and 3.3
+      times it.
+    - The heading stands: under every tie rule the attacker starts to
+      profit at 0.41-0.42.
   - **It replaces the race-model search's 0.455-0.456** (section 5), which
     was set by a weak strategy family. At alpha 0.45 that family's best
     earns 0.430.
@@ -145,9 +346,9 @@ miners. The attacker has not been run with it yet.)*
       6e-12.
     - Not pto's PTOSolver, which fails for small rewards (section 3).
     - Details are in the data README.
-  - Code: pcmdp e803066 / 4676f8d, monerosim c41a1d9f / 4c6ac638
-    (`studies/sop/scripts/sop_revenue_race.py`). Data and tables:
-    `studies/sop/data/countermeasures/sop_rev_20261121/`.
+  - Code: pcmdp [e803066](https://github.com/Fountain5405/pow-countermeasure-mdp/commit/e80306621f7504774734d94784adccaf751f56a7) / [4676f8d](https://github.com/Fountain5405/pow-countermeasure-mdp/commit/4676f8d14ee6859341cddd6c352e5743789a8974), monerosim [c41a1d9f](https://github.com/Fountain5405/monerosim/commit/c41a1d9f356580996bc33d187be79ccdc63df2fa) / [4c6ac638](https://github.com/Fountain5405/monerosim/commit/4c6ac6388d24c498baf6c1b52c87448ef78898ae)
+    ([`studies/sop/scripts/sop_revenue_race.py`](scripts/sop_revenue_race.py)). Data and tables:
+    [`studies/sop/data/countermeasures/sop_rev_20261121/`](data/countermeasures/sop_rev_20261121/).
 - **Disruption: reorgs of 11+ blocks, attacker maximising them (#146 v9,
   2026-11-22).** The rate is per block interval; "one per" is the average
   time between such reorgs at Monero's 2-minute blocks. Plain Nakamoto
@@ -169,10 +370,16 @@ miners. The attacker has not been run with it yet.)*
     and 3x at 0.10.
   - Checks:
     - The optimal policies replayed in the exact SoP game, with and without
-      the window, agree within about 1 sigma at 0.38-0.48.
+      the window, agree within about 1 sigma at 0.38-0.48. *(2026-12-02:
+      "sigma" here is the counting error 1/sqrt(N) of the N reorgs counted
+      in a 20-million-object replay: 8 % at alpha 0.38, where N = 169, and
+      0.9 % at 0.45, where N = 11,893.)*
     - tevador's own fixed attacker, played per object in his simulator's
       logic and evaluated in our model, agrees within 2 sigma under v9 and
-      v8 (0.1-0.9 % with ties to the honest chain).
+      v8 (0.1-0.9 % with ties to the honest chain). *(2026-12-02: the
+      write-up gives each rate of his simulator with a +- value over its 144
+      runs, but does not record how that value was computed, so "2 sigma"
+      is not defined beyond that.)*
     - The caps do not bind. x +-48 and +-56 agree to 1e-4; the clamp on the
       block lead at 4, 8 and 12 agrees to 0.08 %. x +-64 exceeds SuperLU's
       32-bit index at 3.6 M states.
@@ -186,11 +393,11 @@ miners. The attacker has not been run with it yet.)*
     honest chain. (Corrected 2026-11-18: this said our 12-daemon sims'
     attacker uses no honest shares; the October threshold cells' attacker
     did, `use_honest_shares: 'true'`.)
-  - Data: `studies/sop/data/countermeasures/sop_v9_20261121/` (v9),
-    `sop_dt_20261119/` (v8), `sop_hs_20261118/` (ties to the honest chain).
+  - Data: [`studies/sop/data/countermeasures/sop_v9_20261121/`](data/countermeasures/sop_v9_20261121/) (v9),
+    [`sop_dt_20261119/`](data/countermeasures/sop_dt_20261119/) (v8), [`sop_hs_20261118/`](data/countermeasures/sop_hs_20261118/) (ties to the honest chain).
     Details: "SoP: the attacker uses the honest shares on the fork point"
     and the v8/v9 section in
-    `studies/sop/docs/20261113_countermeasure_mdp_plan.md`.
+    [`studies/sop/docs/20261113_countermeasure_mdp_plan.md`](docs/20261113_countermeasure_mdp_plan.md).
 - **How deep the revenue attacker's reorgs are (2026-11-23, race model, v9).**
   - They are mostly 2-7 blocks deep, mean 4.4-4.8, at every alpha.
   - With caps 12 at alpha 0.45, 2.1 % are 11-12 blocks deep. That is 1.15e-3
@@ -198,7 +405,7 @@ miners. The attacker has not been run with it yet.)*
     disruption-optimal attacker's rate. It is a lower bound because the caps
     cut the tail.
   - The policies with caps 8-9 stop near 9 blocks.
-  - Data: `studies/sop/data/countermeasures/sop_rev_20261121/depth/`.
+  - Data: [`studies/sop/data/countermeasures/sop_rev_20261121/depth/`](data/countermeasures/sop_rev_20261121/depth/).
 
 ## 2. What SoP costs honest miners (Shadow simulations)
 
@@ -208,11 +415,11 @@ and w=16, without an attacker unless stated. Section 4 says how the daemon's
 reading of SoP differs from #146's text: at a reveal it never counts the
 revealing chain's pending shares. How much that difference changes these
 costs has not been measured. Item numbers refer to
-`studies/sop/docs/20261026_sop_attacker_search.md`.
+[`studies/sop/docs/20261026_sop_attacker_search.md`](docs/20261026_sop_attacker_search.md).
 *Update 2026-12-01:* it has been measured now (the first block below).
 
 **Under #146's scoring (2026-12-01).** A daemon patch scores as #146 v9
-does (`studies/sop/patches/monero-sim-sop146-scoring.patch`, 5f9532b3):
+does ([`studies/sop/patches/monero-sim-sop146-scoring.patch`](patches/monero-sim-sop146-scoring.patch), [5f9532b3](https://github.com/Fountain5405/monerosim/commit/5f9532b3d10a3f64991dd2c26980f883d7c97020)):
 - with `--sim-sop-v9-ties`, a tie goes to the higher tip, then to a hash of
   the two tips;
 - with `--sim-sop-share-fork-choice`, a workshare on an alternate tip re-runs
@@ -220,7 +427,7 @@ does (`studies/sop/patches/monero-sim-sop146-scoring.patch`, 5f9532b3):
 
 The October cost cells were rerun on one box90 build in three arms: stock,
 the October rule and #146 scoring. Data, method and per-seed numbers are in
-`studies/sop/data/countermeasures/sop146_cost_20261128/`.
+[`studies/sop/data/countermeasures/sop146_cost_20261128/`](data/countermeasures/sop146_cost_20261128/).
 
 - **With fast links, nothing measurable here either (no attacker, 72 h, four
   seeds per arm).**
@@ -260,8 +467,11 @@ the October rule and #146 scoring. Data, method and per-seed numbers are in
     | 12 s | 14.7 % | 26.9 % | 24.3 % | 24.6 % |
 
     - Past d every SoP variant costs the slow miner about 1.6-1.8x stock.
-    - At 12 s the three SoP variants cannot be told apart: October against
-      #146 is 2.6 points, about 1.7 standard errors.
+    - At 12 s the three SoP variants cannot be told apart. The per-seed
+      losses are 28.2, 28.8, 27.9 and 22.7 % under the October rule and
+      24.1, 23.1, 24.5 and 25.6 % under #146 scoring. Their means differ by
+      2.6 points, 1.7 times the difference's standard error (1.5 points;
+      "Statistics" above), and the ranges overlap.
     - The share-triggered fork choice has no measurable effect: the tie rule
       alone costs the same as both #146 changes together.
     - The cost is measured behind a line of relays, the topology that
@@ -283,7 +493,9 @@ the October rule and #146 scoring. Data, method and per-seed numbers are in
   seeds each).**
   - The third honest miner's share is within one standard deviation of its
     hashrate (0.470) either way: 0.468 / 0.469 on stock, 0.458 / 0.482 under
-    SoP.
+    SoP. *(2026-12-02: the standard deviation is the binomial one for a
+    share of about 2,140 blocks, sqrt(0.47 x 0.53 / 2140) = 0.011. The SoP
+    cells are 1.1 of it away, the stock cells 0.1-0.2.)*
   - The network orphan rate is 0.1-0.4 % either way, and the deepest split
     is 1 block.
   - What SoP changes is tip churn: the network's 12 daemons together
@@ -402,15 +614,15 @@ the October rule and #146 scoring. Data, method and per-seed numbers are in
     not a cause. pymdptoolbox-roi 4.1.5 (2020, exact solves) fails at the
     same reward scale. The trigger is mdptoolbox's absolute stopping test,
     and pto's zeroed penalty makes the policy it stops on take illegal
-    actions (pow-countermeasure-mdp `validation/pto_scale_20261201/`).
+    actions (pow-countermeasure-mdp [`validation/pto_scale_20261201/`](https://github.com/Fountain5405/pow-countermeasure-mdp/tree/main/validation/pto_scale_20261201)).
   - (Corrected 2026-11-18: this said "two independent reviews" and "three
     errors".) Details are under "Independent reviews" in
-    `studies/sop/docs/20261113_countermeasure_mdp_plan.md`.
+    [`studies/sop/docs/20261113_countermeasure_mdp_plan.md`](docs/20261113_countermeasure_mdp_plan.md).
 
 ## 4. Shadow simulations of the attacker with our modified monerod (October 2026)
 
 These cells ran real monerod processes in Shadow, with our SoP patch
-(`studies/sop/patches/monero-sim-pop.patch`), two honest miners, K=3 and
+([`studies/sop/patches/monero-sim-pop.patch`](patches/monero-sim-pop.patch)), two honest miners, K=3 and
 w=16. The patched daemon runs the fork choice only when a block arrives (the
 timing tevador confirmed at the 2026-10-21 MRL meeting). So the pending
 shares a revealing chain publishes with its block never count for that
@@ -440,7 +652,7 @@ from the same simulations are in section 2.
 - **Threshold under MRL #146's rule (2026-11-18, race model).** [SUPERSEDED
   2026-11-22 by section 1: the revenue MDP finds attackers that profit
   from 0.41-0.415; 0.456 holds only for this search family. Under #146 v9 the
-  same search gives 0.4548, `studies/sop/data/sop_search/rule146v9_*.jsonl`.]
+  same search gives 0.4548, [`studies/sop/data/sop_search/rule146v9_*.jsonl`](data/sop_search/).]
   The strongest attacker found profits from 0.456 of hashrate, against 0.469
   under our daemon's rule on the same grid and seeds.
   - Under #146 a reveal counts the attacker's own pending tip shares. The
@@ -453,9 +665,10 @@ from the same simulations are in section 2.
     O 0-1, alpha 0.36-0.48, 2000 d x 3 seeds. Then the best four give-ups
     were rerun at 0.0025 steps with six new seeds: 0.4563 (G=6; G 4-8
     within 0.0012) against 0.4687. The share's standard error is about
-    0.0003.
-  - Code: commit 06f83f48 (preset `20261020_146`). Data:
-    `studies/sop/data/sop_search/rule146_*.jsonl`.
+    0.0003. *(2026-12-02: the write-up does not record how this was
+    computed; the per-seed shares are in the data files below.)*
+  - Code: commit [06f83f48](https://github.com/Fountain5405/monerosim/commit/06f83f48bec27a95fddfc1e9d7f548b9153080c4) (preset `20261020_146`). Data:
+    [`studies/sop/data/sop_search/rule146_*.jsonl`](data/sop_search/).
   - Not measured in Shadow: our daemon does not implement #146's rule.
     Under the daemon's rule Shadow ran 0.006 below the race model (0.4635
     against 0.4693), and four honest pools another 0.013 below two.
@@ -501,7 +714,7 @@ from the same simulations are in section 2.
   - From 2026-11-17 SoP is scored by #146's text ("count"; owner: canonical
     monerod, the published literature and #146 are the references).
     Details: "SoP acceptance convention" in
-    `studies/sop/docs/20261113_countermeasure_mdp_plan.md`.
+    [`studies/sop/docs/20261113_countermeasure_mdp_plan.md`](docs/20261113_countermeasure_mdp_plan.md).
 
 ## Limits
 
@@ -524,9 +737,9 @@ Models (sections 1, 3 and 5):
     attacker (`use_honest_shares: 'true'`). (Corrected 2026-11-18: this
     said the Shadow attacker had none.)
   - Preset `20261020_146` fixes the race model's double counting of the
-    published pending shares (as pcmdp 08fb4b4 did in the MDP). Preset
+    published pending shares (as pcmdp [08fb4b4](https://github.com/Fountain5405/pow-countermeasure-mdp/commit/08fb4b45a988822b3e8ec45f8621688051c316d5) did in the MDP). Preset
     `20261020` keeps it so that earlier results reproduce.
-  - The MDP bounds (`sop_mdp.py`) are the weaker Model B attacker on both
+  - The MDP bounds ([`sop_mdp.py`](scripts/sop_mdp.py)) are the weaker Model B attacker on both
     counts. The lower bound (honest mining) stays valid; the upper bounds
     (0.7265 at 4/4, 0.6968 at 5/5) cover only that attacker.
 - The revenue MDP approximates #146's window. Its policies are lower bounds
@@ -548,15 +761,15 @@ Shadow (sections 2 and 4):
 ## Superseded docs
 
 Each of the study's dated docs starts with a status line. Superseded:
-`studies/sop/docs/20260923_sop_design.md`, `studies/sop/docs/20260925_e4_code_data_review.md` (its SoP
-numbers), `studies/sop/docs/20260926_dev_branch_handoff.md`, `studies/sop/docs/20260926_sop_h10_rerun.md`,
-`studies/sop/docs/20260926_exact_uncles_and_sop_controls.md` §2,
-`studies/sop/docs/20261007_sop_campaign7_results.md`, `studies/sop/docs/20261019_sop_campaign8_results.md`,
-`studies/sop/docs/20261022_sop_v4_results.md` and `studies/sop/docs/20261028_mrl_status.md`. SoP
-findings 9 and 10 in `studies/sop/docs/20260922_selfish_mining_manuscript.md` are
-superseded too. `studies/sop/docs/review/20261008_review_report.md` is the independent
+[`studies/sop/docs/20260923_sop_design.md`](docs/20260923_sop_design.md), [`studies/sop/docs/20260925_e4_code_data_review.md`](docs/20260925_e4_code_data_review.md) (its SoP
+numbers), [`studies/sop/docs/20260926_dev_branch_handoff.md`](docs/20260926_dev_branch_handoff.md), [`studies/sop/docs/20260926_sop_h10_rerun.md`](docs/20260926_sop_h10_rerun.md),
+[`studies/sop/docs/20260926_exact_uncles_and_sop_controls.md`](docs/20260926_exact_uncles_and_sop_controls.md) §2,
+[`studies/sop/docs/20261007_sop_campaign7_results.md`](docs/20261007_sop_campaign7_results.md), [`studies/sop/docs/20261019_sop_campaign8_results.md`](docs/20261019_sop_campaign8_results.md),
+[`studies/sop/docs/20261022_sop_v4_results.md`](docs/20261022_sop_v4_results.md) and [`studies/sop/docs/20261028_mrl_status.md`](docs/20261028_mrl_status.md). SoP
+findings 9 and 10 in [`studies/sop/docs/20260922_selfish_mining_manuscript.md`](docs/20260922_selfish_mining_manuscript.md) are
+superseded too. [`studies/sop/docs/review/20261008_review_report.md`](docs/review/20261008_review_report.md) is the independent
 review of campaign 7 (2026-10-08), with its prompt next to it; both are
-historical. `studies/sop/docs/20261118_mrl_status.md` has dated corrections
+historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status.md) has dated corrections
 (2026-11-22) to its SoP threshold.
 
 ## Open decisions (owner)
@@ -583,17 +796,17 @@ historical. `studies/sop/docs/20261118_mrl_status.md` has dated corrections
 ## Code and daemon
 
 - The fixes that were only on `sop-research` are on main now: the attacker's
-  pool-share count on an empty branch (`61969161`), the `window_rule` 20261020
-  fix (`eb070be4`), the two daemon flags (`facf47d5`, `df22d181`), the
-  race-model counting changes (`b9242908`, `316bb786`) and the matrix-runner
-  overlays (`96a9aede`).
-- `monerod-sim` is built from `patches/series` (15 patches). SoP's PoP patch
-  (`studies/sop/patches/monero-sim-pop.patch`, sha256 `3f321bde...`, the 10-30 build with
+  pool-share count on an empty branch ([`61969161`](https://github.com/Fountain5405/monerosim/commit/61969161cb24c3256363cbba7fd2f75d76a95341)), the `window_rule` 20261020
+  fix ([`eb070be4`](https://github.com/Fountain5405/monerosim/commit/eb070be4fdc6ab09e018e63716a46234ba16d18c)), the two daemon flags ([`facf47d5`](https://github.com/Fountain5405/monerosim/commit/facf47d5e33376f62063a484376cbbc23901c12d), [`df22d181`](https://github.com/Fountain5405/monerosim/commit/df22d1819262a001fada3da9d09fe9bc722c3143)), the
+  race-model counting changes ([`b9242908`](https://github.com/Fountain5405/monerosim/commit/b924290843834a6ba4e720345e0ffe132dccc750), [`316bb786`](https://github.com/Fountain5405/monerosim/commit/316bb7868a9b23c728ac65ee89b8f96591d6bd67)) and the matrix-runner
+  overlays ([`96a9aede`](https://github.com/Fountain5405/monerosim/commit/96a9aede8242098b6ff2e18eb99f5263ae9ed4a6)).
+- `monerod-sim` is built from [`patches/series`](../../patches/series) (15 patches). SoP's PoP patch
+  ([`studies/sop/patches/monero-sim-pop.patch`](patches/monero-sim-pop.patch), sha256 `3f321bde...`, the 10-30 build with
   `--sim-sop-seen-at-notify` and `--sim-no-drop-score`) is the fifth.
-  `SWITCHOVER.md` says which boxes need a rebuild.
-- *2026-12-01:* `patches/series` has 17 patches. The #146 scoring patch
-  (`studies/sop/patches/monero-sim-sop146-scoring.patch`, sha256
-  `fde6c2c1...` since 5f9532b3) adds `--sim-sop-v9-ties`,
+  [`SWITCHOVER.md`](SWITCHOVER.md) says which boxes need a rebuild.
+- *2026-12-01:* [`patches/series`](../../patches/series) has 17 patches. The #146 scoring patch
+  ([`studies/sop/patches/monero-sim-sop146-scoring.patch`](patches/monero-sim-sop146-scoring.patch), sha256
+  `fde6c2c1...` since [5f9532b3](https://github.com/Fountain5405/monerosim/commit/5f9532b3d10a3f64991dd2c26980f883d7c97020)) adds `--sim-sop-v9-ties`,
   `--sim-sop-share-fork-choice` and decision log v5
-  (`studies/sop/docs/20260930_sop_conformance.md`). An unflagged build
+  ([`studies/sop/docs/20260930_sop_conformance.md`](docs/20260930_sop_conformance.md)). An unflagged build
   passed stock equivalence on 2026-11-30.
