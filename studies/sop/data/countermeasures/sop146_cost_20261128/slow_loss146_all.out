@@ -1,0 +1,53 @@
+cell | preload | h001 kept/found (lost%) | h002 | attacker-miner | net orphan | tips equal (h1,h2) | chains agree | reorgs h002/net | share reorgs ok/all | decisions
+sop l3 s1 | 994 | 523/524 (0.2%) | 579/590 (1.9%) | 1011/1017 (0.6%) | 0.008 | True (3107,3107) | True | 10/177 | 0/0 | block_KEEP=351 block_SWITCH=177 source=daemon_logs
+sop l3 s2 | 994 | 586/590 (0.7%) | 534/556 (4.0%) | 1032/1038 (0.6%) | 0.015 | True (3146,3146) | True | 22/209 | 0/0 | block_KEEP=591 block_SWITCH=209 source=daemon_logs
+sop l3 s3 | 994 | 627/629 (0.3%) | 581/603 (3.6%) | 972/982 (1.0%) | 0.015 | True (3174,3174) | True | 15/271 | 0/0 | block_KEEP=606 block_SWITCH=271 source=daemon_logs
+sop l3 s4 | 994 | 585/591 (1.0%) | 508/540 (5.9%) | 1025/1030 (0.5%) | 0.020 | True (3112,3112) | True | 25/333 | 0/0 | block_KEEP=1007 block_SWITCH=333 source=daemon_logs
+sop146 l3 s1 | 994 | 583/589 (1.0%) | 560/585 (4.3%) | 987/990 (0.3%) | 0.016 | True (3124,3124) | True | 23/331 | 0/0 | block_KEEP=688 block_SWITCH=331 share_KEEP=1151 source=daemon_logs
+sop146 l3 s2 | 994 | 597/601 (0.7%) | 526/545 (3.5%) | 1037/1038 (0.1%) | 0.011 | True (3154,3154) | True | 19/194 | 0/0 | block_KEEP=441 block_SWITCH=194 share_KEEP=881 source=daemon_logs
+sop146 l3 s3 | 994 | 585/588 (0.5%) | 579/605 (4.3%) | 980/984 (0.4%) | 0.015 | True (3138,3138) | True | 20/245 | 1/1 | block_KEEP=597 block_SWITCH=244 share_KEEP=1802 share_SWITCH=1 source=daemon_logs
+sop146 l3 s4 | 994 | 588/592 (0.7%) | 560/571 (1.9%) | 1014/1020 (0.6%) | 0.010 | True (3156,3156) | True | 11/186 | 0/0 | block_KEEP=352 block_SWITCH=186 share_KEEP=448 source=daemon_logs
+stock l3 s1 | 994 | 577/578 (0.2%) | 552/569 (3.0%) | 1001/1007 (0.6%) | 0.011 | True (3124,3124) | True | 16/156 | 0/0 | 
+stock l3 s2 | 994 | 582/586 (0.7%) | 550/567 (3.0%) | 997/1003 (0.6%) | 0.013 | True (3123,3123) | True | 13/159 | 0/0 | 
+stock l3 s3 | 994 | 567/578 (1.9%) | 568/580 (2.1%) | 997/1003 (0.6%) | 0.013 | True (3126,3126) | True | 10/209 | 0/0 | 
+stock l3 s4 | 994 | 598/604 (1.0%) | 559/582 (4.0%) | 994/1002 (0.8%) | 0.017 | True (3145,3145) | True | 20/222 | 0/0 | 
+sop l6 s1 | 994 | 584/587 (0.5%) | 507/580 (12.6%) | 1027/1032 (0.5%) | 0.037 | True (3112,3112) | True | 43/425 | 0/0 | block_KEEP=1530 block_SWITCH=425 source=daemon_logs
+sop l6 s2 | 994 | 586/587 (0.2%) | 546/623 (12.4%) | 1005/1010 (0.5%) | 0.037 | True (3131,3131) | True | 39/477 | 0/0 | block_KEEP=1661 block_SWITCH=477 source=daemon_logs
+sop l6 s3 | 994 | 583/583 (0.0%) | 503/582 (13.6%) | 1035/1036 (0.1%) | 0.036 | True (3115,3115) | True | 50/448 | 0/0 | block_KEEP=1539 block_SWITCH=448 source=daemon_logs
+sop l6 s4 | 994 | 552/553 (0.2%) | 515/560 (8.0%) | 1050/1055 (0.5%) | 0.024 | True (3111,3111) | True | 28/270 | 0/0 | block_KEEP=837 block_SWITCH=270 source=daemon_logs
+sop146 l6 s1 | 994 | 594/595 (0.2%) | 527/591 (10.8%) | 1021/1025 (0.4%) | 0.031 | True (3136,3136) | True | 42/399 | 1/1 | block_KEEP=1240 block_SWITCH=398 share_KEEP=2170 share_SWITCH=1 source=daemon_logs
+sop146 l6 s2 | 994 | 563/566 (0.5%) | 510/584 (12.7%) | 1041/1043 (0.2%) | 0.036 | True (3108,3108) | True | 49/466 | 1/1 | block_KEEP=1410 block_SWITCH=465 share_KEEP=2316 share_SWITCH=1 source=daemon_logs
+sop146 l6 s3 | 994 | 571/573 (0.3%) | 506/571 (11.4%) | 1015/1015 (0.0%) | 0.031 | True (3086,3086) | True | 41/360 | 1/1 | block_KEEP=1275 block_SWITCH=359 share_KEEP=2380 share_SWITCH=1 source=daemon_logs
+sop146 l6 s4 | 994 | 562/563 (0.2%) | 553/615 (10.1%) | 1028/1033 (0.5%) | 0.031 | True (3137,3137) | True | 37/335 | 1/1 | block_KEEP=1077 block_SWITCH=334 share_KEEP=1867 share_SWITCH=1 source=daemon_logs
+stock l6 s1 | 994 | 552/558 (1.1%) | 526/572 (8.0%) | 1031/1038 (0.7%) | 0.027 | True (3103,3103) | True | 38/329 | 0/0 | 
+stock l6 s2 | 994 | 570/577 (1.2%) | 547/586 (6.7%) | 1025/1032 (0.7%) | 0.024 | True (3136,3136) | True | 34/364 | 0/0 | 
+stock l6 s3 | 994 | 549/558 (1.6%) | 504/540 (6.7%) | 1064/1073 (0.8%) | 0.025 | True (3111,3111) | True | 31/252 | 0/0 | 
+stock l6 s4 | 994 | 559/564 (0.9%) | 541/576 (6.1%) | 1031/1043 (1.2%) | 0.024 | True (3125,3125) | True | 30/312 | 0/0 | 
+sop l12 s1 | 994 | 575/578 (0.5%) | 468/652 (28.2%) | 1071/1072 (0.1%) | 0.082 | True (3108,3108) | True | 87/577 | 0/0 | block_KEEP=2069 block_SWITCH=577 source=daemon_logs
+sop l12 s2 | 994 | 591/592 (0.2%) | 420/590 (28.8%) | 1086/1090 (0.4%) | 0.077 | True (3091,3091) | True | 82/510 | 0/0 | block_KEEP=1899 block_SWITCH=510 source=daemon_logs
+sop l12 s3 | 994 | 625/628 (0.5%) | 427/592 (27.9%) | 1048/1053 (0.5%) | 0.076 | True (3094,3094) | True | 80/554 | 0/0 | block_KEEP=2004 block_SWITCH=554 source=daemon_logs
+sop l12 s4 | 994 | 576/578 (0.3%) | 463/599 (22.7%) | 1057/1060 (0.3%) | 0.063 | True (3090,3090) | True | 66/434 | 0/0 | block_KEEP=1513 block_SWITCH=434 source=daemon_logs
+sop146 l12 s1 | 994 | 589/593 (0.7%) | 459/605 (24.1%) | 1066/1070 (0.4%) | 0.068 | True (3108,3108) | True | 73/473 | 7/7 | block_KEEP=1880 block_SWITCH=466 share_KEEP=3885 share_SWITCH=7 source=daemon_logs
+sop146 l12 s2 | 994 | 602/603 (0.2%) | 466/606 (23.1%) | 1053/1054 (0.1%) | 0.063 | True (3115,3115) | True | 77/492 | 5/5 | block_KEEP=1783 block_SWITCH=487 share_KEEP=4199 share_SWITCH=5 source=daemon_logs
+sop146 l12 s3 | 994 | 615/616 (0.2%) | 463/613 (24.5%) | 1035/1036 (0.1%) | 0.067 | True (3107,3107) | True | 71/443 | 4/4 | block_KEEP=1684 block_SWITCH=439 share_KEEP=3514 share_SWITCH=4 source=daemon_logs
+sop146 l12 s4 | 994 | 625/627 (0.3%) | 459/617 (25.6%) | 1004/1010 (0.6%) | 0.074 | True (3082,3082) | True | 80/565 | 9/9 | block_KEEP=1956 block_SWITCH=556 share_KEEP=4046 share_SWITCH=9 source=daemon_logs
+stock l12 s1 | 994 | 594/602 (1.3%) | 476/572 (16.8%) | 1041/1060 (1.8%) | 0.055 | True (3105,3105) | True | 65/594 | 0/0 | 
+stock l12 s2 | 994 | 545/555 (1.8%) | 503/573 (12.2%) | 1050/1068 (1.7%) | 0.045 | True (3092,3092) | True | 52/562 | 0/0 | 
+stock l12 s3 | 994 | 580/583 (0.5%) | 517/605 (14.5%) | 1032/1048 (1.5%) | 0.048 | True (3123,3123) | True | 54/501 | 0/0 | 
+stock l12 s4 | 994 | 591/601 (1.7%) | 479/566 (15.4%) | 1067/1080 (1.2%) | 0.049 | True (3131,3131) | True | 66/530 | 0/0 | 
+v9ties l12 s1 | 994 | 621/622 (0.2%) | 438/586 (25.3%) | 1062/1063 (0.1%) | 0.066 | True (3115,3115) | True | 76/524 | 0/0 | block_KEEP=1814 block_SWITCH=524 source=daemon_logs
+v9ties l12 s2 | 994 | 532/534 (0.4%) | 475/654 (27.4%) | 1079/1079 (0.0%) | 0.080 | True (3080,3080) | True | 77/503 | 0/0 | block_KEEP=2049 block_SWITCH=503 source=daemon_logs
+v9ties l12 s3 | 994 | 588/590 (0.3%) | 478/645 (25.9%) | 1053/1057 (0.4%) | 0.075 | True (3113,3113) | True | 79/571 | 0/0 | block_KEEP=2392 block_SWITCH=571 source=daemon_logs
+v9ties l12 s4 | 994 | 596/597 (0.2%) | 467/579 (19.3%) | 1058/1059 (0.1%) | 0.051 | True (3115,3115) | True | 61/400 | 0/0 | block_KEEP=1404 block_SWITCH=400 source=daemon_logs
+
+pooled over samples: rule latency | n | h002 lost% pooled [per sample] | h001 | attacker-miner | net orphan | share reorgs
+sop l3 | 4 | 3.8% [1.9, 4.0, 3.6, 5.9] | 0.6% | 0.7% | 0.015 | 0
+sop146 l3 | 4 | 3.5% [4.3, 3.5, 4.3, 1.9] | 0.7% | 0.3% | 0.013 | 1
+stock l3 | 4 | 3.0% [3.0, 3.0, 2.1, 4.0] | 0.9% | 0.6% | 0.014 | 0
+sop l6 | 4 | 11.7% [12.6, 12.4, 13.6, 8.0] | 0.2% | 0.4% | 0.034 | 0
+sop146 l6 | 4 | 11.2% [10.8, 12.7, 11.4, 10.1] | 0.3% | 0.3% | 0.032 | 4
+stock l6 | 4 | 6.9% [8.0, 6.7, 6.7, 6.1] | 1.2% | 0.8% | 0.025 | 0
+sop l12 | 4 | 26.9% [28.2, 28.8, 27.9, 22.7] | 0.4% | 0.3% | 0.075 | 0
+sop146 l12 | 4 | 24.3% [24.1, 23.1, 24.5, 25.6] | 0.3% | 0.3% | 0.068 | 25
+stock l12 | 4 | 14.7% [16.8, 12.2, 14.5, 15.4] | 1.3% | 1.6% | 0.049 | 0
+v9ties l12 | 4 | 24.6% [25.3, 27.4, 25.9, 19.3] | 0.3% | 0.1% | 0.068 | 0

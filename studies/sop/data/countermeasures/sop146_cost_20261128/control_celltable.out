@@ -1,0 +1,14 @@
+== sop146_control_72h
+cell                                    share   net_orph   att_orph     blocks      forks   reorg_ok      split  decisions       subj       ties     health
+honest_sop146_a047_s1                  0.4641     0.0019     0.0030       2133         30         26          0         63         63          3         ok
+honest_sop146_a047_s2                  0.4894     0.0009     0.0000       2131          2          0          0          2          2          0         ok
+honest_sop146_a047_s3                  0.4548     0.0023     0.0010       2159         32         29          0         67         67          1         ok
+honest_sop146_a047_s4                  0.4591     0.0038     0.0041       2117         61         63          0        137        137          3         ok
+honest_sop_a047_s1                     0.4569     0.0028     0.0010       2134         48         37          0         95         95          3         ok
+honest_sop_a047_s2                     0.4736     0.0033     0.0030       2139        107         92          0        221        221          2         ok
+honest_sop_a047_s3                     0.4840     0.0014     0.0010       2126         45         38          0         92         92          1         ok
+honest_sop_a047_s4                     0.4755     0.0056     0.0029       2139         79         64          0        156        156          2         ok
+honest_stock_a047_s1                   0.4699     0.0033     0.0020       2126         47         18          0          0          0          2         ok
+honest_stock_a047_s2                   0.4608     0.0042     0.0010       2144         19          2          0          0          0          4         ok
+honest_stock_a047_s3                   0.4666     0.0028     0.0030       2171         52         14          0          0          0          2         ok
+honest_stock_a047_s4                   0.4745     0.0000     0.0000       2114          0          0          0          0          0          0   no-forks

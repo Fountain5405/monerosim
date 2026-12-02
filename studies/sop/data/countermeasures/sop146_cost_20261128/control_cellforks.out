@@ -1,0 +1,28 @@
+== sop146_control_72h
+honest_sop146_a047_s1        h001_switch=3 all_switch=26 ties={'v9_hash': 37} oracle_mismatch=0
+    ('block', 'subjective', 'KEEP'): 37
+    ('block', 'subjective', 'SWITCH'): 26
+honest_sop146_a047_s2        h001_switch=0 all_switch=0 ties={'v9_hash': 2} oracle_mismatch=0
+    ('block', 'subjective', 'KEEP'): 2
+honest_sop146_a047_s3        h001_switch=3 all_switch=29 ties={'v9_hash': 38} oracle_mismatch=0
+    ('block', 'subjective', 'KEEP'): 38
+    ('block', 'subjective', 'SWITCH'): 29
+honest_sop146_a047_s4        h001_switch=4 all_switch=63 ties={'v9_hash': 74} oracle_mismatch=0
+    ('block', 'subjective', 'KEEP'): 74
+    ('block', 'subjective', 'SWITCH'): 63
+honest_sop_a047_s1           h001_switch=4 all_switch=37 ties={'random': 39} oracle_mismatch=0
+    (None, 'subjective', 'KEEP'): 58
+    (None, 'subjective', 'SWITCH'): 37
+honest_sop_a047_s2           h001_switch=4 all_switch=92 ties={'random': 84} oracle_mismatch=0
+    (None, 'subjective', 'KEEP'): 129
+    (None, 'subjective', 'SWITCH'): 92
+honest_sop_a047_s3           h001_switch=4 all_switch=38 ties={'random': 36} oracle_mismatch=0
+    (None, 'subjective', 'KEEP'): 54
+    (None, 'subjective', 'SWITCH'): 38
+honest_sop_a047_s4           h001_switch=4 all_switch=64 ties={'random': 67} oracle_mismatch=0
+    (None, 'subjective', 'KEEP'): 92
+    (None, 'subjective', 'SWITCH'): 64
+honest_stock_a047_s1         h001_switch=1 all_switch=18 ties={} oracle_mismatch=0
+honest_stock_a047_s2         h001_switch=1 all_switch=2 ties={} oracle_mismatch=0
+honest_stock_a047_s3         h001_switch=1 all_switch=14 ties={} oracle_mismatch=0
+honest_stock_a047_s4         h001_switch=0 all_switch=0 ties={} oracle_mismatch=0

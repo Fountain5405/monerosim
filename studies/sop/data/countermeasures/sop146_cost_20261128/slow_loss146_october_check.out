@@ -1,0 +1,15 @@
+cell | preload | h001 kept/found (lost%) | h002 | attacker-miner | net orphan | tips equal (h1,h2) | chains agree | reorgs h002/net | share reorgs ok/all | decisions
+sop l3 s1 | 994 | 562/565 (0.5%) | 560/575 (2.6%) | 1042/1049 (0.7%) | 0.011 | True (3158,3158) | True | 14/236 | 0/0 | block_KEEP=606 block_SWITCH=236 source=daemon_logs
+stock l3 s1 | 994 | 584/586 (0.3%) | 545/570 (4.4%) | 1014/1017 (0.3%) | 0.014 | True (3137,3137) | True | 22/156 | 0/0 | 
+sop l6 s1 | 994 | 539/541 (0.4%) | 528/591 (10.7%) | 1073/1074 (0.1%) | 0.030 | False (3134,3133) | False | 36/312 | 0/0 | block_KEEP=1110 block_SWITCH=312 source=daemon_logs
+stock l6 s1 | 994 | 594/601 (1.2%) | 567/597 (5.0%) | 953/967 (1.4%) | 0.024 | True (3108,3108) | True | 26/298 | 0/0 | 
+sop l12 s1 | 994 | 619/619 (0.0%) | 440/594 (25.9%) | 1073/1075 (0.2%) | 0.068 | True (3126,3126) | True | 78/459 | 0/0 | block_KEEP=1846 block_SWITCH=459 source=daemon_logs
+stock l12 s1 | 994 | 591/600 (1.5%) | 488/567 (13.9%) | 1064/1090 (2.4%) | 0.051 | True (3137,3137) | True | 54/505 | 0/0 | 
+
+pooled over samples: rule latency | n | h002 lost% pooled [per sample] | h001 | attacker-miner | net orphan | share reorgs
+sop l3 | 1 | 2.6% [2.6] | 0.5% | 0.7% | 0.011 | 0
+stock l3 | 1 | 4.4% [4.4] | 0.3% | 0.3% | 0.014 | 0
+sop l6 | 1 | 10.7% [10.7] | 0.4% | 0.1% | 0.030 | 0
+stock l6 | 1 | 5.0% [5.0] | 1.2% | 1.4% | 0.024 | 0
+sop l12 | 1 | 25.9% [25.9] | 0.0% | 0.2% | 0.068 | 0
+stock l12 | 1 | 13.9% [13.9] | 1.5% | 2.4% | 0.051 | 0

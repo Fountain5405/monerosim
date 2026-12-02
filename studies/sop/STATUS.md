@@ -231,6 +231,26 @@ the October rule and #146 scoring. Data, method and per-seed numbers are in
   - At 12 s #146 scoring costs less than the October rule beyond the seed
     spread (per seed 23.1-25.6 % against 28.2-28.8 %). Which of its two
     changes does that has not been separated.
+  - **Corrected 2026-12-02 (four seeds per arm, and the ablation):** that
+    difference is not resolved. The October rule's seeds 3 and 4 lost 27.9
+    and 22.7 %. Pooled over four seeds, the slow miner lost:
+
+    | path to the slow miner | stock | October rule | #146 scoring | #146's tie rule only |
+    |---|---|---|---|---|
+    | 3 s (inside d) | 3.0 % | 3.8 % | 3.5 % | - |
+    | 6 s | 6.9 % | 11.7 % | 11.2 % | - |
+    | 12 s | 14.7 % | 26.9 % | 24.3 % | 24.6 % |
+
+    - Past d every SoP variant costs the slow miner about 1.6-1.8x stock.
+    - At 12 s the three SoP variants cannot be told apart: October against
+      #146 is 2.6 points, about 1.7 standard errors.
+    - The share-triggered fork choice has no measurable effect: the tie rule
+      alone costs the same as both #146 changes together.
+    - The cost is measured behind a line of relays, the topology that
+      guarantees the relay-chain lateness cascade. Read it as a worst case
+      until a meshed slow-miner cell exists.
+    - Per-seed numbers are in the data directory's README, in "Four seeds
+      per arm and the ablation".
   - The fast miners lose 0.2-0.7 % under either SoP rule, against
     0.4-1.7 % on stock.
   - The network orphan rate at 12 s is 5.0 % on stock, 7.9 % under the
@@ -504,7 +524,8 @@ Shadow (sections 2 and 4):
 - How often real Monero nodes sit behind a run of late relays is not measured.
 - The #146 cost cells have two seeds for stock and the October rule (four
   for #146 scoring), and their slow miner sits at the end of a line of
-  relays.
+  relays. (2026-12-02: now four seeds in every slow arm; the line of relays
+  remains.)
 
 ## Superseded docs
 
