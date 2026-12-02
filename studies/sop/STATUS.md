@@ -112,7 +112,7 @@ and that the choice of MDP solver was not explained.)*
 | revenue MDP | SoP under #146, attacker maximising its share | [pcmdp `sop_revenue.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_revenue.py) |
 | disruption MDP | the same, attacker maximising reorgs of 11+ blocks | [pcmdp `sop_tight.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_tight.py) |
 | bound model | exact window, over-paying caps (too loose so far) | [pcmdp `sop_bound.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_bound.py) |
-| solver | exact policy iteration | [pcmdp `howard.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/howard.py) |
+| solver | policy iteration for average reward (Howard 1960; references below) | [pcmdp `howard.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/howard.py) |
 | exact game | direct simulation of the full rules | [pcmdp `sop_rules.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_rules.py) |
 | race model | a second direct simulation, in this repository | [`studies/sop/scripts/sop_race_model.py`](scripts/sop_race_model.py) |
 | Shadow cells | real monerod with our patches, in a simulated network | [`patches/series`](../../patches/series), [`studies/sop/configs/matrix/`](configs/matrix/) |
@@ -120,13 +120,45 @@ and that the choice of MDP solver was not explained.)*
 
 ### How the MDPs are solved, and why not with MDPtoolbox
 
-- **The solver** is exact average-reward policy iteration (Howard's method),
-  [pcmdp `howard.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/howard.py).
-  - Each step solves the current policy's linear equations exactly (sparse
-    LU) and then changes every state's action to the best one.
-  - It stops when no state's action changes. It has no stopping tolerance.
-  - It maximises a ratio directly: attacker blocks over all blocks, or deep
-    reorgs per block interval.
+- **The solver is policy iteration for the average-reward criterion.**
+  "Howard's method" and "howard" in this file mean this standard textbook
+  algorithm; `howard.py` is only our implementation of it
+  ([pcmdp `howard.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/howard.py)).
+  *(References added 2026-12-02: the file named the method without citing
+  it.)*
+  - References:
+    - R. A. Howard, *Dynamic Programming and Markov Processes* (MIT Press,
+      1960). It introduced policy iteration, including the version for
+      average reward per step.
+    - M. L. Puterman, *Markov Decision Processes: Discrete Stochastic
+      Dynamic Programming* (Wiley, 1994,
+      [doi:10.1002/9780470316887](https://doi.org/10.1002/9780470316887)).
+      Chapter 8 covers the average-reward criterion, with policy iteration
+      for unichain models and relative value iteration (the algorithm
+      MDPtoolbox's `mdp_relative_value_iteration` implements). Chapter 11
+      covers semi-Markov decision processes, where the objective is reward
+      per unit of time: the ratio form used here.
+    - A short description: Wikipedia,
+      [Markov decision process, "Policy iteration"](https://en.wikipedia.org/wiki/Markov_decision_process#Policy_iteration).
+  - What it does. Each state s and action a has a reward r(s, a), a
+    duration d(s, a) and transition probabilities P(s' | s, a). The
+    objective is g = (long-run reward) / (long-run duration): attacker
+    blocks over all blocks, or deep reorgs per block interval. Start from
+    any policy (one action per state) and repeat:
+    1. **Evaluate the policy.** Solve the linear equations
+       h(s) = r(s, a) - g d(s, a) + sum over s' of P(s' | s, a) h(s'),
+       with a the policy's action in s and h(start state) = 0. The unknowns
+       are the policy's ratio g and one relative value h(s) per state. They
+       are solved exactly, by sparse LU factorisation.
+    2. **Improve the policy.** In every state switch to the action that
+       maximises r(s, a) - g d(s, a) + sum over s' of P(s' | s, a) h(s'),
+       keeping the current action on a tie.
+    3. **Stop** when no state's action changed. That policy is optimal and
+       its g is the answer.
+  - It has no stopping tolerance, and it ends after finitely many steps (7
+    to 18 in the #146 solves here). It needs every policy to be able to return to
+    the start state from every state ("unichain"), which holds in these
+    models: giving up or adopting the honest chain returns there.
 - **The published selfish-mining codes use MDPtoolbox**
   (`mdp_relative_value_iteration`), with a bisection on a trial share rho
   (SSZ's method). Its stopping test is an absolute tolerance epsilon,
