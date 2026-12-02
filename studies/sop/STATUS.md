@@ -107,6 +107,24 @@ miners. The attacker has not been run with it yet.)*
       0.41-0.415. It may still come out too loose to say anything, and like
       everything in this section it has one honest miner and no propagation
       delay.
+    - **First runs (2026-12-02): too loose to say anything; being reworked.**
+      - The model (`pcmdp/sop_bound.py` in pow-countermeasure-mdp, not yet
+        pushed) ran on 22 cells: alpha 0.30-0.45, caps of 6 and 8 blocks per
+        side.
+      - Its bound on the attacker's share is 0.68 at alpha 0.30 and 0.96 at
+        0.40, even at caps 8. It certifies no alpha as unprofitable.
+      - The cause is the over-paying step at the caps. After paying the
+        attacker for its future at a cap, the model also restarts it from the
+        best race start, a 48-share lead. From there the next share hits the
+        cap again, so the same future is paid many times. Raising that share
+        cap makes the bound larger (0.62 at 24, 0.90 at 64, alpha 0.30), so
+        bigger runs of this model cannot converge.
+      - A diagnostic run that restarts with no lead gave 0.305 at alpha 0.30
+        and 0.406 at 0.40. That variant is not proved to over-pay, so these
+        are not bounds.
+      - The fix needs a proof that a restart without the lead still credits
+        the attacker at least what the real game gives it. Until then there
+        is no upper bound on #146 revenue.
   - **The tie rule is not the cause (2026-11-23).** The same model under ties
     to the honest chain, the rule of the 2026-11-18 report and search,
     profits by 0.0000 / +0.0003 / +0.0016 / +0.0058 at 0.40 / 0.41 / 0.42 /
