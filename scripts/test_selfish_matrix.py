@@ -1178,3 +1178,36 @@ def test_adopt_nodrop_differs_from_k2_only_in_the_scoring():
         if cfg["agents"][a].get("daemon_options") == {} and "daemon_options" not in twin["agents"][a]:
             del cfg["agents"][a]["daemon_options"]
     assert cfg["agents"] == twin["agents"] and cfg["general"] == twin["general"]
+
+
+def test_sop146_share_announce_72h_two_arms_same_network():
+    """sop146_share_announce_72h (2026-12-03): the revenue follow-up. Two
+    attacker arms (share_announce vs window_stubborn control) on one #146
+    build, alpha 0.40 and 0.45, four seeds. The announce attacker's own daemon
+    runs SoP but not the v9 flags (as in the smoke); every honest/relay/bridge
+    daemon runs both v9 flags; the two arms share the same honest network so
+    they differ only by the attacker."""
+    _, cfgs = _plan_and_build("sop146_share_announce_72h")
+    assert sorted(cfgs) == sorted(f"{arm}_{a}_{s}" for arm in ("announce", "control")
+                                  for a in ("a040", "a045") for s in ("s1", "s2", "s3", "s4"))
+    for cell, cfg in cfgs.items():
+        agents = cfg["agents"]
+        att = agents["attacker-miner"]
+        want = "share_announce" if cell.startswith("announce_") else "window_stubborn"
+        assert att["attributes"]["strategy"] == want, cell
+        # attacker hashrate tracks the alpha token
+        assert att["hashrate"] == (4 if "_a040_" in cell else 4.5), cell
+        assert agents["honest-001"]["hashrate"] == (3 if "_a040_" in cell else 2.75), cell
+        # the attacker's own daemon: SoP on, v9 flags OFF (smoke parity)
+        ad = att["daemon_options"]
+        assert ad.get("sim-share-or-perish") and not ad.get("sim-sop-v9-ties") \
+            and not ad.get("sim-sop-share-fork-choice"), cell
+        # every non-attacker SoP daemon carries both v9 flags
+        for aid, agent in agents.items():
+            if aid == "attacker-miner":
+                continue
+            opts = agent.get("daemon_options") or {}
+            if opts.get("sim-share-or-perish"):
+                assert opts.get("sim-sop-v9-ties") and opts.get("sim-sop-share-fork-choice"), (cell, aid)
+        for need in ("honest-001", "honest-002", "attacker-bridge"):
+            assert (agents[need].get("daemon_options") or {}).get("sim-share-or-perish"), (cell, need)

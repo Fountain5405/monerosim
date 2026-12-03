@@ -1,0 +1,54 @@
+=== matrix table
+[matrix] announce: share 0.035
+[matrix] control: share 0.000
+=== announce provenance
+archived_at: 2026-12-03T18:59:37Z
+monerod: sha256=5bfca635107baa619d5f7aa2bfe3347df12d3276d8f6e4cc745f4146e170bcec mtime=2026-12-03T11:44:33Z
+monerod-sim: sha256=070e19527f311b24cae2b89e13250470c2cf90d6b11efd71d165e0362d2ba554 mtime=2026-12-03T11:49:57Z
+=== announce check (full)
+== archived_runs/20261203_185744_sop146_share_announce_smoke__announce: 34 attack decision(s) at 11 node(s), 22 win(s)
+   NOTE: v<5 SIM-SoP-DEC records seen; run the honest daemons with
+   --sim-sop-share-fork-choice (or --sim-sop-v9-ties) so they log v5
+   monero-attacker-bridge: h=997-998 keep   n_sh=5 l_w1=5 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=532 w_main=1064
+   monero-attacker-bridge: h=1012-1013 keep   n_sh=3 l_w1=2 l_w0=1 unknown=0 a1_on_time=True regime=subjective w_alt=76 w_main=1216
+   monero-attacker-bridge: h=1031-1032 keep   n_sh=4 l_w1=4 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=450 w_main=2550
+   monero-attacker-bridge: h=1046-1047 WIN    n_sh=13 l_w1=13 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1140 w_main=228
+   monero-attacker-bridge: h=1048-1049 keep   n_sh=22 l_w1=21 l_w0=1 unknown=0 a1_on_time=True regime=subjective w_alt=76 w_main=3800
+   monero-attacker-bridge: h=1058-1059 keep   n_sh=8 l_w1=8 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=77 w_main=1078
+   monero-attacker-bridge: h=1066-1067 keep   n_sh=1 l_w1=0 l_w0=1 unknown=0 a1_on_time=True regime=subjective w_alt=154 w_main=1771
+   monero-attacker-bridge: h=1073-1074 keep   n_sh=21 l_w1=21 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1725 w_main=2550
+   monero-attacker-bridge: h=1080-1081 WIN    n_sh=11 l_w1=11 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=975 w_main=450
+   monero-attacker-bridge: h=1082-1083 keep   n_sh=11 l_w1=10 l_w0=1 unknown=0 a1_on_time=True regime=subjective w_alt=75 w_main=1425
+   monero-attacker-bridge: h=1085-1086 keep   n_sh=3 l_w1=3 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=370 w_main=3330
+   monero-attacker-bridge: h=1090-1091 keep   n_sh=20 l_w1=20 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1628 w_main=3404
+   monero-attacker-bridge: h=1097-1098 keep   n_sh=3 l_w1=3 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=365 w_main=2628
+   monero-attacker-bridge: h=1104-1105 keep   n_sh=1 l_w1=0 l_w0=1 unknown=0 a1_on_time=True regime=subjective w_alt=146 w_main=1898
+   monero-honest-001: h=1046-1047 WIN    n_sh=13 l_w1=13 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1140 w_main=228
+   monero-honest-001: h=1080-1081 WIN    n_sh=11 l_w1=11 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=975 w_main=450
+   monero-honest-002: h=1046-1047 WIN    n_sh=13 l_w1=13 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1140 w_main=228
+   monero-honest-002: h=1080-1081 WIN    n_sh=11 l_w1=11 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=975 w_main=450
+   monero-monero-seed-001: h=1046-1047 WIN    n_sh=13 l_w1=13 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1140 w_main=228
+   monero-monero-seed-001: h=1080-1081 WIN    n_sh=11 l_w1=11 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=975 w_main=450
+   monero-monero-seed-002: h=1046-1047 WIN    n_sh=13 l_w1=13 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1140 w_main=228
+   monero-monero-seed-002: h=1080-1081 WIN    n_sh=11 l_w1=11 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=975 w_main=450
+   monero-monero-seed-003: h=1046-1047 WIN    n_sh=13 l_w1=13 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1140 w_main=228
+   monero-monero-seed-003: h=1080-1081 WIN    n_sh=11 l_w1=11 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=975 w_main=450
+   monero-monero-seed-004: h=1046-1047 WIN    n_sh=13 l_w1=13 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1140 w_main=228
+   monero-monero-seed-004: h=1080-1081 WIN    n_sh=11 l_w1=11 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=975 w_main=450
+   monero-monero-seed-005: h=1046-1047 WIN    n_sh=13 l_w1=13 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1140 w_main=228
+   monero-monero-seed-005: h=1080-1081 WIN    n_sh=11 l_w1=11 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=975 w_main=450
+   monero-monero-seed-006: h=1046-1047 WIN    n_sh=13 l_w1=13 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1140 w_main=228
+   monero-monero-seed-006: h=1080-1081 WIN    n_sh=11 l_w1=11 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=975 w_main=450
+   monero-relay-001: h=1046-1047 WIN    n_sh=13 l_w1=13 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1140 w_main=228
+   monero-relay-001: h=1080-1081 WIN    n_sh=11 l_w1=11 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=975 w_main=450
+   monero-relay-002: h=1046-1047 WIN    n_sh=13 l_w1=13 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=1140 w_main=228
+   monero-relay-002: h=1080-1081 WIN    n_sh=11 l_w1=11 l_w0=0 unknown=0 a1_on_time=True regime=subjective w_alt=975 w_main=450
+== total: 34 decision(s), 22 win(s)
+=== control check (full)
+== archived_runs/20261203_185744_sop146_share_announce_smoke__control: 0 attack decision(s) at 0 node(s), 0 win(s)
+   NOTE: v<5 SIM-SoP-DEC records seen; run the honest daemons with
+   --sim-sop-share-fork-choice (or --sim-sop-v9-ties) so they log v5
+== total: 0 decision(s), 0 win(s)
+=== run dirs
+archived_runs/20261203_185744_sop146_share_announce_smoke__announce
+archived_runs/20261203_185744_sop146_share_announce_smoke__control
