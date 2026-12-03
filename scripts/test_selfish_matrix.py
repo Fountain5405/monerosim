@@ -1178,3 +1178,37 @@ def test_adopt_nodrop_differs_from_k2_only_in_the_scoring():
         if cfg["agents"][a].get("daemon_options") == {} and "daemon_options" not in twin["agents"][a]:
             del cfg["agents"][a]["daemon_options"]
     assert cfg["agents"] == twin["agents"] and cfg["general"] == twin["general"]
+
+
+def test_sop146_attack_spec_changes_only_the_rule():
+    """sop146_attack_72h (2026-12-03): the October PARAM_STUBBORN attacker of
+    sop_v4_param_72h, knobs unchanged, on the October rule (sop) and on #146 v9
+    scoring (sop146). Every SoP daemon in a sop146 cell carries both #146 flags,
+    none in a sop cell does, and the two arms run the same daemons."""
+    _, cfgs = _plan_and_build("sop146_attack_72h")
+    _, ref = _plan_and_build("sop_v4_param_72h")
+    assert sorted(cfgs) == sorted(f"share_{cm}_{a}_{s}" for cm in ("sop", "sop146")
+                                  for a in ("a045", "a047") for s in ("s1", "s2", "s3"))
+    for a in ("a045", "a047"):
+        for s in ("s1", "s2", "s3"):
+            r = ref[f"share_sop2_param_{a}_{s}"]["agents"]
+            for cm in ("sop", "sop146"):
+                agents = cfgs[f"share_{cm}_{a}_{s}"]["agents"]
+                assert agents["attacker-miner"]["attributes"] == r["attacker-miner"]["attributes"]
+                assert {k: v.get("hashrate") for k, v in agents.items()} == \
+                       {k: v.get("hashrate") for k, v in r.items()}
+    for cell, cfg in cfgs.items():
+        v9 = cell.startswith("share_sop146_")
+        sop_daemons = set()
+        for aid, agent in cfg["agents"].items():
+            opts = agent.get("daemon_options") or {}
+            if not opts.get("sim-share-or-perish"):
+                continue
+            sop_daemons.add(aid)
+            assert opts.get("sim-sop-w") == 16, (cell, aid)
+            assert bool(opts.get("sim-sop-v9-ties")) == v9, (cell, aid)
+            assert bool(opts.get("sim-sop-share-fork-choice")) == v9, (cell, aid)
+        twin = cell.replace("share_sop146_", "share_sop_") if v9 else cell
+        assert {"attacker-miner", "honest-001", "honest-002", "attacker-bridge"} <= sop_daemons
+        assert sop_daemons == {aid for aid, a in cfgs[twin]["agents"].items()
+                               if (a.get("daemon_options") or {}).get("sim-share-or-perish")}
