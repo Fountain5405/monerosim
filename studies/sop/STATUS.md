@@ -28,6 +28,22 @@ How this file is ordered:
 Terms, symbols, the solver and the statistics are defined in the next
 section. Paths and commits in this file are links to their sources.
 
+**Corrections after an independent review (2026-12-03).** An AI agent we ran
+(not an external review) checked this file against its data and against
+#146's text: [`studies/sop/docs/20261202_independent_review.md`](docs/20261202_independent_review.md).
+Its findings that we checked and accept are marked "2026-12-03" where they
+apply. The main ones:
+- The models and the "exact game" do not play #146's full rules. Like
+  tevador's appendix simulator, they allow no reveal inside the 32-object
+  window. #146's text only changes the scoring function there, and a node
+  can still switch chains. Attacks that act inside the window are not
+  modelled; they could only help the attacker.
+- The revenue threshold is one-sided: "at most 0.415", not "between 0.41
+  and 0.415".
+- The deep-reorg figures are for no network delay and one honest node.
+- The solver has a small improvement threshold (1e-12), so its deep-reorg
+  rates at alpha 0.10-0.15 are not certified.
+
 ## Notation, terms and methods
 
 *(Added 2026-12-02, after Rucknium's comments that terms and notation were
@@ -47,6 +63,9 @@ and that the choice of MDP solver was not explained.)*
   that mines on the attacker's block when two blocks tie
   ([Sapirshtein, Sompolinsky and Zohar 2016](https://arxiv.org/abs/1507.06183),
   "SSZ"). SoP has no gamma: its rules decide every tie.
+  *(2026-12-03: true of the models, which have no delay. With delay, which
+  block a node saw first matters again; section 4's "network advantage" is
+  that effect.)*
 - **Work object**: a block or a workshare. In the models every work object a
   miner finds is a block with probability 1/w and a workshare otherwise.
   **w = 16**.
@@ -57,6 +76,30 @@ and that the choice of MDP solver was not explained.)*
 - **K = 3** and **the window**: #146 lets no branch replace the main chain
   until the branch has (K - 1) w = 32 work objects of weight past its first
   block. "The window" is that requirement.
+  - **Corrected 2026-12-03:** that is the rule of the models, not of #146's
+    text. #146 (section 5) uses the 32-object count only to choose how
+    chains are scored. While no candidate chain has 32 work objects above
+    the first block after the fork point, a node scores "subjectively":
+    - a block weighs 0 if the node saw it more than d after the reference
+      time of its height (the time the node first put a block of that
+      height on its main chain);
+    - a share inside a block counts only if the node saw the share more
+      than d before that reference time;
+    - shares not yet in a block weigh 0.
+
+    The node still switches to the chain with the higher score. Once a
+    chain passes 32 objects, every work object counts ("objective"
+    scoring).
+  - An attacker that publishes nothing until it reveals has every block at
+    a contested height late, so it cannot win inside the window. That is
+    the attacker tevador's appendix simulator plays, and the models copied
+    the simulator's test: no reveal until one side has 32 objects past its
+    first block. "The window" in this file means that test.
+  - Not modelled: an attacker that acts inside the window, for example by
+    releasing a pre-mined block within d of the honest block at its height.
+    Whether its earlier shares can then be made to count is an open
+    question for tevador (draft:
+    [`studies/sop/docs/20261203_mrl146_question_draft.md`](docs/20261203_mrl146_question_draft.md)).
 - **d**: the lateness delay. A node gives weight 0 to a block that it first
   saw more than d after the block it competes with. d = 5 s in the Shadow
   cells unless stated.
@@ -99,6 +142,12 @@ and that the choice of MDP solver was not explained.)*
   ([pcmdp `sop_rules.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_rules.py))
   and the **race model** ([`studies/sop/scripts/sop_race_model.py`](scripts/sop_race_model.py)). What a
   policy earns in replay is what is reported.
+  *(Corrected 2026-12-03: "the full rules" should read "the rules as the
+  appendix simulator plays them" (see the window above). The two simulations
+  were written separately, but they share one reading of #146: pcmdp's
+  `sop_rules.py` was copied from this repository's `sop_mdp.py`, which
+  restates the race model's rules. Their agreement checks the
+  implementations, not the reading.)*
 - **Seed**: one independent run with its own random-number seed.
   - A race-model seed is one run of 2000 simulated days (1.44 million
     blocks, 23 million work objects).
@@ -113,7 +162,7 @@ and that the choice of MDP solver was not explained.)*
 | disruption MDP | the same, attacker maximising reorgs of 11+ blocks | [pcmdp `sop_tight.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_tight.py) |
 | bound model | exact window, over-paying caps (too loose so far) | [pcmdp `sop_bound.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_bound.py) |
 | solver | policy iteration for average reward (Howard 1960; references below) | [pcmdp `howard.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/howard.py) |
-| exact game | direct simulation of the full rules | [pcmdp `sop_rules.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_rules.py) |
+| exact game | direct simulation of the rules as the appendix simulator plays them (no reveal inside the window; corrected 2026-12-03) | [pcmdp `sop_rules.py`](https://github.com/Fountain5405/pow-countermeasure-mdp/blob/main/pcmdp/sop_rules.py) |
 | race model | a second direct simulation, in this repository | [`studies/sop/scripts/sop_race_model.py`](scripts/sop_race_model.py) |
 | Shadow cells | real monerod with our patches, in a simulated network | [`patches/series`](../../patches/series), [`studies/sop/configs/matrix/`](configs/matrix/) |
 | slow-miner loss | lost blocks per miner from a cell's logs | [`studies/sop/data/countermeasures/sop146_cost_20261128/slow_loss146.py`](data/countermeasures/sop146_cost_20261128/slow_loss146.py) |
@@ -163,6 +212,19 @@ and that the choice of MDP solver was not explained.)*
     to 18 in the #146 solves here). It needs every policy to be able to return to
     the start state from every state ("unichain"), which holds in these
     models: giving up or adopting the honest chain returns there.
+  - **Corrected 2026-12-03:** it has no convergence tolerance, but it does
+    have a threshold: a state's action changes only when the new action is
+    better by more than 1e-12 (the improvement test in `howard.py`).
+    - The independent review bounds the effect on a rate at 3.2e-11 per
+      block interval (its derivation; we have not checked it).
+    - That is negligible for the revenue results and for deep-reorg rates
+      at alpha 0.25 and above, and about 3 % of the rate at 0.20.
+    - It is larger than the rates at alpha 0.15 (1.5e-11) and 0.10
+      (8.6e-18). Those two rates are not certified optimal. This is the
+      weakness described for MDPtoolbox below, at a much smaller scale.
+    - The unichain condition holds for the policies the solver visited.
+      Nothing checks it for every policy (a policy that always holds never
+      returns to the start state).
 - **The published selfish-mining codes use MDPtoolbox**
   (`mdp_relative_value_iteration`), with a bisection on a trial share rho
   (SSZ's method). Its stopping test is an absolute tolerance epsilon,
@@ -268,6 +330,21 @@ miners. The attacker has not been run with it yet.)*
   (2026-11-22).** Without SoP the optimal attacker needs 0.329 in the same
   setting (Sapirshtein, Sompolinsky and Zohar 2016, gamma 0), so SoP raises
   the bar by about 0.08.
+  - **Corrected 2026-12-03: the evidence is one-sided.** It shows that an
+    attacker can profit at alpha 0.415, so the threshold is **at most
+    0.415**. It does not show that no attacker profits below 0.41: 0.41 is
+    only where the best policy found stops being distinguishable from zero.
+    - SoP raises the bar by **at most about 0.085**, in a model with one
+      honest miner, no delay and no attacks inside the window.
+    - "Between 0.41 and 0.415" and "0.41-0.415" elsewhere in this file mean
+      this one-sided statement.
+    - The independent review adds two cautions on the statistics below (not
+      re-run yet). The gain is measured against alpha, not against an honest
+      run on the same seed, so most of the seed-to-seed spread is luck that
+      a paired comparison would remove. And seeds 1-3, the only ones run at
+      0.415, sit 0.0002-0.0003 above the nine-seed means at 0.40 and 0.41,
+      so +0.0011 is nearer +0.0009 and "4.3 times its standard error"
+      overstates it.
   - What the best replayed policy at each alpha earns minus alpha (share of
     the main chain):
 
@@ -352,6 +429,10 @@ miners. The attacker has not been run with it yet.)*
       - The fix needs a proof that a restart without the lead still credits
         the attacker at least what the real game gives it. Until then there
         is no upper bound on #146 revenue.
+      - *2026-12-03:* a bound from this model would bound the appendix
+        simulator's game, not #146, because the model allows no reveal
+        inside the window ("the window" under Notation). The bound work
+        has to be re-scoped once that question is settled.
   - **The tie rule is not the cause (2026-11-23).** The same model under ties
     to the honest chain, the rule of the 2026-11-18 report and search,
     profits by 0.0000 / +0.0003 / +0.0016 / +0.0058 at 0.40 / 0.41 / 0.42 /
@@ -399,6 +480,24 @@ miners. The attacker has not been run with it yet.)*
 
   - SoP cuts these reorgs 23,000x at alpha 0.25, 970x at 0.33, 28x at 0.40
     and 2.7x at 0.45 (Nakamoto values from the plan doc's SoP table). That is the largest cut of any countermeasure here.
+  - **Scope (added 2026-12-03).**
+    - These are model rates with no network delay and one honest node. An
+      outside simulator's comment on #146 (written before v9) reports that
+      delay multiplies SoP's rate of 10+ block reorgs 4.5-fold at 1 s and
+      81-fold at 3 s. At 3 s that would turn 970x into about 12x.
+    - The same comment reports reorgs of 10+ blocks with no attacker at all
+      under SoP, at 0.13 to 3.9 per year for mean delays of 3 to 10 s (the
+      3 s figure rests on one event), and none under Nakamoto or PoP.
+    - "The largest cut" compares SoP without delay with the other schemes
+      in their own reference models.
+    - Below alpha 0.38 the rates rest on the model alone: a
+      20-million-object replay would count too few reorgs to check them.
+    - The "one per" times count 2 minutes per block found. Monero's
+      difficulty adjusts to the main chain, so blocks are found faster by
+      up to 1 / (1 - alpha), and the times would be shorter by up to 1.3x
+      at alpha 0.25 and 1.8x at 0.45. Not recomputed. The ratio to Nakamoto
+      is roughly unaffected.
+    - MRL's discussion counts reorgs of 10+ blocks; this file counts 11+.
   - **The tie rule barely matters for this attacker.** v9's rates are within
     0-2 % of giving every tie to the honest chain (2026-11-18 runs): 0.00 %
     up to alpha 0.25, +0.08 % at 0.33, +1.3 % at 0.40, +2.0 % at 0.45. v8's
@@ -577,6 +676,11 @@ the October rule and #146 scoring. Data, method and per-seed numbers are in
     peers for 24 h. With the bans removed (`--sim-no-drop-score`) there is
     no partition, but the attacker takes 0.991 of the single chain.
   - SoP needs a flag day.
+    *(Corrected 2026-12-03: stronger than its evidence. In our 14-node
+    cells, with an attacker at alpha 0.30 or 0.45, one or two seeds per
+    cell and the October rule, partial adoption was worse than either end.
+    It has not been tested below 0.30, in larger networks, or under #146's
+    current rules.)*
   - *Note 2026-12-02:* these cells ran our daemon's reading of #146's
     2026-10-20 revision (no pending shares at a reveal, random ties) in
     14-node networks. They have not been rerun under #146's current rules.
@@ -595,6 +699,11 @@ the October rule and #146 scoring. Data, method and per-seed numbers are in
   gap between the two nodes has a median of 25 ms, a p90 of 39 ms and a p99
   of 946 ms, so most blocks arrive far inside d = 5 s. How often a real node
   sits behind a run of late relays is not measured.
+  *(Corrected 2026-12-03: the two nodes are on one LAN. Two neighbours
+  receive a block at nearly the same moment however long it took to reach
+  them, so this is a lower bound on the network's spread, not a measurement
+  of it, as the source record says. It does not show that most blocks
+  arrive inside d across the network.)*
 
 ## 3. Every countermeasure in one MDP framework
 
@@ -678,6 +787,7 @@ from the same simulations are in section 2.
   - Under SoP the classic Eyal-Sirer miner never earns more than its
     hashrate.
   - Under #146's current rules the threshold is 0.41-0.415 (section 1).
+    *(2026-12-03: at most 0.415; see the correction there.)*
 - **Network advantage.** When the honest path is slower than d, SoP loses
   0.03-0.21 of protection. It still beats the stock rule by 0.15-0.2 below
   alpha 0.45, and ties it at 0.45.
@@ -755,6 +865,10 @@ from the same simulations are in section 2.
 ## Limits
 
 Models (sections 1, 3 and 5):
+- *(2026-12-03)* The models allow no reveal inside #146's window, as the
+  appendix simulator does. #146's text allows a chain switch there. Attacks
+  inside the window are not modelled, so every model threshold here is an
+  upper limit on the true threshold.
 - One honest miner and no propagation delay. An independent simulator on #146
   finds that delay multiplies SoP's rate of 10+ reorgs 4.5-fold at 1 s and
   81-fold at 3 s.
@@ -812,6 +926,7 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
 
 - Telling MRL that the 2026-11-18 report's SoP threshold (0.456) is
   superseded by 0.41-0.415.
+  *(2026-12-03: by "at most 0.415".)*
 - An upper bound on the attacker's revenue under #146 (a tighter model of the
   window), and more than one honest miner in the models. *(2026-12-02: the
   owner approved the upper bound; it is being built, section 1.)*
@@ -825,6 +940,13 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
 - A block-granular MDP for a tight bound.
 - A relay-fix experiment: forward competing tip blocks whatever the local
   fork choice.
+  *(2026-12-02: built as `--sim-relay-received-alt-blocks`
+  ([`studies/sop/patches/monero-sim-relay-received-alt.patch`](patches/monero-sim-relay-received-alt.patch));
+  24 slow-miner cells are running.)*
+- *(2026-12-03)* Asking tevador whether shares announced on an alternate
+  chain before their block are meant to count inside the window, and
+  modelling attacks inside the window. Draft question:
+  [`studies/sop/docs/20261203_mrl146_question_draft.md`](docs/20261203_mrl146_question_draft.md).
 - The attacker agent's tie reaction (polling to block notifications).
 - A transaction-load cell for the first-seen knob.
 - Multi-node arrival data from the stressnet monitoring hub.
@@ -846,3 +968,7 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
   `--sim-sop-share-fork-choice` and decision log v5
   ([`studies/sop/docs/20260930_sop_conformance.md`](docs/20260930_sop_conformance.md)). An unflagged build
   passed stock equivalence on 2026-11-30.
+- *2026-12-02:* [`patches/series`](../../patches/series) has 18 patches. The relay patch
+  ([`studies/sop/patches/monero-sim-relay-received-alt.patch`](patches/monero-sim-relay-received-alt.patch),
+  sha256 `8858ecd5...`, 8836e6ba) adds `--sim-relay-received-alt-blocks`. An
+  unflagged build passed stock equivalence on 2026-12-02.
