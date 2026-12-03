@@ -430,7 +430,7 @@ def test_run_iteration_pulls_islands_before_strategy_decision():
     a, i1, _ = _make_island_agent()
     calls = []
 
-    def fake_update(pub, priv, branch_weights=None):
+    def fake_update(pub, priv, branch_weights=None, now_ms=None):
         calls.append(("strategy", pub, priv))
         return ReleaseDecision()
 

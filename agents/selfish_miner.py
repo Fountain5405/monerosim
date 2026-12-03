@@ -147,8 +147,16 @@ Attributes (via --attributes KEY VALUE):
                         latter counts objects above each branch's first
                         block and fires when either branch passes
                         window_objects (2026-10-16).
+    announce_wait_ms    share_announce (2026-12-03): the wall-clock gap in ms
+                        between releasing the fork block A1 and releasing A2,
+                        the block that embeds the shares announced as MRL
+                        #146 2.3 alternate workshares in between (default
+                        6000; must exceed the network's d, 5 s in the cells,
+                        so every node has seen each share more than d before
+                        A2 -- only then does l_w = 1 make them count).
 """
 import logging
+import time
 
 from agents.autonomous_miner import AutonomousMinerAgent
 from agents.monero_rpc import MoneroRPC, RPCError
@@ -231,9 +239,15 @@ class SelfishMinerAgent(AutonomousMinerAgent):
         self.use_honest_shares = str(self.attributes.get("use_honest_shares", "false")).strip().lower() in ("1", "true", "yes")
         self.tip_shares = str(self.attributes.get("tip_shares", "false")).strip().lower() in ("1", "true", "yes")
         self.count_own_tip_shares = str(self.attributes.get("count_own_tip_shares", "true")).strip().lower() in ("1", "true", "yes")
+        self.announce_wait_ms = int(self.attributes.get("announce_wait_ms", "6000") or 6000)   # share_announce only
         if self.give_up_objects >= 0 and self.weigh != "sop":
             raise ValueError(f"give_up_objects needs weigh 'sop', got weigh {self.weigh!r}")
         self._tip_delivery = None
+        # share_announce (2026-12-03): every registry node's RPC (the 2.3
+        # delivery fan-out) and the in-flight announcement job
+        self._announce_rpcs = []
+        self._announce_connected_ids = set()
+        self._announce_job = None
         self._hs_tip = None            # miner tip whose shares _hs_sent covers (use_honest_shares)
         self._hs_sent = set()          # share ids already handed to the miner on _hs_tip
         self._hs_submitted = 0         # honest shares handed to the miner, in all
@@ -292,6 +306,7 @@ class SelfishMinerAgent(AutonomousMinerAgent):
             "reveal_depth": int(attributes.get("reveal_depth", "1") or 1),            # param_stubborn only (R)
             "block_deficit": int(attributes.get("block_deficit", "0") or 0),          # param_stubborn only (B)
             "hold_shares": int(attributes.get("hold_shares", "0") or 0),              # param_stubborn only (Z)
+            "announce_wait_ms": int(attributes.get("announce_wait_ms", "6000") or 6000),  # share_announce only
         }
 
     def _ensure_strategy(self, start_height: int) -> None:
@@ -308,7 +323,8 @@ class SelfishMinerAgent(AutonomousMinerAgent):
                                             alpha=self.alpha,
                                             publish_lead=self.publish_lead, reveal_margin=self.reveal_margin,
                                             reveal_depth=self.reveal_depth, block_deficit=self.block_deficit,
-                                            hold_shares=self.hold_shares)
+                                            hold_shares=self.hold_shares,
+                                            announce_wait_ms=self.announce_wait_ms)
             if self.strategy.name == "param_stubborn":
                 s = self.strategy
                 self.logger.info(f"param_stubborn: G={s.give_up_objects} L={s.publish_lead} M={s.reveal_margin} "
@@ -486,6 +502,96 @@ class SelfishMinerAgent(AutonomousMinerAgent):
                     self._share_rpc_failed(f"submit tip share {s.get('id')}", e)
         self.logger.info(f"tip shares: published {len(shares)} on {job['tip'][:12]} ({sent} submissions)")
         self._tip_delivery = None
+
+    def _connect_announce_targets(self) -> None:
+        """share_announce (MRL #146 2.3): connect to EVERY agent in the shared
+        registry except this attacker and its islands. An alternate workshare
+        is accepted but never relayed, so no other node forwards it: the
+        attacker must deliver each share to each honest node itself."""
+        registry = self.read_shared_state("agent_registry.json") or {}
+        for agent in registry.get("agents", []):
+            aid = agent.get("id")
+            if not aid or aid in self._announce_connected_ids:
+                continue
+            if aid == self.agent_id or aid in self.island_agent_ids:
+                continue
+            host, port = agent.get("ip_addr"), agent.get("daemon_rpc_port")
+            if host and port:
+                self._announce_rpcs.append(MoneroRPC(host, int(port)))
+                self._announce_connected_ids.add(aid)
+                self.logger.info(f"announce target connected: {aid} at {host}:{port}")
+
+    def _start_share_announce(self, fork: int) -> None:
+        """The strategy released the fork block A1 only: begin announcing the
+        shares withheld on A1 to every registry node. A1 is later submitted to
+        each target DIRECTLY, before that node's shares, because a share whose
+        parent is unknown at the node is dropped before its first-seen time is
+        stamped (sim_add_workshare checks the parent first) -- a share that
+        lost its timestamp that way would first be seen inside A2 and never
+        count (l_w = 0) there."""
+        try:
+            blk = self.daemon_rpc.get_block(height=fork)
+            blob = blk.get("blob")
+            tip = self._block_hash(blk)
+        except RPCError as e:
+            self.logger.warning(f"share_announce: read A1 at {fork}: {e}")
+            return
+        if not blob or not tip:
+            self.logger.warning(f"share_announce: A1 at {fork} came back without a blob/hash")
+            return
+        self._announce_job = {"fork": int(fork), "tip": tip, "height": int(fork) + 1,
+                              "a1_blob": blob, "a1_sent": set(), "done": {}, "logged": False}
+        self.logger.info(f"share_announce: A1 {tip[:12]} released at {fork}; announcing its "
+                         f"shares to every registry node (relay off)")
+
+    def _pump_share_announce(self) -> None:
+        """Deliver A1 and the shares pooled on it to every announce target,
+        retrying failures on later ticks. The share list is re-read each tick
+        (the miner keeps finding shares on A1's tip while it looks for A2, and
+        A2 embeds whatever was pooled locally when it was built); the job ends
+        when the strategy advances past A1 (run_iteration drops it), not when
+        a pass completes. A submission that returns without raising counts as
+        delivered: `fresh` means the node pooled the share, non-fresh means it
+        had already seen it (duplicate id or a taken slot), which is equally
+        fine -- what matters is that the first-seen stamp exists at that node.
+        With relay left off, nobody forwards the share: 2.3 semantics."""
+        job = self._announce_job
+        if not job:
+            return
+        if not self._announce_rpcs:
+            self._connect_announce_targets()
+            if not self._announce_rpcs:
+                return          # registry not written yet; retry next tick
+        try:
+            shares = self.daemon_rpc.sim_get_workshares(prev_id=job["tip"], min_height=job["height"])
+        except RPCError as e:
+            self._share_rpc_failed("read the withheld shares", e)
+            return
+        pending = 0
+        for i, rpc in enumerate(self._announce_rpcs):
+            if i not in job["a1_sent"]:
+                try:
+                    rpc.submit_block(job["a1_blob"])
+                except RPCError as e:
+                    self.logger.debug(f"share_announce: A1 to node {i}: {e}")
+                    pending += 1
+                    continue    # its shares would be dropped unstamped; retry both next tick
+                job["a1_sent"].add(i)
+            done = job["done"].setdefault(i, set())
+            for s in shares:
+                sid = s.get("id")
+                if sid in done:
+                    continue
+                try:
+                    rpc.sim_submit_workshare(s["blob"], int(s.get("height", job["height"])), relay=False)
+                    done.add(sid)
+                except RPCError as e:
+                    self._share_rpc_failed(f"announce share {sid} to node {i}", e)
+                    pending += 1
+        if not pending and not job["logged"]:
+            self.logger.info(f"share_announce: A1 + {len(shares)} share(s) delivered to "
+                             f"{len(self._announce_rpcs)} node(s) on {job['tip'][:12]} (so far)")
+            job["logged"] = True
 
     def _lookup_agents(self, agent_ids, connected_ids, rpcs, what: str) -> None:
         """Resolve agent ids to RPC endpoints from the shared registry,
@@ -1110,7 +1216,10 @@ class SelfishMinerAgent(AutonomousMinerAgent):
                 return self._reaction_interval_s()
 
         # 5. Strategy decision first: forward_to (below) depends on it.
-        decision = self.strategy.update(pub_height, priv_height, branch_weights=self._branch_weights)
+        #     now_ms (2026-12-03) drives share_announce's wall-clock wait
+        #     between releasing A1 and releasing A2; other strategies ignore it.
+        decision = self.strategy.update(pub_height, priv_height, branch_weights=self._branch_weights,
+                                         now_ms=int(time.time() * 1000))
         if self.strategy.name in ("learned", "param_stubborn") and self.strategy.last_learned is not None:
             obs, key, act, stored = self.strategy.last_learned
             self.strategy.last_learned = None
@@ -1121,7 +1230,7 @@ class SelfishMinerAgent(AutonomousMinerAgent):
                                  f"fallback={self.strategy.fallback_decisions} "
                                  f"clipped={self.strategy.clipped_decisions} "
                                  f"suppressed_reveals={self.strategy.suppressed_reveals}")
-        if (self.strategy_name in ("window_stubborn", "deep_hunt", "learned", "param_stubborn")
+        if (self.strategy_name in ("window_stubborn", "deep_hunt", "learned", "param_stubborn", "share_announce")
                 and decision.release_to is not None
                 and pub_height >= self.strategy.start_height):   # warm-up publishes everything
             fork = decision.release_from
@@ -1139,6 +1248,28 @@ class SelfishMinerAgent(AutonomousMinerAgent):
         if self.reject_aware and decision.adopt_public:
             if self._concede(priv_height, "strategy conceded"):
                 return self._reaction_interval_s()
+
+        # 5c. share_announce (MRL #146 2.3): the strategy released the fork
+        #     block ONLY -- A1, within d of the honest block at that height.
+        #     Start the announcement of the shares withheld on A1 to every
+        #     registry node, as alternate workshares nobody relays. The
+        #     release_from == release_to shape is unique to this strategy's
+        #     trigger tick (a full reveal releases from..priv-1, a hold
+        #     releases nothing), and the start-height gate keeps warm-up
+        #     publishes out.
+        if (self.strategy_name == "share_announce" and decision.release_to is not None
+                and decision.release_to == decision.release_from
+                and pub_height >= self.strategy.start_height):
+            self._start_share_announce(decision.release_from)
+
+        # 5d. Pump the in-flight announcement (A1 first, then its shares, per
+        #     node, retrying failures) until the strategy advances past A1
+        #     (the A2 reveal or a concession moved the fork): after that,
+        #     later shares on A1's tip cannot be embedded in A2 anymore.
+        if self._announce_job and self.strategy and self.strategy.fork > self._announce_job["fork"]:
+            self._announce_job = None
+        if self._announce_job:
+            self._pump_share_announce()
 
         # 6. Forward honest blocks into the offline miner (reorg-aware, capped
         #    by decision.forward_to). Island mode (v13) additionally caps the

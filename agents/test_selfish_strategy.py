@@ -667,3 +667,145 @@ def test_learned_clips_out_of_range_observations(tmp_path):
     s.fork = 100
     d = s.update(pub_height=101, priv_height=101, branch_weights=lambda f, p, q: (300, 300, 1, 0, 0, 300, 100, 1))
     assert d.adopt_public is True and s.clipped_decisions == 1
+
+
+# --- share_announce (2026-12-03): the MRL #146 2.3 alternate-workshare attack --
+# Timeline: withhold A1 -> shares -> A2; on the first honest block at the fork
+# height release A1 ONLY (the agent then announces the shares, relay off),
+# wait announce_wait_ms of wall clock, then release A2 and everything above.
+
+def _sa(**kw):
+    return SelfishStrategy("share_announce", start_height=10, **kw)
+
+
+def test_share_announce_holds_while_honest_idle():
+    s = _sa()
+    d = s.update(pub_height=10, priv_height=12)          # a=2, h=0
+    assert d.release_to is None and d.adopt_public is False and d.forward_to == 10
+    assert s.fork == 10 and s.announce_state == "armed"
+
+
+def test_share_announce_trigger_releases_a1_only():
+    s = _sa()
+    s.update(10, 12)                                     # withhold
+    d = s.update(11, 12, now_ms=100000)                  # h=1: release A1 only
+    assert d.release_to == d.release_from == 10          # exactly the fork block
+    assert d.adopt_public is False and d.forward_to == 10  # miner keeps building privately
+    assert s.announce_state == "announced" and s.announced_at_ms == 100000
+    assert s.fork == 10                                  # fork unmoved: A2 is still withheld
+
+
+def test_share_announce_holds_a2_until_the_wait_elapses():
+    s = _sa()                                            # announce_wait_ms 6000
+    s.update(10, 12)
+    s.update(11, 12, now_ms=100000)                      # trigger at t=100000
+    d = s.update(11, 13, now_ms=105999)                  # a=3 (A2 exists), 5999 ms: hold
+    assert d.release_to is None and d.adopt_public is False and d.forward_to == 10
+    d = s.update(11, 13, now_ms=106000)                  # 6000 ms: reveal A2 and above
+    assert d.release_from == 10 and d.release_to == 12
+    assert d.adopt_public is False and d.forward_to is None
+    assert s.fork == 13 and s.announce_state == "armed" and s.announced_at_ms is None
+
+
+def test_share_announce_waits_for_a2_even_after_the_wait():
+    # a == 1 at the trigger (no A2 yet): A1 is released, the announcement runs,
+    # but the reveal needs a second private block whenever it is found.
+    s = _sa()
+    s.update(10, 11)                                     # a=1, h=0
+    d = s.update(11, 11, now_ms=100000)                  # trigger: A1 only
+    assert d.release_to == d.release_from == 10
+    d = s.update(11, 11, now_ms=200000)                  # long past the wait, still a=1
+    assert d.release_to is None and d.forward_to == 10
+    d = s.update(11, 12, now_ms=200001)                  # A2 found (wait already elapsed)
+    assert d.release_to == 11 and s.fork == 12
+
+
+def test_share_announce_without_a_clock_reveals_on_heights_alone():
+    # now_ms=None (the clockless test path): no wait, reveal as soon as a >= 2.
+    s = _sa()
+    s.update(10, 12)
+    d = s.update(11, 12)                                 # trigger without a clock
+    assert d.release_to == d.release_from == 10
+    d = s.update(11, 13)                                 # a=3: reveal immediately
+    assert d.release_to == 12 and s.fork == 13
+
+
+def test_share_announce_gives_up_when_honest_pulls_ahead_during_the_wait():
+    s = _sa()                                            # give_up_depth 2
+    s.update(10, 12)
+    s.update(11, 12, now_ms=100000)                      # trigger (a=2, h=1)
+    d = s.update(12, 13, now_ms=101000)                  # a=3, h=2, pub-priv==-1: hold
+    assert d.release_to is None and d.adopt_public is False
+    d = s.update(15, 13, now_ms=102000)                  # pub-priv == 2: concede
+    assert d.adopt_public is True and d.release_to is None and d.forward_to is None
+    assert s.fork == 15 and s.announce_state == "armed"
+
+
+def test_share_announce_ignores_a_transient_read_below_the_fork():
+    # After a reveal the bridge can briefly report a height below the new fork
+    # (mid-reorg read). h < 0 must not re-trigger an A1-only release.
+    s = _sa()
+    s.update(10, 12)
+    s.update(11, 12, now_ms=100000)                      # trigger
+    s.update(11, 13, now_ms=106000)                      # reveal; fork -> 13
+    d = s.update(11, 15, now_ms=107000)                  # bridge still at 11: h = -2
+    assert d.release_to is None and d.adopt_public is False and d.forward_to == 13
+    assert s.announce_state == "armed"
+
+
+def test_share_announce_adopts_with_no_private_block():
+    s = _sa()
+    d = s.update(11, 10)                                 # a=0, h=1
+    assert d.adopt_public is True and s.fork == 11
+
+
+def test_share_announce_warmup_publishes_everything():
+    s = _sa()
+    d = s.update(pub_height=4, priv_height=6)            # below start_height 10
+    assert d.release_to == 5 and d.adopt_public is False and s.fork == 4
+
+
+def test_share_announce_cycles_to_a_second_round():
+    s = _sa()
+    s.update(10, 12)
+    s.update(11, 12, now_ms=100000)
+    s.update(11, 13, now_ms=106000)                      # first reveal; fork -> 13
+    d = s.update(13, 15)                                 # bridge caught up; honest idle: withhold
+    assert d.release_to is None and d.forward_to == 13 and s.announce_state == "armed"
+    d = s.update(14, 15, now_ms=200000)                  # next honest block: A1' (index 13) only
+    assert d.release_to == d.release_from == 13
+    d = s.update(14, 16, now_ms=206000)                  # wait out, reveal
+    assert d.release_to == 15 and s.fork == 16
+
+
+def test_share_announce_rejects_bad_wait():
+    with pytest.raises(ValueError):
+        SelfishStrategy("share_announce", start_height=0, announce_wait_ms=-1)
+
+
+def test_share_announce_wait_comes_from_the_agent_attributes():
+    from agents.selfish_miner import SelfishMinerAgent
+    kw = SelfishMinerAgent.strategy_kwargs({"strategy": "share_announce", "announce_wait_ms": "7000"})
+    assert kw["announce_wait_ms"] == 7000
+    assert SelfishMinerAgent.strategy_kwargs({})["announce_wait_ms"] == 6000
+    assert SelfishStrategy("share_announce", 0, **kw).announce_wait_ms == 7000
+
+
+def test_share_announce_has_a_winning_commit_path():
+    # The 2026-09-13 regression shape, applied to the new strategy: over a
+    # favorable game it must commit a win (fork advances on a non-adopt step).
+    favorable = ["a", "a", "h", "a", "a", "a"]
+    s = _sa()
+    pub = priv = 10
+    won = False
+    for i, ev in enumerate(favorable):
+        if ev == "a":
+            priv += 1
+        else:
+            pub += 1
+        before = s.fork
+        d = s.update(pub, priv, now_ms=1000 + i * 10000)   # each tick 10 s apart: waits elapse
+        if s.fork > before and not d.adopt_public:
+            won = True
+            break
+    assert won, "share_announce has no winning commit path"

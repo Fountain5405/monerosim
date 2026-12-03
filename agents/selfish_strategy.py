@@ -53,6 +53,16 @@ weight test) that never reveals before the honest branch holds
 at least that many honest blocks; until then it withholds even while
 ahead. tevador's MRL #146 simulator attacker is the same idea with a
 give-up of 5 work objects instead of whole blocks.
+
+`share_announce` (2026-12-03) tests whether MRL #146's subjective window
+actually binds: it makes the shares withheld on a private branch count
+INSIDE the window by announcing them as the issue's 2.3 "alternate
+workshares" in the d-second gap between releasing the fork block A1 and
+releasing the block A2 that embeds them. The strategy decides the block
+timeline; the share fan-out itself is the agent's (selfish_miner.py
+_start_share_announce/_pump_share_announce), because a 2.3 share is
+accepted but never relayed, so only the attacker can deliver it to each
+node. See _share_announce_decision.
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,7 +87,8 @@ class SelfishStrategy:
                  window_rule: str = "v3", give_up_objects: int = -1,
                  policy_file: Optional[str] = None, alpha: Optional[float] = None,
                  publish_lead: int = 0, reveal_margin: int = 1, reveal_depth: int = 1,
-                 block_deficit: int = 0, hold_shares: int = 0):
+                 block_deficit: int = 0, hold_shares: int = 0,
+                 announce_wait_ms: int = 6000):
         if name not in (
             "honest",
             "eyal_sirer",
@@ -88,6 +99,7 @@ class SelfishStrategy:
             "deep_hunt",
             "learned",
             "param_stubborn",
+            "share_announce",
         ):
             raise ValueError(f"unknown strategy: {name}")
         self.name = name
@@ -125,6 +137,14 @@ class SelfishStrategy:
         # through the learned decision path (same observation, reveal gate and counters)
         self.publish_lead, self.reveal_margin = int(publish_lead), int(reveal_margin)
         self.reveal_depth, self.block_deficit, self.hold_shares = int(reveal_depth), int(block_deficit), int(hold_shares)
+        # share_announce (2026-12-03): the wall-clock gap between releasing
+        # A1 and releasing A2. Must exceed the network's d (5 s in the cells)
+        # so every node has seen each announced share more than d before A2.
+        self.announce_wait_ms = int(announce_wait_ms)
+        if self.announce_wait_ms < 0:
+            raise ValueError(f"announce_wait_ms must be >= 0, got {announce_wait_ms}")
+        self.announce_state = "armed"   # share_announce: armed | announced
+        self.announced_at_ms = None     # set when A1 is released (the trigger tick's now_ms)
         if name == "param_stubborn":
             if self.give_up_objects < 0:
                 raise ValueError("param_stubborn needs give_up_objects >= 0 (the objects give-up G)")
@@ -151,7 +171,8 @@ class SelfishStrategy:
                               int(c.get("p_bin", 1)))
 
     def update(self, pub_height: int, priv_height: int,
-               branch_weights: Optional[Callable[[int, int, int], Optional[tuple]]] = None) -> ReleaseDecision:
+               branch_weights: Optional[Callable[[int, int, int], Optional[tuple]]] = None,
+               now_ms: Optional[int] = None) -> ReleaseDecision:
         # `old_fork` is the divergence point for THIS step's release range. Every
         # returned decision carries it as release_from, because the reveal/adopt
         # branches below move self.fork forward and a caller that read the
@@ -181,6 +202,8 @@ class SelfishStrategy:
             return self._window_stubborn_decision(old_fork, pub_height, priv_height, a, h, branch_weights)
         if self.name == "deep_hunt":
             return self._deep_hunt_decision(old_fork, pub_height, priv_height, a, h, branch_weights)
+        if self.name == "share_announce":
+            return self._share_announce_decision(old_fork, pub_height, priv_height, a, h, now_ms)
         if self.name in ("learned", "param_stubborn"):
             return self._learned_decision(old_fork, pub_height, priv_height, a, h, branch_weights)
         return self._lead_stubborn_decision(old_fork, pub_height, priv_height, a, h)
@@ -438,3 +461,82 @@ class SelfishStrategy:
         if (a == 0 and h > 0) or (h - a >= self.give_up_depth) or h >= self.release_depth:
             return self._window_stubborn_decision(old_fork, pub_height, priv_height, a, h, branch_weights)
         return ReleaseDecision(release_from=old_fork, release_to=None, adopt_public=False, forward_to=old_fork)
+
+    def _share_announce_decision(self, old_fork: int, pub_height: int, priv_height: int,
+                                 a: int, h: int, now_ms: Optional[int]) -> ReleaseDecision:
+        """The MRL #146 2.3 share-announcement attack (2026-12-03): make the
+        shares withheld on a private branch count INSIDE the subjective window
+        by announcing them as alternate workshares in the d-second gap between
+        releasing the fork block A1 and releasing the block A2 that embeds
+        them.
+
+        Timeline (d = the network's propagation-delay parameter, 5 s in the
+        cells; announce_wait_ms must exceed it):
+          1. withhold: mine A1, then shares s1..sn on A1, then A2 (which
+             embeds s1..sn at slots major..major+n-1) privately -- the plain
+             hold below; the daemon pools the miner's own shares locally, and
+             the patched template embeds every share pooled on the block's
+             (prev, height), so A2 carries them with no attacker effort.
+          2. on the first honest block at the fork height (h >= 1): release
+             A1 ONLY, within d of the honest block so every node scores it
+             on time (l_b = 1). The agent (selfish_miner.py) detects this
+             partial release and fans s1..sn out to every honest node as
+             ALTERNATE workshares: sim_submit_workshare with relay off, so
+             each node stamps its own first-seen time and -- 2.3 -- nobody
+             relays them onward.
+          3. wait announce_wait_ms of wall clock (the agent passes now_ms;
+             without a clock the wait is skipped, so height-driven tests stay
+             deterministic). Every node has now seen each share more than d
+             before A2 exists.
+          4. release A2 and everything above it. At A2's height no honest
+             block has been seen, so main_seen falls back to A2's own seen
+             time (conformance convention 5, ref null) and every announced
+             share counts (l_w = 1): A2 weighs unit * (1 + n) IN-WINDOW,
+             which the window was supposed to prevent.
+
+        A share arriving at a node before its parent A1 is dropped BEFORE a
+        first-seen time is stamped, so the agent submits A1 directly to each
+        target node ahead of its shares. Shares mined after the announcement
+        began but still embedded in A2 can be seen less than d before A2 at
+        some node; those keep l_w = 0 there and merely do not count."""
+        give_up = ReleaseDecision(release_from=old_fork, release_to=None, adopt_public=True, forward_to=None)
+        hold = ReleaseDecision(release_from=old_fork, release_to=None, adopt_public=False, forward_to=old_fork)
+
+        if a == 0 and h > 0:
+            self.announce_state = "armed"
+            self.announced_at_ms = None
+            self.fork = pub_height
+            return give_up
+
+        if self.announce_state == "announced":
+            if h - a >= self.give_up_depth:
+                # honest pulled too far ahead while we waited out d: concede
+                self.announce_state = "armed"
+                self.announced_at_ms = None
+                self.fork = pub_height
+                return give_up
+            waited = (now_ms is None or self.announced_at_ms is None
+                      or now_ms - self.announced_at_ms >= self.announce_wait_ms)
+            if a >= 2 and waited:
+                # d has elapsed since the fan-out and A2 exists: release it
+                # and everything above; the fork advances to the tip.
+                self.announce_state = "armed"
+                self.announced_at_ms = None
+                self.fork = priv_height
+                return ReleaseDecision(release_from=old_fork, release_to=priv_height - 1,
+                                       adopt_public=False, forward_to=None)
+            return hold
+
+        if h < 1:
+            # honest quiet (h == 0), or a transient bridge read still below the
+            # fork after a reveal (h < 0, mid-reorg): keep withholding either way
+            return hold
+
+        # h >= 1 and armed: the honest network published at the fork height.
+        # Release A1 only (the agent reacts within one tick, well inside d)
+        # and let it announce the withheld shares; the miner keeps building
+        # privately (forward_to holds the honest feed at the fork).
+        self.announce_state = "announced"
+        self.announced_at_ms = now_ms
+        return ReleaseDecision(release_from=old_fork, release_to=old_fork,
+                               adopt_public=False, forward_to=old_fork)
