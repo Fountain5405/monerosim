@@ -541,6 +541,32 @@ miners. The attacker has not been run with it yet.)*
     cut the tail.
   - The policies with caps 8-9 stop near 9 blocks.
   - Data: [`studies/sop/data/countermeasures/sop_rev_20261121/depth/`](data/countermeasures/sop_rev_20261121/depth/).
+- **Two variants of the rule, in the models (2026-12-03).** Both come from
+  the countermeasure review
+  ([`studies/sop/docs/20261202_countermeasure_review.md`](docs/20261202_countermeasure_review.md)).
+  Data and method:
+  [`studies/sop/data/countermeasures/sop_variants_20261202/`](data/countermeasures/sop_variants_20261202/).
+  - **Objective scoring alone makes selfish mining easier.** With the
+    lateness rule and the window switched off, so that every work object
+    always counts (k = 1 in #146), the attacker profits at every alpha
+    tried:
+
+    | alpha | 0.20 | 0.25 | 0.30 | 0.33 | 0.35 | 0.38 |
+    |---|---|---|---|---|---|---|
+    | attacker's share | 0.202 | 0.256 | 0.319 | 0.363 | 0.397 | 0.462 |
+
+    Plain Nakamoto needs 0.329. So #146's lateness rule and window are what
+    protect revenue, and the share weight is what cuts deep reorgs. These
+    shares are lower bounds on the attacker (caps of 12 blocks), and each
+    policy earns the same within 0.001 in replay.
+  - **A margin for deep reorgs helps, but modestly.** The rule tested is
+    not part of #146: a node accepts a reorg of 11+ blocks only if the new
+    chain leads by more than M work objects. The optimal attacker's rate of
+    such reorgs falls 4.4x / 3.4x / 2.0x at alpha 0.33 / 0.40 / 0.45 for
+    M = 8, and 20x / 12x / 4.3x for M = 16. A simple estimate had suggested
+    about 300x at 0.33 for M = 8; the attacker adapts by mining on until
+    its lead clears the margin. The model has one honest node, so it cannot
+    show whether a margin could keep honest nodes split.
 
 ## 2. What SoP costs honest miners (Shadow simulations)
 
