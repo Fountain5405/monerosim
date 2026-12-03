@@ -145,6 +145,7 @@ class SelfishStrategy:
             raise ValueError(f"announce_wait_ms must be >= 0, got {announce_wait_ms}")
         self.announce_state = "armed"   # share_announce: armed | announced
         self.announced_at_ms = None     # set when A1 is released (the trigger tick's now_ms)
+        self.delivered_at_ms = None     # set/updated by the agent on each successful delivery
         if name == "param_stubborn":
             if self.give_up_objects < 0:
                 raise ValueError("param_stubborn needs give_up_objects >= 0 (the objects give-up G)")
@@ -169,6 +170,15 @@ class SelfishStrategy:
             c = self.policy_meta.get("key_clip", {})
             self._key_clip = (int(c.get("d", 128)), int(c.get("p", 48)), int(c.get("d_bin", 1)),
                               int(c.get("p_bin", 1)))
+
+    def mark_share_delivery(self, now_ms: int) -> None:
+        """share_announce: the agent reports a successful delivery (A1 or a
+        share, to any target). The reveal wait restarts from the LAST one, so
+        the last node's last share keeps its full announce_wait_ms margin
+        before A2 (selfishmining review 2026-12-03, bug 2: the wait was timed
+        from A1's release, which the fan-out duration eats into). With no
+        delivery ever reported the wait falls back to the release tick."""
+        self.delivered_at_ms = now_ms
 
     def update(self, pub_height: int, priv_height: int,
                branch_weights: Optional[Callable[[int, int, int], Optional[tuple]]] = None,
@@ -505,6 +515,7 @@ class SelfishStrategy:
         if a == 0 and h > 0:
             self.announce_state = "armed"
             self.announced_at_ms = None
+            self.delivered_at_ms = None
             self.fork = pub_height
             return give_up
 
@@ -513,15 +524,20 @@ class SelfishStrategy:
                 # honest pulled too far ahead while we waited out d: concede
                 self.announce_state = "armed"
                 self.announced_at_ms = None
+                self.delivered_at_ms = None
                 self.fork = pub_height
                 return give_up
-            waited = (now_ms is None or self.announced_at_ms is None
-                      or now_ms - self.announced_at_ms >= self.announce_wait_ms)
+            # The wait counts from the LAST delivery the agent reported
+            # (mark_share_delivery), falling back to A1's release tick when
+            # nothing was ever delivered (e.g. no shares were mined).
+            base_ms = self.delivered_at_ms if self.delivered_at_ms is not None else self.announced_at_ms
+            waited = now_ms is None or base_ms is None or now_ms - base_ms >= self.announce_wait_ms
             if a >= 2 and waited:
                 # d has elapsed since the fan-out and A2 exists: release it
                 # and everything above; the fork advances to the tip.
                 self.announce_state = "armed"
                 self.announced_at_ms = None
+                self.delivered_at_ms = None
                 self.fork = priv_height
                 return ReleaseDecision(release_from=old_fork, release_to=priv_height - 1,
                                        adopt_public=False, forward_to=None)
@@ -538,5 +554,6 @@ class SelfishStrategy:
         # privately (forward_to holds the honest feed at the fork).
         self.announce_state = "announced"
         self.announced_at_ms = now_ms
+        self.delivered_at_ms = None
         return ReleaseDecision(release_from=old_fork, release_to=old_fork,
                                adopt_public=False, forward_to=old_fork)

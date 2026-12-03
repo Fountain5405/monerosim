@@ -791,6 +791,64 @@ def test_share_announce_wait_comes_from_the_agent_attributes():
     assert SelfishStrategy("share_announce", 0, **kw).announce_wait_ms == 7000
 
 
+def test_share_announce_wait_counts_from_the_last_delivery_not_the_release():
+    # selfishmining review 2026-12-03, bug 2: the fan-out completes after the
+    # A1 release (retries, re-read share lists), so the last node's shares can
+    # arrive close to release + announce_wait_ms and then see A2 too soon
+    # (l_w = 0). The wait must restart from the agent's LAST delivery report.
+    s = _sa()                                            # announce_wait_ms 6000
+    s.update(10, 12)
+    s.update(11, 12, now_ms=100000)                      # trigger (A1 released) at t=100000
+    s.mark_share_delivery(104000)                        # fan-out finished 4 s after release
+    d = s.update(11, 13, now_ms=109999)                  # 5999 ms after delivery: hold
+    assert d.release_to is None
+    d = s.update(11, 13, now_ms=110000)                  # 6000 ms after delivery: reveal
+    assert d.release_to == 12 and s.fork == 13
+    # a LATER delivery pushes the reveal out again
+    s2 = _sa()
+    s2.update(10, 12)
+    s2.update(11, 12, now_ms=100000)
+    s2.mark_share_delivery(104000)
+    s2.mark_share_delivery(108000)                       # a retried node landed later
+    d = s2.update(11, 13, now_ms=113999)                 # 5999 ms after the LAST: hold
+    assert d.release_to is None
+    d = s2.update(11, 13, now_ms=114000)
+    assert d.release_to == 12
+
+
+def test_share_announce_wait_falls_back_to_the_release_without_deliveries():
+    # No delivery ever reported (e.g. no shares were mined): the wait keeps
+    # its old meaning, from A1's release tick.
+    s = _sa()
+    s.update(10, 12)
+    s.update(11, 12, now_ms=100000)
+    d = s.update(11, 13, now_ms=105999)
+    assert d.release_to is None
+    d = s.update(11, 13, now_ms=106000)
+    assert d.release_to == 12
+
+
+def test_share_announce_second_cycle_waits_for_its_own_deliveries():
+    # A stale delivered_at_ms from the previous cycle must not satisfy the
+    # next cycle's wait: the trigger clears it.
+    s = _sa()
+    s.update(10, 12)
+    s.update(11, 12, now_ms=100000)
+    s.mark_share_delivery(104000)
+    s.update(11, 13, now_ms=110000)                      # cycle 1 reveals; delivered_at 104000
+    d = s.update(13, 15)                                 # honest idle: withhold
+    assert d.release_to is None
+    d = s.update(14, 15, now_ms=200000)                  # cycle 2 trigger: delivered_at cleared
+    assert d.release_to == d.release_from == 13
+    d = s.update(14, 16, now_ms=205999)                  # only 5999 ms since release, none delivered
+    assert d.release_to is None
+    s.mark_share_delivery(206000)
+    d = s.update(14, 16, now_ms=211999)                  # 5999 ms since delivery: hold
+    assert d.release_to is None
+    d = s.update(14, 16, now_ms=212000)
+    assert d.release_to == 15 and s.fork == 16
+
+
 def test_share_announce_has_a_winning_commit_path():
     # The 2026-09-13 regression shape, applied to the new strategy: over a
     # favorable game it must commit a win (fork advances on a non-adopt step).

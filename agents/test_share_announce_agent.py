@@ -141,3 +141,45 @@ def test_pump_without_targets_or_registry_does_nothing():
     a.read_shared_state = MagicMock(return_value={})
     a._pump_share_announce()
     a.daemon_rpc.sim_get_workshares.assert_not_called()
+
+
+def test_pump_sends_a1_to_every_target_before_any_share():
+    # selfishmining review 2026-12-03, bug 1: submit_block relays only
+    # main-chain blocks and A1 is an alt block, so each node receives A1 only
+    # from this agent. Delivering A1 serially per node (A1, that node's
+    # shares, then the next node's A1) pushed the last node's A1 past d after
+    # the honest block. All A1s must go out before any share does.
+    a = _make_announce_agent()
+    a.daemon_rpc.get_block.return_value = {"blob": "a1blob", "block_header": {"hash": "a1hash"}}
+    a._start_share_announce(100)
+    order = []
+    n1, n2, n3 = MagicMock(), MagicMock(), MagicMock()
+    for i, n in enumerate((n1, n2, n3)):
+        n.submit_block.side_effect = lambda *args, i=i: order.append(("a1", i))
+        n.sim_submit_workshare.side_effect = lambda *args, i=i, **kw: order.append(("share", i))
+    a._announce_rpcs = [n1, n2, n3]
+    a.daemon_rpc.sim_get_workshares.return_value = [_share("s1", "b1", 101)]
+    a._pump_share_announce()
+    assert order == [("a1", 0), ("a1", 1), ("a1", 2),
+                     ("share", 0), ("share", 1), ("share", 2)]
+
+
+def test_pump_reports_each_delivery_to_the_strategy():
+    # selfishmining review 2026-12-03, bug 2: the strategy's A2 wait must
+    # count from the LAST delivery, so the agent must report them.
+    a = _make_announce_agent()
+    a.daemon_rpc.get_block.return_value = {"blob": "a1blob", "block_header": {"hash": "a1hash"}}
+    a._start_share_announce(100)
+    a.strategy = MagicMock()
+    n1 = MagicMock()
+    a._announce_rpcs = [n1]
+    a.daemon_rpc.sim_get_workshares.return_value = [_share("s1", "b1", 101)]
+    a._pump_share_announce()
+    assert a.strategy.mark_share_delivery.call_count == 2    # one A1 + one share
+    # a node whose A1 fails reports nothing
+    a.strategy.reset_mock()
+    n2 = MagicMock()
+    n2.submit_block.side_effect = RPCError("down")
+    a._announce_rpcs = [n2]
+    a._pump_share_announce()
+    a.strategy.mark_share_delivery.assert_not_called()

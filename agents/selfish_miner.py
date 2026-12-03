@@ -147,13 +147,15 @@ Attributes (via --attributes KEY VALUE):
                         latter counts objects above each branch's first
                         block and fires when either branch passes
                         window_objects (2026-10-16).
-    announce_wait_ms    share_announce (2026-12-03): the wall-clock gap in ms
-                        between releasing the fork block A1 and releasing A2,
-                        the block that embeds the shares announced as MRL
-                        #146 2.3 alternate workshares in between (default
-                        6000; must exceed the network's d, 5 s in the cells,
-                        so every node has seen each share more than d before
-                        A2 -- only then does l_w = 1 make them count).
+    announce_wait_ms    share_announce (2026-12-03): the wall-clock margin in
+                        ms that must elapse after the LAST delivery (A1 or a
+                        share, to the last target) before A2 -- the block that
+                        embeds the shares announced as MRL #146 2.3 alternate
+                        workshares -- is released (default 6000; must exceed
+                        the network's d, 5 s in the cells, so every node has
+                        seen each share more than d before A2 -- only then
+                        does l_w = 1 make them count). Falls back to A1's
+                        release tick when nothing was ever delivered.
 """
 import logging
 import time
@@ -546,15 +548,28 @@ class SelfishMinerAgent(AutonomousMinerAgent):
 
     def _pump_share_announce(self) -> None:
         """Deliver A1 and the shares pooled on it to every announce target,
-        retrying failures on later ticks. The share list is re-read each tick
-        (the miner keeps finding shares on A1's tip while it looks for A2, and
-        A2 embeds whatever was pooled locally when it was built); the job ends
-        when the strategy advances past A1 (run_iteration drops it), not when
-        a pass completes. A submission that returns without raising counts as
-        delivered: `fresh` means the node pooled the share, non-fresh means it
-        had already seen it (duplicate id or a taken slot), which is equally
-        fine -- what matters is that the first-seen stamp exists at that node.
-        With relay left off, nobody forwards the share: 2.3 semantics."""
+        retrying failures on later ticks. A1 goes to EVERY target in one pass
+        BEFORE any share is sent anywhere (selfishmining review 2026-12-03,
+        bug 1): submit_block relays only a block that joins the main chain,
+        and A1 is an alt block at the honest block's height, so a node has no
+        way to receive A1 except from this agent -- delivering it serially per
+        node (A1, that node's shares, then the next node's A1) pushed the last
+        node's A1 past d after the honest block and cost it l_b = 1.
+
+        The share list is re-read each tick (the miner keeps finding shares on
+        A1's tip while it looks for A2, and A2 embeds whatever was pooled
+        locally when it was built); the job ends when the strategy advances
+        past A1 (run_iteration drops it), not when a pass completes. A
+        submission that returns without raising counts as delivered: `fresh`
+        means the node pooled the share, non-fresh means it had already seen
+        it (duplicate id or a taken slot), which is equally fine -- what
+        matters is that the first-seen stamp exists at that node. With relay
+        left off, nobody forwards the share: 2.3 semantics.
+
+        Every successful delivery is reported to the strategy
+        (mark_share_delivery): the A2 reveal waits announce_wait_ms after the
+        LAST delivery, so a slow fan-out cannot eat into a node's l_w margin
+        (review bug 2)."""
         job = self._announce_job
         if not job:
             return
@@ -567,16 +582,25 @@ class SelfishMinerAgent(AutonomousMinerAgent):
         except RPCError as e:
             self._share_rpc_failed("read the withheld shares", e)
             return
+        now_ms = int(time.time() * 1000)
         pending = 0
+        # pass 1: A1 to every target that lacks it
+        for i, rpc in enumerate(self._announce_rpcs):
+            if i in job["a1_sent"]:
+                continue
+            try:
+                rpc.submit_block(job["a1_blob"])
+            except RPCError as e:
+                self.logger.debug(f"share_announce: A1 to node {i}: {e}")
+                pending += 1
+                continue        # its shares would be dropped unstamped; retry next tick
+            job["a1_sent"].add(i)
+            if self.strategy is not None:
+                self.strategy.mark_share_delivery(now_ms)
+        # pass 2: the shares, only to nodes that have A1
         for i, rpc in enumerate(self._announce_rpcs):
             if i not in job["a1_sent"]:
-                try:
-                    rpc.submit_block(job["a1_blob"])
-                except RPCError as e:
-                    self.logger.debug(f"share_announce: A1 to node {i}: {e}")
-                    pending += 1
-                    continue    # its shares would be dropped unstamped; retry both next tick
-                job["a1_sent"].add(i)
+                continue
             done = job["done"].setdefault(i, set())
             for s in shares:
                 sid = s.get("id")
@@ -585,6 +609,8 @@ class SelfishMinerAgent(AutonomousMinerAgent):
                 try:
                     rpc.sim_submit_workshare(s["blob"], int(s.get("height", job["height"])), relay=False)
                     done.add(sid)
+                    if self.strategy is not None:
+                        self.strategy.mark_share_delivery(now_ms)
                 except RPCError as e:
                     self._share_rpc_failed(f"announce share {sid} to node {i}", e)
                     pending += 1
