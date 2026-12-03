@@ -232,6 +232,15 @@ and that the choice of MDP solver was not explained.)*
 - **Why not here: the tolerance.** The reason was neither the licence
   (pow-countermeasure-mdp is GPL-3.0-or-later, like the codes it ports) nor
   threading (our LU step is single-threaded too).
+  *(Clarified 2026-12-03, after the independent review: the difference is
+  one of degree, not of kind. Our solver has a threshold too, 1e-12 (see
+  the correction above), against the 1e-4 the published codes give
+  MDPtoolbox. Ours fails in the same way once rates fall to about 1e-11,
+  which is why the rates at alpha 0.10-0.15 are not certified. MDPtoolbox
+  with a tight enough epsilon is correct as well, as the measurements below
+  show. So the accurate statement is: at the published settings MDPtoolbox
+  is too loose for these rewards, and we chose a method whose threshold is
+  eight orders of magnitude tighter.)*
   - The disruption objective has rewards of 1e-4 down to 1e-17 per block
     interval. An absolute tolerance of 1e-4 stops long before such a value
     is resolved.
