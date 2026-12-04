@@ -1212,3 +1212,21 @@ def test_sop146_attack_spec_changes_only_the_rule():
         assert {"attacker-miner", "honest-001", "honest-002", "attacker-bridge"} <= sop_daemons
         assert sop_daemons == {aid for aid, a in cfgs[twin]["agents"].items()
                                if (a.get("daemon_options") or {}).get("sim-share-or-perish")}
+
+
+def test_sop146_attack_more_is_sop146_attack_with_samples_4_to_6():
+    """sop146_attack_more_72h (2026-12-04): samples s4-s6 of sop146_attack_72h.
+    Every cell must build the same config as its s1 twin in the original spec,
+    except the attacker's sample attribute."""
+    import copy
+    _, more = _plan_and_build("sop146_attack_more_72h")
+    _, orig = _plan_and_build("sop146_attack_72h")
+    assert sorted(more) == sorted(f"share_{cm}_{a}_s{k}" for cm in ("sop", "sop146")
+                                  for a in ("a045", "a047") for k in (4, 5, 6))
+    for cell, cfg in more.items():
+        k = cell.rsplit("_s", 1)[1]
+        assert cfg["agents"]["attacker-miner"]["attributes"]["sample"] == k, cell
+        twin = copy.deepcopy(orig[cell.rsplit("_s", 1)[0] + "_s1"])
+        twin["agents"]["attacker-miner"]["attributes"]["sample"] = k
+        assert cfg["agents"] == twin["agents"], cell
+
