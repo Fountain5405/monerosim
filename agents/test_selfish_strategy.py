@@ -867,3 +867,36 @@ def test_share_announce_has_a_winning_commit_path():
             won = True
             break
     assert won, "share_announce has no winning commit path"
+
+
+def test_share_announce_concedes_when_the_miner_falls_below_the_fork():
+    # 2026-12-04 (smoke 2026-12-03, 8 "read A1" failures): the reveal moved the
+    # fork to the attacker's tip, the network kept its chain, and the miner was
+    # later popped below that fork (a < 0). There is no A1 to release: concede
+    # and resync instead of triggering an A1-only release at a missing height.
+    s = _sa()
+    s.update(10, 12)
+    s.update(11, 12, now_ms=100000)                      # trigger
+    s.update(11, 13, now_ms=106000)                      # reveal; fork -> 13
+    d = s.update(14, 11, now_ms=200000)                  # a = -2, h = 1
+    assert d.adopt_public is True and d.release_to is None and d.forward_to is None
+    assert s.fork == 14 and s.announce_state == "armed" and s.announced_at_ms is None
+
+
+def test_share_announce_concedes_below_the_fork_while_announced():
+    s = _sa()
+    s.update(10, 12)
+    s.update(11, 12, now_ms=100000)                      # announced, fork 10
+    s.mark_share_delivery(100500)
+    d = s.update(11, 9, now_ms=101000)                   # a = -1
+    assert d.adopt_public is True and s.fork == 11
+    assert s.announce_state == "armed" and s.delivered_at_ms is None
+
+
+def test_share_announce_reset_announce_rearms():
+    s = _sa()
+    s.update(10, 12)
+    s.update(11, 12, now_ms=100000)
+    s.mark_share_delivery(100100)
+    s.reset_announce()
+    assert s.announce_state == "armed" and s.announced_at_ms is None and s.delivered_at_ms is None

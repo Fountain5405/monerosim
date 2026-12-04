@@ -183,3 +183,65 @@ def test_pump_reports_each_delivery_to_the_strategy():
     a._announce_rpcs = [n2]
     a._pump_share_announce()
     a.strategy.mark_share_delivery.assert_not_called()
+
+
+def test_share_announce_defaults_reject_aware_on_and_an_attribute_overrides_it():
+    # 2026-12-04: without the bridge check the attacker kept mining on branches
+    # the network had rejected (smoke 2026-12-03), so share_announce defaults
+    # reject_aware on; other strategies keep the old default (off).
+    assert _make_announce_agent().reject_aware is True
+    assert _make_announce_agent(extra=[["reject_aware", "false"]]).reject_aware is False
+    other = SelfishMinerAgent(agent_id="attacker-miner",
+                              attributes=[["strategy", "eyal_sirer"], ["bridge_agent", "attacker-bridge"]])
+    assert other.reject_aware is False
+
+
+def test_pump_stamps_each_delivery_with_the_clock_after_its_rpc(monkeypatch):
+    # 2026-12-04: one stamp per pass let the A2 wait expire before a long pass
+    # ended (up to 59 s of simulated time in the 2026-12-03 smoke).
+    import agents.selfish_miner as sm
+    clock = iter(range(1000, 100000, 1000))
+    monkeypatch.setattr(sm.time, "time", lambda: next(clock) / 1000.0)
+    a = _make_announce_agent()
+    a.daemon_rpc.get_block.return_value = {"blob": "a1blob", "block_header": {"hash": "a1hash"}}
+    a._start_share_announce(100)
+    a.strategy = MagicMock()
+    a._announce_rpcs = [MagicMock(), MagicMock()]
+    a.daemon_rpc.sim_get_workshares.return_value = [_share("s1", "b1", 101), _share("s2", "b2", 101)]
+    a._pump_share_announce()
+    stamps = [c.args[0] for c in a.strategy.mark_share_delivery.call_args_list]
+    assert len(stamps) == 6                              # 2 x A1 + 2 x 2 shares
+    assert stamps == sorted(stamps) and len(set(stamps)) == 6
+
+
+def test_control_without_share_announcement_sends_a1_only():
+    a = _make_announce_agent(extra=[["announce_shares", "false"]])
+    assert a.announce_shares is False
+    a.daemon_rpc.get_block.return_value = {"blob": "a1blob", "block_header": {"hash": "a1hash"}}
+    a._start_share_announce(100)
+    n1, n2 = MagicMock(), MagicMock()
+    a._announce_rpcs = [n1, n2]
+    a.daemon_rpc.sim_get_workshares.return_value = [_share("s1", "b1", 101)]
+    a._pump_share_announce()
+    for n in (n1, n2):
+        n.submit_block.assert_called_once_with("a1blob")
+        n.sim_submit_workshare.assert_not_called()
+    assert _make_announce_agent().announce_shares is True
+
+
+def test_concession_ends_the_announcement_and_rearms_the_strategy():
+    from agents.selfish_strategy import SelfishStrategy
+    a = _make_announce_agent()
+    a.strategy = SelfishStrategy("share_announce", start_height=0)
+    a.strategy.update(10, 12)
+    a.strategy.update(11, 12, now_ms=100000)             # announced
+    a._announce_job = {"fork": 10, "tip": "a1hash", "height": 11, "a1_blob": "x",
+                       "a1_sent": set(), "done": {}, "logged": False}
+    a.bridge_rpc.get_info.return_value = {"height": 14, "top_block_hash": "h14"}
+    a.daemon_rpc.get_info.return_value = {"height": 13}
+    a._common_ancestor_with_bridge = MagicMock(return_value=10)
+    a._forward_public_blocks = MagicMock()
+    assert a._concede(13, "test concession") is True
+    a.daemon_rpc.pop_blocks.assert_called_once_with(2)   # 13 - (10 + 1)
+    assert a._announce_job is None
+    assert a.strategy.announce_state == "armed" and a.strategy.fork == 14

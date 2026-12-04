@@ -156,6 +156,11 @@ Attributes (via --attributes KEY VALUE):
                         seen each share more than d before A2 -- only then
                         does l_w = 1 make them count). Falls back to A1's
                         release tick when nothing was ever delivered.
+    announce_shares     share_announce (2026-12-04): "false" makes the matched
+                        control -- A1 still goes to every node directly, on
+                        the same timeline, but no share is announced (default
+                        "true"). share_announce also defaults reject_aware
+                        to "true" (see reject_aware).
 """
 import logging
 import time
@@ -237,11 +242,24 @@ class SelfishMinerAgent(AutonomousMinerAgent):
         self.embedded_shares = str(self.attributes.get("embedded_shares", "false")).strip().lower() in ("1", "true", "yes")
         self.weigh = self.attributes.get("weigh", "sop") or "sop"      # window_stubborn only
         self.sop_w = int(self.attributes.get("sop_w", "16") or 16)     # window_stubborn "sop" weigh only
-        self.reject_aware = str(self.attributes.get("reject_aware", "false")).strip().lower() in ("1", "true", "yes")
+        # share_announce needs the rejection-aware path (2026-12-04): its A2
+        # reveal moves the strategy's fork to the attacker's tip on the
+        # assumption that the reveal wins, and without the bridge check the
+        # attacker kept mining on branches the network had already rejected
+        # (smoke 2026-12-03: 17 failed releases, 8 negative-lead triggers, a
+        # 5-block lead at 1060 built on blocks rejected at 1058). So it
+        # defaults on for share_announce; an explicit attribute still wins.
+        _ra = self.attributes.get("reject_aware")
+        self.reject_aware = (str(_ra).strip().lower() in ("1", "true", "yes") if _ra is not None
+                             else self.strategy_name == "share_announce")
         self.use_honest_shares = str(self.attributes.get("use_honest_shares", "false")).strip().lower() in ("1", "true", "yes")
         self.tip_shares = str(self.attributes.get("tip_shares", "false")).strip().lower() in ("1", "true", "yes")
         self.count_own_tip_shares = str(self.attributes.get("count_own_tip_shares", "true")).strip().lower() in ("1", "true", "yes")
         self.announce_wait_ms = int(self.attributes.get("announce_wait_ms", "6000") or 6000)   # share_announce only
+        # share_announce only (2026-12-04): "false" fans out A1 alone, never the
+        # shares -- the matched control (same state machine and timing, no 2.3
+        # announcement), so announce-vs-control isolates the announcement.
+        self.announce_shares = str(self.attributes.get("announce_shares", "true")).strip().lower() in ("1", "true", "yes")
         if self.give_up_objects >= 0 and self.weigh != "sop":
             raise ValueError(f"give_up_objects needs weigh 'sop', got weigh {self.weigh!r}")
         self._tip_delivery = None
@@ -582,8 +600,12 @@ class SelfishMinerAgent(AutonomousMinerAgent):
         except RPCError as e:
             self._share_rpc_failed("read the withheld shares", e)
             return
-        now_ms = int(time.time() * 1000)
         pending = 0
+        # Each delivery is stamped with the clock AFTER its RPC returns, not
+        # once per pass (2026-12-04): Shadow advances simulated time inside a
+        # pass, which took up to 59 s in the 2026-12-03 smoke (11 nodes x 24
+        # shares); a pass-start stamp let the A2 wait expire before the pass
+        # ended, so A2 could follow the last nodes' shares by less than d.
         # pass 1: A1 to every target that lacks it
         for i, rpc in enumerate(self._announce_rpcs):
             if i in job["a1_sent"]:
@@ -596,10 +618,11 @@ class SelfishMinerAgent(AutonomousMinerAgent):
                 continue        # its shares would be dropped unstamped; retry next tick
             job["a1_sent"].add(i)
             if self.strategy is not None:
-                self.strategy.mark_share_delivery(now_ms)
-        # pass 2: the shares, only to nodes that have A1
+                self.strategy.mark_share_delivery(int(time.time() * 1000))
+        # pass 2: the shares, only to nodes that have A1 (none in the
+        # announce_shares=false control)
         for i, rpc in enumerate(self._announce_rpcs):
-            if i not in job["a1_sent"]:
+            if i not in job["a1_sent"] or not self.announce_shares:
                 continue
             done = job["done"].setdefault(i, set())
             for s in shares:
@@ -610,11 +633,13 @@ class SelfishMinerAgent(AutonomousMinerAgent):
                     rpc.sim_submit_workshare(s["blob"], int(s.get("height", job["height"])), relay=False)
                     done.add(sid)
                     if self.strategy is not None:
-                        self.strategy.mark_share_delivery(now_ms)
+                        self.strategy.mark_share_delivery(int(time.time() * 1000))
                 except RPCError as e:
                     self._share_rpc_failed(f"announce share {sid} to node {i}", e)
                     pending += 1
         if not pending and not job["logged"]:
+            if not self.announce_shares:
+                shares = []
             self.logger.info(f"share_announce: A1 + {len(shares)} share(s) delivered to "
                              f"{len(self._announce_rpcs)} node(s) on {job['tip'][:12]} (so far)")
             job["logged"] = True
@@ -1079,6 +1104,12 @@ class SelfishMinerAgent(AutonomousMinerAgent):
         for k in [k for k in self._forwarded_hashes if k > ancestor]:
             del self._forwarded_hashes[k]
         self._forward_public_blocks(pub_height, pub_info.get("top_block_hash"))
+        # share_announce (2026-12-04): a concession ends any announcement in
+        # flight and re-arms the strategy; left "announced", it would reveal
+        # a later A2 against a fork the concession just moved.
+        self._announce_job = None
+        if getattr(self.strategy, "name", None) == "share_announce":
+            self.strategy.reset_announce()
         self.logger.info(f"{reason}; popped {npop} private block(s) to ancestor "
                          f"{ancestor}, fork -> {pub_height}")
         return True

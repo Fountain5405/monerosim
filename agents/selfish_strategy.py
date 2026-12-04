@@ -171,6 +171,15 @@ class SelfishStrategy:
             self._key_clip = (int(c.get("d", 128)), int(c.get("p", 48)), int(c.get("d_bin", 1)),
                               int(c.get("p_bin", 1)))
 
+    def reset_announce(self) -> None:
+        """share_announce: back to "armed" with no timestamps. The agent calls
+        it when it concedes (2026-12-04), so a concession in the middle of an
+        announcement cannot leave the strategy waiting to reveal an A2 against
+        a fork the concession moved."""
+        self.announce_state = "armed"
+        self.announced_at_ms = None
+        self.delivered_at_ms = None
+
     def mark_share_delivery(self, now_ms: int) -> None:
         """share_announce: the agent reports a successful delivery (A1 or a
         share, to any target). The reveal wait restarts from the LAST one, so
@@ -512,10 +521,13 @@ class SelfishStrategy:
         give_up = ReleaseDecision(release_from=old_fork, release_to=None, adopt_public=True, forward_to=None)
         hold = ReleaseDecision(release_from=old_fork, release_to=None, adopt_public=False, forward_to=old_fork)
 
-        if a == 0 and h > 0:
-            self.announce_state = "armed"
-            self.announced_at_ms = None
-            self.delivered_at_ms = None
+        if (a == 0 and h > 0) or a < 0:
+            # a < 0 (2026-12-04): the miner's chain is below the fork, i.e. the
+            # strategy moved its fork on a reveal the network did not take
+            # and the miner has since been popped or reorged. There is no A1
+            # to release: concede and resync (the agent's reject_aware path
+            # pops to the common ancestor; a conceded winner pops nothing).
+            self.reset_announce()
             self.fork = pub_height
             return give_up
 
