@@ -1181,9 +1181,10 @@ def test_adopt_nodrop_differs_from_k2_only_in_the_scoring():
 
 
 def test_sop146_share_announce_72h_two_arms_same_network():
-    """sop146_share_announce_72h (2026-12-03): the revenue follow-up. Two
-    attacker arms (share_announce vs window_stubborn control) on one #146
-    build, alpha 0.40 and 0.45, four seeds. The announce attacker's own daemon
+    """sop146_share_announce_72h (2026-12-03, control matched 2026-12-04): the
+    revenue follow-up. Two attacker arms (share_announce vs the same strategy
+    with announce_shares "false") on one #146 build, alpha 0.40 and 0.45, four
+    seeds, both reject_aware. The announce attacker's own daemon
     runs SoP but not the v9 flags (as in the smoke); every honest/relay/bridge
     daemon runs both v9 flags; the two arms share the same honest network so
     they differ only by the attacker."""
@@ -1193,8 +1194,10 @@ def test_sop146_share_announce_72h_two_arms_same_network():
     for cell, cfg in cfgs.items():
         agents = cfg["agents"]
         att = agents["attacker-miner"]
-        want = "share_announce" if cell.startswith("announce_") else "window_stubborn"
-        assert att["attributes"]["strategy"] == want, cell
+        assert att["attributes"]["strategy"] == "share_announce", cell
+        assert att["attributes"]["reject_aware"] == "true", cell
+        want = "true" if cell.startswith("announce_") else "false"
+        assert att["attributes"].get("announce_shares", "true") == want, cell
         # attacker hashrate tracks the alpha token
         assert att["hashrate"] == (4 if "_a040_" in cell else 4.5), cell
         assert agents["honest-001"]["hashrate"] == (3 if "_a040_" in cell else 2.75), cell
@@ -1211,3 +1214,20 @@ def test_sop146_share_announce_72h_two_arms_same_network():
                 assert opts.get("sim-sop-v9-ties") and opts.get("sim-sop-share-fork-choice"), (cell, aid)
         for need in ("honest-001", "honest-002", "attacker-bridge"):
             assert (agents[need].get("daemon_options") or {}).get("sim-share-or-perish"), (cell, need)
+
+
+def test_sop146_share_announce_smoke_v2_matched_control():
+    """sop146_share_announce_smoke_v2 (2026-12-04): the fixed attacker against
+    a matched control -- same strategy, announce_shares "false" -- both
+    reject_aware, alpha 0.40, honest side on both v9 flags."""
+    _, cfgs = _plan_and_build("sop146_share_announce_smoke_v2")
+    assert sorted(cfgs) == ["announce", "control"]
+    for cell, cfg in cfgs.items():
+        agents = cfg["agents"]
+        attrs = agents["attacker-miner"]["attributes"]
+        assert attrs["strategy"] == "share_announce" and attrs["reject_aware"] == "true", cell
+        assert attrs.get("announce_shares", "true") == ("true" if cell == "announce" else "false"), cell
+        for aid in ("honest-001", "honest-002", "attacker-bridge"):
+            opts = agents[aid].get("daemon_options") or {}
+            assert opts.get("sim-sop-v9-ties") and opts.get("sim-sop-share-fork-choice"), (cell, aid)
+
