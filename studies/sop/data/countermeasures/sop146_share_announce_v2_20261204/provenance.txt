@@ -1,0 +1,7 @@
+== 20261204_051440_sop146_share_announce_smoke_v2__announce
+archived_at: 2026-12-04T05:15:31Z
+monerod-sim: sha256=070e19527f311b24cae2b89e13250470c2cf90d6b11efd71d165e0362d2ba554 mtime=2026-12-03T11:49:57Z
+== 20261204_051440_sop146_share_announce_smoke_v2__control
+archived_at: 2026-12-04T05:16:13Z
+monerod-sim: sha256=070e19527f311b24cae2b89e13250470c2cf90d6b11efd71d165e0362d2ba554 mtime=2026-12-03T11:49:57Z
+commit: 60835d69

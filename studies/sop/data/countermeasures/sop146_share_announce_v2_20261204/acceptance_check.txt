@@ -1,0 +1,86 @@
+== matrix
+[matrix] control: share 0.000
+[matrix] announce: share 0.093
+
+######## announce  (archived_runs/20261204_051440_sop146_share_announce_smoke_v2__announce)
+blocks mined:            74
+A1 releases:             34
+reveals (A2+):           61 decision lines
+failed releases:         0   (want 0)
+read-A1 failures:        0   (want 0)
+negative-lead triggers:  0   (want 0)
+rejected-reveal concede: 22
+other concessions:       59
+honest reorgs seen:      0
+-- checker
+== archived_runs/20261204_051440_sop146_share_announce_smoke_v2__announce: 77 attack decision(s) at 11 node(s), 55 win(s)
+== total: 77 decision(s), 55 win(s)
+-- fork scan
+attacker blocks mined: 74
+hf=999 nodes=1 att_blocks<=2 shares(sum over nodes): counted=10 late=0 unseen=5 late_blocks=1 results={'KEEP': 1}
+hf=1001 nodes=1 att_blocks<=2 shares(sum over nodes): counted=32 late=0 unseen=1 late_blocks=1 results={'KEEP': 1}
+hf=1003 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=7 late_blocks=0 results={'KEEP': 1}
+hf=1005 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=1 unseen=9 late_blocks=1 results={'KEEP': 1}
+hf=1015 nodes=11 att_blocks<=2 shares(sum over nodes): counted=110 late=0 unseen=33 late_blocks=0 results={'SWITCH': 11}
+hf=1021 nodes=1 att_blocks<=2 shares(sum over nodes): counted=6 late=0 unseen=15 late_blocks=0 results={'KEEP': 1}
+hf=1022 nodes=1 att_blocks<=2 shares(sum over nodes): counted=20 late=0 unseen=6 late_blocks=0 results={'KEEP': 1}
+hf=1025 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=5 late_blocks=0 results={'KEEP': 1}
+hf=1037 nodes=1 att_blocks<=2 shares(sum over nodes): counted=1 late=0 unseen=7 late_blocks=0 results={'KEEP': 1}
+hf=1038 nodes=1 att_blocks<=2 shares(sum over nodes): counted=16 late=0 unseen=0 late_blocks=0 results={'KEEP': 1}
+hf=1042 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=2 late_blocks=0 results={'KEEP': 1}
+hf=1047 nodes=1 att_blocks<=2 shares(sum over nodes): counted=1 late=0 unseen=24 late_blocks=0 results={'KEEP': 1}
+hf=1049 nodes=1 att_blocks<=2 shares(sum over nodes): counted=3 late=0 unseen=17 late_blocks=0 results={'KEEP': 1}
+hf=1050 nodes=1 att_blocks<=2 shares(sum over nodes): counted=7 late=0 unseen=3 late_blocks=0 results={'KEEP': 1}
+hf=1051 nodes=11 att_blocks<=2 shares(sum over nodes): counted=330 late=0 unseen=132 late_blocks=0 results={'SWITCH': 11}
+hf=1054 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=1 late_blocks=0 results={'KEEP': 1}
+hf=1058 nodes=1 att_blocks<=2 shares(sum over nodes): counted=24 late=0 unseen=15 late_blocks=0 results={'KEEP': 1}
+hf=1060 nodes=1 att_blocks<=2 shares(sum over nodes): counted=7 late=0 unseen=0 late_blocks=0 results={'KEEP': 1}
+hf=1063 nodes=1 att_blocks<=2 shares(sum over nodes): counted=10 late=0 unseen=4 late_blocks=0 results={'KEEP': 1}
+hf=1065 nodes=1 att_blocks<=2 shares(sum over nodes): counted=18 late=0 unseen=6 late_blocks=0 results={'KEEP': 1}
+hf=1076 nodes=11 att_blocks<=2 shares(sum over nodes): counted=165 late=0 unseen=33 late_blocks=0 results={'SWITCH': 11}
+hf=1082 nodes=1 att_blocks<=2 shares(sum over nodes): counted=8 late=0 unseen=6 late_blocks=0 results={'KEEP': 1}
+hf=1084 nodes=1 att_blocks<=2 shares(sum over nodes): counted=5 late=0 unseen=2 late_blocks=0 results={'KEEP': 1}
+hf=1085 nodes=1 att_blocks<=2 shares(sum over nodes): counted=2 late=0 unseen=6 late_blocks=0 results={'KEEP': 1}
+hf=1092 nodes=11 att_blocks<=2 shares(sum over nodes): counted=22 late=0 unseen=11 late_blocks=0 results={'SWITCH': 11}
+hf=1097 nodes=11 att_blocks<=2 shares(sum over nodes): counted=77 late=0 unseen=22 late_blocks=0 results={'SWITCH': 11}
+hf=1101 nodes=1 att_blocks<=2 shares(sum over nodes): counted=2 late=0 unseen=2 late_blocks=0 results={'KEEP': 1}
+
+######## control  (archived_runs/20261204_051440_sop146_share_announce_smoke_v2__control)
+blocks mined:            67
+A1 releases:             30
+reveals (A2+):           54 decision lines
+failed releases:         0   (want 0)
+read-A1 failures:        0   (want 0)
+negative-lead triggers:  0   (want 0)
+rejected-reveal concede: 24
+other concessions:       59
+honest reorgs seen:      0
+-- checker
+== archived_runs/20261204_051440_sop146_share_announce_smoke_v2__control: 24 attack decision(s) at 1 node(s), 0 win(s)
+== total: 24 decision(s), 0 win(s)
+-- fork scan
+attacker blocks mined: 67
+hf=995 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=14 late_blocks=1 results={'KEEP': 1}
+hf=998 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=2 late_blocks=0 results={'KEEP': 1}
+hf=1001 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=10 late_blocks=0 results={'KEEP': 1}
+hf=1002 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=31 late_blocks=0 results={'KEEP': 1}
+hf=1006 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=10 late_blocks=1 results={'KEEP': 1}
+hf=1011 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=16 late_blocks=1 results={'KEEP': 1}
+hf=1013 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=41 late_blocks=0 results={'KEEP': 1}
+hf=1016 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=30 late_blocks=0 results={'KEEP': 1}
+hf=1019 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=44 late_blocks=0 results={'KEEP': 1}
+hf=1022 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=48 late_blocks=0 results={'KEEP': 1}
+hf=1029 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=3 late_blocks=1 results={'KEEP': 1}
+hf=1032 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=8 late_blocks=0 results={'KEEP': 1}
+hf=1037 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=15 late_blocks=0 results={'KEEP': 1}
+hf=1055 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=18 late_blocks=1 results={'KEEP': 1}
+hf=1058 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=12 late_blocks=0 results={'KEEP': 1}
+hf=1061 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=4 late_blocks=0 results={'KEEP': 1}
+hf=1063 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=23 late_blocks=1 results={'KEEP': 1}
+hf=1065 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=30 late_blocks=0 results={'KEEP': 1}
+hf=1074 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=19 late_blocks=0 results={'KEEP': 1}
+hf=1076 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=12 late_blocks=1 results={'KEEP': 1}
+hf=1082 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=4 late_blocks=0 results={'KEEP': 1}
+hf=1087 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=12 late_blocks=0 results={'KEEP': 1}
+hf=1093 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=9 late_blocks=0 results={'KEEP': 1}
+hf=1095 nodes=1 att_blocks<=2 shares(sum over nodes): counted=0 late=0 unseen=5 late_blocks=0 results={'KEEP': 1}
