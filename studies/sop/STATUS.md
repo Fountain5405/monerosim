@@ -314,6 +314,7 @@ Where the older text says "sigma" or "standard error", it is one of these:
 | section 1, tevador's attacker | his simulator's rate against our model's | 144 of his runs | the write-up gives +- values but does not record how they were computed |
 | section 2, slow miner at 12 s | mean lost blocks, October rule against #146 scoring | 4 Shadow seeds each | 2.6 points apart; standard errors 1.4 and 0.5 points, so 1.7 times the difference's standard error (1.5) |
 | section 2, fast links | a miner's share against its hashrate 0.470 | about 2,140 blocks per cell | binomial standard deviation 0.011 |
+| section 2, relay fix (2026-12-04) | mean lost blocks with and without the flag, and #146 against stock with it | 4 Shadow seeds each | standard errors of the differences 0.5-1.5 points; per comparison in the data directory's README |
 | section 5, race-model search | a share at one alpha | 6 seeds | "about 0.0003"; the write-up does not record the formula |
 
 ## 1. SoP under MRL #146's current rules (models)
@@ -657,6 +658,36 @@ the October rule and #146 scoring. Data, method and per-seed numbers are in
     (summed over all daemons). It almost always kept the main chain: 30
     switches in 12 cells, all completed.
 
+**The relay fix does not remove #146's extra cost (2026-12-04).** Every
+daemon relayed, once, a block it accepted as an alternative block within 3
+blocks of its tip (`--sim-relay-received-alt-blocks 3`,
+[`studies/sop/patches/monero-sim-relay-received-alt.patch`](patches/monero-sim-relay-received-alt.patch)).
+This tests the relay-chain cascade named as the cause below. Same slow-miner
+cells as above, stock and #146 arms, four seeds each, no attacker, box90.
+Data and method:
+[`studies/sop/data/countermeasures/sop146_relay_20261202/`](data/countermeasures/sop146_relay_20261202/).
+
+- Blocks the slow miner lost, pooled over four seeds:
+
+  | path to the slow miner | stock + flag | #146 + flag | stock, no flag | #146, no flag |
+  |---|---|---|---|---|
+  | 3 s (inside d) | 2.8 % | 4.3 % | 3.0 % | 3.5 % |
+  | 6 s | 5.7 % | 10.6 % | 6.9 % | 11.2 % |
+  | 12 s | 10.7 % | 22.7 % | 14.7 % | 24.3 % |
+
+- The flag cuts stock's loss at 12 s by 4.0 points, 3.0 times the
+  difference's standard error (1.4 points; "Statistics" above). Under #146
+  it has no resolved effect: -1.6 points at 12 s (1.2 times its standard
+  error) and -0.7 at 6 s.
+- With the flag, #146 costs the slow miner about twice what stock does past
+  d: +4.9 points at 6 s (3.7 times the standard error) and +12.0 at 12 s
+  (7.8 times).
+- So the cascade is part of stock's own slow-link cost, not what makes #146
+  costlier. What does is not measured. The lateness rule itself (a block
+  seen more than d after the reference block of its height weighs 0) is a
+  candidate that no relay change can affect; no cell isolates it yet.
+- Still the line-of-relays topology; a meshed slow-miner cell is still open.
+
 **The October rule (October 2026).**
 
 - **With fast links, nothing measurable (item 1, no attacker, 72 h, two
@@ -697,6 +728,10 @@ the October rule and #146 scoring. Data, method and per-seed numbers are in
   relays only blocks on the relayer's main chain. In the test topology, a
   line of relays between the miners, the competing blocks reach the middle
   and far end of the line hundreds of seconds late.
+  *(Corrected 2026-12-04: a relay fix that forwards competing blocks
+  removes part of the stock rule's slow-link cost but not #146's extra
+  cost, which stays about twice stock's past d; see "The relay fix" under
+  #146's scoring above. The cascade is not the cause of SoP's extra cost.)*
   - A longer d does not fix it. On the 6 s path the slow miner loses
     10.7 % / 14.7 % at d = 5 (two seeds), 11.2 % at d = 10 and 10.8 % at
     d = 20, against 5.0 % / 5.8 % on stock.
@@ -978,6 +1013,8 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
   *(2026-12-02: built as `--sim-relay-received-alt-blocks`
   ([`studies/sop/patches/monero-sim-relay-received-alt.patch`](patches/monero-sim-relay-received-alt.patch));
   24 slow-miner cells are running.)*
+  *(2026-12-04: done, section 2: it cuts stock's slow-link loss at 12 s
+  from 14.7 to 10.7 % but leaves #146's at 22.7 %, about twice stock's.)*
 - *(2026-12-03)* Asking tevador whether shares announced on an alternate
   chain before their block are meant to count inside the window, and
   modelling attacks inside the window. Draft question:
