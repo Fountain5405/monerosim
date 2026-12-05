@@ -1055,6 +1055,9 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
   no reply yet. A follow-up with a Shadow run of its timeline is drafted, not
   posted:
   [`studies/sop/docs/20261205_mrl146_followup_draft.md`](docs/20261205_mrl146_followup_draft.md).)*
+  *(2026-12-05 20:34 UTC: the follow-up is posted as
+  [a second comment](https://github.com/monero-project/research-lab/issues/146#issuecomment-7444926836);
+  no reply to either yet.)*
 - The attacker agent's tie reaction (polling to block notifications).
 - A transaction-load cell for the first-seen knob.
 - Multi-node arrival data from the stressnet monitoring hub.
