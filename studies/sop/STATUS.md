@@ -1019,6 +1019,11 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
   chain before their block are meant to count inside the window, and
   modelling attacks inside the window. Draft question:
   [`studies/sop/docs/20261203_mrl146_question_draft.md`](docs/20261203_mrl146_question_draft.md).
+  *(2026-12-05: the question was posted on 2026-12-03 as
+  [a comment on #146](https://github.com/monero-project/research-lab/issues/146#issuecomment-7378184346);
+  no reply yet. A follow-up with a Shadow run of its timeline is drafted, not
+  posted:
+  [`studies/sop/docs/20261205_mrl146_followup_draft.md`](docs/20261205_mrl146_followup_draft.md).)*
 - The attacker agent's tie reaction (polling to block notifications).
 - A transaction-load cell for the first-seen knob.
 - Multi-node arrival data from the stressnet monitoring hub.
