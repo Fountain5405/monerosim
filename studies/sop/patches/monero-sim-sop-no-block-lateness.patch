@@ -1,0 +1,91 @@
+diff --git a/src/cryptonote_core/blockchain.cpp b/src/cryptonote_core/blockchain.cpp
+index 5d2a8e14a..101834787 100644
+--- a/src/cryptonote_core/blockchain.cpp
++++ b/src/cryptonote_core/blockchain.cpp
+@@ -2768,7 +2768,7 @@ difficulty_type Blockchain::sim_sop_weight(uint64_t height, const cryptonote::bl
+   const int64_t d = static_cast<int64_t>(m_sim_sop_delay_ms);
+   // l_b multiplies EVERY term (MRL #146 Table 3): a late block weighs zero
+   // however many of its shares were gossiped early.
+-  if (subjective && seen_known && main_known && seen - main_seen > d)
++  if (!m_sim_sop_no_lb && subjective && seen_known && main_known && seen - main_seen > d)
+     return 0;
+   difficulty_type wgt = unit;
+   for (const auto &sid : shares)
+@@ -3011,6 +3011,8 @@ bool Blockchain::sim_sop_should_switch(const std::list<block_extended_info> &alt
+   if (sop146)
+     js << ",\"tie_rule\":\"" << (m_sim_sop_v9_ties ? "v9" : "draw")
+        << "\",\"trigger\":\"" << m_sim_sop_trigger << "\"";
++  if (m_sim_sop_no_lb)
++    js << ",\"no_lb\":true";
+   js << ",\"result\":\"" << res << "\"}";
+   MINFO("SIM-SoP-DEC " << js.str());
+   return sw;
+@@ -3098,6 +3100,13 @@ void Blockchain::set_sim_sop146(bool v9_ties, bool share_fork_choice)
+            << ", fork choice on alternate workshares " << (share_fork_choice ? "on" : "off"));
+ }
+ 
++void Blockchain::set_sim_sop_no_block_lateness(bool on)
++{
++  m_sim_sop_no_lb = on;
++  if (on)
++    MGINFO("SIM-SoP: ablation --sim-sop-no-block-lateness: late blocks keep their weight (l_b = 1); share lateness unchanged");
++}
++
+ void Blockchain::set_sim_sop(uint64_t w, uint64_t delay_ms, uint64_t k, bool rejudge_displaced)
+ {
+   m_sim_sop_rejudge = rejudge_displaced;
+diff --git a/src/cryptonote_core/blockchain.h b/src/cryptonote_core/blockchain.h
+index b7627d859..1d3a091e0 100644
+--- a/src/cryptonote_core/blockchain.h
++++ b/src/cryptonote_core/blockchain.h
+@@ -939,6 +939,10 @@ namespace cryptonote
+     // SIMULATION ONLY (2026-11-28, MRL #146 v9 scoring, monero-sim-sop146-scoring.patch):
+     // --sim-sop-v9-ties and --sim-sop-share-fork-choice.
+     void set_sim_sop146(bool v9_ties, bool share_fork_choice);
++    // SIMULATION ONLY (2026-12-05, monero-sim-sop-no-block-lateness.patch):
++    // --sim-sop-no-block-lateness, an ablation: a late block keeps its weight
++    // (l_b = 1); the share lateness test (Table 5) is unchanged.
++    void set_sim_sop_no_block_lateness(bool on);
+     // Re-run the SoP fork choice for the alt chain whose tip a newly pooled alternate
+     // workshare extends; true if the node reorganized onto it.
+     bool sim_sop_fork_choice_on_share(const crypto::hash &alt_tip);
+@@ -1316,6 +1320,7 @@ namespace cryptonote
+     bool m_sim_sop_rejudge = false;        // re-judge displaced blocks one at a time (implementation-hazard arm)
+     bool m_sim_sop_v9_ties = false;        // #146 v9 section 5.1 ties (higher tip, then hash) instead of a draw
+     bool m_sim_sop_share_fc = false;       // run the fork choice when an alternate workshare arrives
++    bool m_sim_sop_no_lb = false;          // ablation: skip the block lateness test (l_b = 1)
+     const char *m_sim_sop_trigger = "block";   // what started the current evaluation (decision log)
+     bool sim_sop_v9_hash_pick(const crypto::hash &alt_tip, const crypto::hash &main_tip) const;
+     bool m_sim_sop_seen_at_notify = false; // first-seen stamped at the P2P notification (knob, default off)
+diff --git a/src/cryptonote_core/cryptonote_core.cpp b/src/cryptonote_core/cryptonote_core.cpp
+index af8aab720..523311082 100644
+--- a/src/cryptonote_core/cryptonote_core.cpp
++++ b/src/cryptonote_core/cryptonote_core.cpp
+@@ -297,6 +297,11 @@ namespace cryptonote
+   , "Simulation only: Share-or-Perish re-runs the fork choice when an alternate workshare (one on an alt chain's tip) arrives, so a revealing chain's pending shares count as MRL #146's scoring text and tevador's simulator count them. Default off: the fork choice runs only when a block arrives."
+   , false
+   };
++  static const command_line::arg_descriptor<bool> arg_sim_sop_no_block_lateness = {
++    "sim-sop-no-block-lateness"
++  , "Simulation only: Share-or-Perish ablation (2026-12-05): a block first seen more than d after the main-chain block of its height keeps its weight (MRL #146 Table 3's l_b is always 1). The share lateness test (Table 5) is unchanged. Default off: #146's rule, a late block weighs zero."
++  , false
++  };
+   static const command_line::arg_descriptor<bool> arg_sim_no_drop_score = {
+     "sim-no-drop-score"
+   , "Simulation only: do not score (and eventually ban) peers whose chain height drops, as every Share-or-Perish node already does, on a node that keeps the stock fork rule; for mixed-adoption experiments (2026-10-30). Read by the protocol handler."
+@@ -476,6 +481,7 @@ namespace cryptonote
+   command_line::add_arg(desc, arg_sim_sop_rejudge_displaced);
+   command_line::add_arg(desc, arg_sim_sop_v9_ties);
+   command_line::add_arg(desc, arg_sim_sop_share_fork_choice);
++  command_line::add_arg(desc, arg_sim_sop_no_block_lateness);
+   command_line::add_arg(desc, arg_sim_sop_seen_at_notify);
+   command_line::add_arg(desc, arg_sim_no_drop_score);
+   command_line::add_arg(desc, arg_sim_relay_received_alt_blocks);
+@@ -964,6 +970,7 @@ namespace cryptonote
+       m_blockchain_storage.set_sim_sop_seen_at_notify(command_line::get_arg(vm, arg_sim_sop_seen_at_notify));
+       m_blockchain_storage.set_sim_sop146(command_line::get_arg(vm, arg_sim_sop_v9_ties),
+           command_line::get_arg(vm, arg_sim_sop_share_fork_choice));
++      m_blockchain_storage.set_sim_sop_no_block_lateness(command_line::get_arg(vm, arg_sim_sop_no_block_lateness));
+       MINFO("SIM-SoP: first-seen stamped at " << (command_line::get_arg(vm, arg_sim_sop_seen_at_notify)
+             ? "P2P notification (--sim-sop-seen-at-notify)" : "full-block qualification (default)"));
+       // #146 h0: an --offline node counts as synchronized from startup (its
