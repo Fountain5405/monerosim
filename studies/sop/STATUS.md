@@ -315,6 +315,7 @@ Where the older text says "sigma" or "standard error", it is one of these:
 | section 2, slow miner at 12 s | mean lost blocks, October rule against #146 scoring | 4 Shadow seeds each | 2.6 points apart; standard errors 1.4 and 0.5 points, so 1.7 times the difference's standard error (1.5) |
 | section 2, fast links | a miner's share against its hashrate 0.470 | about 2,140 blocks per cell | binomial standard deviation 0.011 |
 | section 2, relay fix (2026-12-04) | mean lost blocks with and without the flag, and #146 against stock with it | 4 Shadow seeds each | standard errors of the differences 0.5-1.5 points; per comparison in the data directory's README |
+| section 4, attacker under the #146 scoring patch (2026-12-05) | mean attacker share under #146 scoring against the October rule, and each against alpha | 6 Shadow seeds per rule and alpha | standard errors of the means 0.009-0.012 (sd over seeds 0.021-0.029); of the differences 0.014 and 0.016 |
 | section 5, race-model search | a share at one alpha | 6 seeds | "about 0.0003"; the write-up does not record the formula |
 
 ## 1. SoP under MRL #146's current rules (models)
@@ -863,6 +864,34 @@ from the same simulations are in section 2.
   alpha 0.45, and ties it at 0.45.
 - **Slow honest miners and partial adoption:** section 2.
 
+### The same attacker under the #146 scoring patch (2026-12-03 to 12-05)
+
+The October attacker, unchanged, was run again with the daemon's #146
+scoring patch (`--sim-sop-v9-ties` and `--sim-sop-share-fork-choice`,
+section 2) beside the October rule: alpha 0.45 and 0.47, six seeds (72-hour
+Shadow runs) per rule and alpha, 24 cells. The attacker still decides by the
+October rule, so this measures what the scoring change does to this
+attacker, not #146's threshold. Per-seed values, method and limits:
+[`studies/sop/data/countermeasures/sop146_attack_20261205/README.md`](data/countermeasures/sop146_attack_20261205/README.md).
+
+Mean attacker share of main-chain blocks over the six seeds, with the
+standard error of the mean (see Statistics):
+
+| alpha | October rule | #146 scoring | difference (its standard error) |
+|---|---|---|---|
+| 0.45 | 0.385 (0.009) | 0.391 (0.011) | +0.006 (0.014) |
+| 0.47 | 0.489 (0.011) | 0.499 (0.012) | +0.010 (0.016) |
+
+- The scoring patch does not move this attacker's share by an amount six
+  seeds can resolve: each difference is smaller than its standard error.
+- Under both rules the attacker earns less than its hashrate at 0.45 (by
+  0.065 and 0.059) and slightly more at 0.47 (by 0.019 and 0.029, about two
+  standard errors each). That agrees with the 0.4635 above.
+- Three seeds were too few: with the first three alone the differences were
+  +0.024 and +0.026.
+- The alpha 0.45 seeds come from two hosts, whose `#146 scoring` means
+  differ (0.410 and 0.372); seeds and hosts cannot be told apart.
+
 ## 5. Superseded model results (kept for the record)
 
 - **Threshold under MRL #146's rule (2026-11-18, race model).** [SUPERSEDED
@@ -1003,6 +1032,8 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
 - A daemon patch that scores as #146's text does, so Shadow can test section 1.
   *(2026-12-01: done for the cost cells, section 2; the attacker cells with
   it are still to run.)*
+  *(2026-12-05: the October attacker's cells with it are run, section 4. An
+  attacker written for #146's rules is still open.)*
 - Separating #146 scoring's two changes on the 12 s slow path (v9 ties
   alone), with more seeds for the stock and October-rule arms.
 - The large-network adoption ladder, on a 256 GB box. (The 5/5 MDP caps were
