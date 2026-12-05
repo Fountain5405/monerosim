@@ -102,7 +102,10 @@ No significance test is made. With six seeds per row these are rough guides.
 
 ## Files
 
-The per-cell tables are in the runner's logs on the two hosts, and the run
-archives are on the hosts' local disks (alpha 0.47 and alpha 0.45 s4-s6: 18
-runs, about 50 GB; alpha 0.45 s1-s3: 6 runs, about 16 GB). They are not yet
-in the pool.
+The per-cell tables are in the runner's logs on the two hosts. The 24 run
+archives (alpha 0.47 and alpha 0.45 s4-s6: 18 runs from tr, about 50 GB;
+alpha 0.45 s1-s3: 6 runs from box90, about 16 GB) moved to the study's
+archive pool on 2026-12-05, under `archived_runs/` in each host's folder,
+named `<start time>_sop146_attack_72h__<cell>` and
+`<start time>_sop146_attack_more_72h__<cell>`. Each copy was checked against
+its source (checksums, file count, bytes) before the local copy was deleted.
