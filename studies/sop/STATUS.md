@@ -315,6 +315,7 @@ Where the older text says "sigma" or "standard error", it is one of these:
 | section 2, slow miner at 12 s | mean lost blocks, October rule against #146 scoring | 4 Shadow seeds each | 2.6 points apart; standard errors 1.4 and 0.5 points, so 1.7 times the difference's standard error (1.5) |
 | section 2, fast links | a miner's share against its hashrate 0.470 | about 2,140 blocks per cell | binomial standard deviation 0.011 |
 | section 2, relay fix (2026-12-04) | mean lost blocks with and without the flag, and #146 against stock with it | 4 Shadow seeds each | standard errors of the differences 0.5-1.5 points; per comparison in the data directory's README |
+| section 2, block lateness rule (2026-12-06) | mean lost blocks under #146 with and without l_b, and each against stock | 4 Shadow seeds each | standard errors of the means 0.4-1.2 points; of the differences 0.8-1.7; per comparison in the data directory's README |
 | section 4, attacker under the #146 scoring patch (2026-12-05) | mean attacker share under #146 scoring against the October rule, and each against alpha | 6 Shadow seeds per rule and alpha | standard errors of the means 0.009-0.012 (sd over seeds 0.021-0.029); of the differences 0.014 and 0.016 |
 | section 5, race-model search | a share at one alpha | 6 seeds | "about 0.0003"; the write-up does not record the formula |
 
@@ -687,7 +688,51 @@ Data and method:
   costlier. What does is not measured. The lateness rule itself (a block
   seen more than d after the reference block of its height weighs 0) is a
   candidate that no relay change can affect; no cell isolates it yet.
+  *(2026-12-06: isolated now. It explains part of #146's extra cost, not
+  most of it; see "The block lateness rule" below.)*
 - Still the line-of-relays topology; a meshed slow-miner cell is still open.
+
+**The block lateness rule explains part of #146's extra cost, not most of it
+(2026-12-06).** A new default-off daemon flag, `--sim-sop-no-block-lateness`
+([`studies/sop/patches/monero-sim-sop-no-block-lateness.patch`](patches/monero-sim-sop-no-block-lateness.patch)),
+sets #146's block lateness factor l_b to 1: a block first seen more than d
+after the main-chain block of its height keeps its weight. The rest of #146
+scoring is unchanged, share lateness included. A very large d cannot do
+this: a share counts only if it was seen more than d before the main-chain
+block, so a very large d zeroes every share. Three arms with the relay flag,
+run together per path: stock, #146, and #146 with l_b = 1. Four seeds each,
+6 s and 12 s paths, no attacker; the 6 s cells ran on box90 and the 12 s
+cells on tr. Data and method:
+[`studies/sop/data/countermeasures/sop146_nolb_20261206/`](data/countermeasures/sop146_nolb_20261206/).
+
+- Blocks the slow miner lost, pooled over four seeds:
+
+  | path to the slow miner | stock + flag | #146 + flag | #146 + flag, l_b = 1 |
+  |---|---|---|---|
+  | 6 s | 5.3 % | 10.6 % | 8.2 % |
+  | 12 s | 10.2 % | 21.8 % | 18.8 % |
+
+- The stock and #146 arms repeat the relay-fix cells within their spread
+  (#146 minus stock: +5.3 and +11.6 points here, +4.9 and +12.0 there).
+- Setting l_b = 1 removes 2.3 points of #146's 5.3-point extra cost at 6 s
+  (2.3 times the difference's standard error, 1.0 point) and 3.0 of 11.6
+  at 12 s (1.7 times its standard error, 1.7 points; 2.0 points without one
+  12 s #146 cell whose final chains differed by 5 blocks).
+- With l_b = 1, #146 still costs the slow miner clearly more than stock:
+  +3.0 points at 6 s (3.7 times the standard error) and +8.6 at 12 s (6.7
+  times). That is 56 % and 74 % of #146's extra cost.
+- What causes the rest is not measured. Two parts of #146 are already
+  ruled out (above): the share-triggered fork choice, and v9 ties as
+  against the older random draw. At 12 s the October rule, which draws
+  ties at random, costs as much as #146.
+- Two candidates remain:
+  - SoP's tie handling as such: both the draw and v9 differ from stock's
+    first-seen rule;
+  - the share weights, with their own lateness test (Table 5).
+
+  No cell isolates either yet.
+- With l_b = 1 nodes switch chains more often, and the fast miners lose a
+  little more (at 12 s, 0.9 % against 0.2 % for the 0.47 miner).
 
 **The October rule (October 2026).**
 

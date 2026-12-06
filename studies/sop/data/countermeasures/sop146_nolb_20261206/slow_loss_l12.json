@@ -1,0 +1,429 @@
+{
+ "cells": [
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 624,
+    "honest-002": 583,
+    "attacker-miner": 1037
+   },
+   "kept": {
+    "honest-001": 622,
+    "honest-002": 449,
+    "attacker-miner": 1034
+   },
+   "tip_h001": 3099,
+   "tip_h002": 3099,
+   "tips_equal": true,
+   "chains_agree_to_common_height": true,
+   "share_reorgs": 15,
+   "share_reorgs_ok": 15,
+   "reorgs_net": 476,
+   "reorgs_h002": 72,
+   "decisions": {
+    "block_KEEP": 3298,
+    "block_SWITCH": 461,
+    "share_KEEP": 3419,
+    "share_SWITCH": 15,
+    "source": "daemon_logs"
+   },
+   "run": "20261206_001128_sop146_nolb_72h__honest_sop146relay_a047_l12_s1",
+   "rule": "sop146relay",
+   "latency": 12,
+   "sample": 1
+  },
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 594,
+    "honest-002": 563,
+    "attacker-miner": 1026
+   },
+   "kept": {
+    "honest-001": 592,
+    "honest-002": 455,
+    "attacker-miner": 1023
+   },
+   "tip_h001": 3064,
+   "tip_h002": 3064,
+   "tips_equal": true,
+   "chains_agree_to_common_height": true,
+   "share_reorgs": 6,
+   "share_reorgs_ok": 6,
+   "reorgs_net": 451,
+   "reorgs_h002": 65,
+   "decisions": {
+    "block_KEEP": 2745,
+    "block_SWITCH": 445,
+    "share_KEEP": 2968,
+    "share_SWITCH": 6,
+    "source": "daemon_logs"
+   },
+   "run": "20261206_001128_sop146_nolb_72h__honest_sop146relay_a047_l12_s2",
+   "rule": "sop146relay",
+   "latency": 12,
+   "sample": 2
+  },
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 604,
+    "honest-002": 587,
+    "attacker-miner": 1073
+   },
+   "kept": {
+    "honest-001": 604,
+    "honest-002": 442,
+    "attacker-miner": 1072
+   },
+   "tip_h001": 3112,
+   "tip_h002": 3108,
+   "tips_equal": false,
+   "chains_agree_to_common_height": false,
+   "share_reorgs": 10,
+   "share_reorgs_ok": 10,
+   "reorgs_net": 468,
+   "reorgs_h002": 70,
+   "decisions": {
+    "block_KEEP": 3624,
+    "block_SWITCH": 458,
+    "share_KEEP": 3916,
+    "share_SWITCH": 10,
+    "source": "daemon_logs"
+   },
+   "run": "20261206_001128_sop146_nolb_72h__honest_sop146relay_a047_l12_s3",
+   "rule": "sop146relay",
+   "latency": 12,
+   "sample": 3
+  },
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 590,
+    "honest-002": 632,
+    "attacker-miner": 1018
+   },
+   "kept": {
+    "honest-001": 586,
+    "honest-002": 503,
+    "attacker-miner": 1016
+   },
+   "tip_h001": 3099,
+   "tip_h002": 3099,
+   "tips_equal": true,
+   "chains_agree_to_common_height": true,
+   "share_reorgs": 12,
+   "share_reorgs_ok": 12,
+   "reorgs_net": 511,
+   "reorgs_h002": 75,
+   "decisions": {
+    "block_KEEP": 3287,
+    "block_SWITCH": 499,
+    "share_KEEP": 3764,
+    "share_SWITCH": 12,
+    "source": "daemon_logs"
+   },
+   "run": "20261206_001128_sop146_nolb_72h__honest_sop146relay_a047_l12_s4",
+   "rule": "sop146relay",
+   "latency": 12,
+   "sample": 4
+  },
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 575,
+    "honest-002": 607,
+    "attacker-miner": 1092
+   },
+   "kept": {
+    "honest-001": 573,
+    "honest-002": 471,
+    "attacker-miner": 1078
+   },
+   "tip_h001": 3116,
+   "tip_h002": 3116,
+   "tips_equal": true,
+   "chains_agree_to_common_height": true,
+   "share_reorgs": 12,
+   "share_reorgs_ok": 12,
+   "reorgs_net": 839,
+   "reorgs_h002": 82,
+   "decisions": {
+    "block_KEEP": 3521,
+    "block_SWITCH": 827,
+    "share_KEEP": 3344,
+    "share_SWITCH": 12,
+    "source": "daemon_logs"
+   },
+   "run": "20261206_001128_sop146_nolb_72h__honest_sop146relaynolb_a047_l12_s1",
+   "rule": "sop146relaynolb",
+   "latency": 12,
+   "sample": 1
+  },
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 544,
+    "honest-002": 570,
+    "attacker-miner": 1131
+   },
+   "kept": {
+    "honest-001": 542,
+    "honest-002": 471,
+    "attacker-miner": 1119
+   },
+   "tip_h001": 3126,
+   "tip_h002": 3126,
+   "tips_equal": true,
+   "chains_agree_to_common_height": true,
+   "share_reorgs": 1,
+   "share_reorgs_ok": 1,
+   "reorgs_net": 679,
+   "reorgs_h002": 66,
+   "decisions": {
+    "block_KEEP": 2675,
+    "block_SWITCH": 678,
+    "share_KEEP": 2211,
+    "share_SWITCH": 1,
+    "source": "daemon_logs"
+   },
+   "run": "20261206_001128_sop146_nolb_72h__honest_sop146relaynolb_a047_l12_s2",
+   "rule": "sop146relaynolb",
+   "latency": 12,
+   "sample": 2
+  },
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 606,
+    "honest-002": 590,
+    "attacker-miner": 1031
+   },
+   "kept": {
+    "honest-001": 601,
+    "honest-002": 484,
+    "attacker-miner": 1027
+   },
+   "tip_h001": 3106,
+   "tip_h002": 3107,
+   "tips_equal": false,
+   "chains_agree_to_common_height": false,
+   "share_reorgs": 8,
+   "share_reorgs_ok": 8,
+   "reorgs_net": 643,
+   "reorgs_h002": 63,
+   "decisions": {
+    "block_KEEP": 2621,
+    "block_SWITCH": 635,
+    "share_KEEP": 2536,
+    "share_SWITCH": 8,
+    "source": "daemon_logs"
+   },
+   "run": "20261206_001128_sop146_nolb_72h__honest_sop146relaynolb_a047_l12_s3",
+   "rule": "sop146relaynolb",
+   "latency": 12,
+   "sample": 3
+  },
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 577,
+    "honest-002": 605,
+    "attacker-miner": 1066
+   },
+   "kept": {
+    "honest-001": 575,
+    "honest-002": 499,
+    "attacker-miner": 1059
+   },
+   "tip_h001": 3127,
+   "tip_h002": 3127,
+   "tips_equal": true,
+   "chains_agree_to_common_height": true,
+   "share_reorgs": 12,
+   "share_reorgs_ok": 12,
+   "reorgs_net": 596,
+   "reorgs_h002": 78,
+   "decisions": {
+    "block_KEEP": 2706,
+    "block_SWITCH": 584,
+    "share_KEEP": 2938,
+    "share_SWITCH": 12,
+    "source": "daemon_logs"
+   },
+   "run": "20261206_001128_sop146_nolb_72h__honest_sop146relaynolb_a047_l12_s4",
+   "rule": "sop146relaynolb",
+   "latency": 12,
+   "sample": 4
+  },
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 587,
+    "honest-002": 611,
+    "attacker-miner": 1031
+   },
+   "kept": {
+    "honest-001": 577,
+    "honest-002": 547,
+    "attacker-miner": 1018
+   },
+   "tip_h001": 3136,
+   "tip_h002": 3136,
+   "tips_equal": true,
+   "chains_agree_to_common_height": true,
+   "share_reorgs": 0,
+   "share_reorgs_ok": 0,
+   "reorgs_net": 562,
+   "reorgs_h002": 63,
+   "decisions": {},
+   "run": "20261206_001128_sop146_nolb_72h__honest_stockrelay_a047_l12_s1",
+   "rule": "stockrelay",
+   "latency": 12,
+   "sample": 1
+  },
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 571,
+    "honest-002": 576,
+    "attacker-miner": 1046
+   },
+   "kept": {
+    "honest-001": 565,
+    "honest-002": 511,
+    "attacker-miner": 1033
+   },
+   "tip_h001": 3103,
+   "tip_h002": 3103,
+   "tips_equal": true,
+   "chains_agree_to_common_height": true,
+   "share_reorgs": 0,
+   "share_reorgs_ok": 0,
+   "reorgs_net": 524,
+   "reorgs_h002": 61,
+   "decisions": {},
+   "run": "20261206_001128_sop146_nolb_72h__honest_stockrelay_a047_l12_s2",
+   "rule": "stockrelay",
+   "latency": 12,
+   "sample": 2
+  },
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 600,
+    "honest-002": 618,
+    "attacker-miner": 991
+   },
+   "kept": {
+    "honest-001": 590,
+    "honest-002": 561,
+    "attacker-miner": 976
+   },
+   "tip_h001": 3121,
+   "tip_h002": 3121,
+   "tips_equal": true,
+   "chains_agree_to_common_height": true,
+   "share_reorgs": 0,
+   "share_reorgs_ok": 0,
+   "reorgs_net": 498,
+   "reorgs_h002": 54,
+   "decisions": {},
+   "run": "20261206_001128_sop146_nolb_72h__honest_stockrelay_a047_l12_s3",
+   "rule": "stockrelay",
+   "latency": 12,
+   "sample": 3
+  },
+  {
+   "preload": 994,
+   "found": {
+    "honest-001": 577,
+    "honest-002": 598,
+    "attacker-miner": 1051
+   },
+   "kept": {
+    "honest-001": 570,
+    "honest-002": 538,
+    "attacker-miner": 1037
+   },
+   "tip_h001": 3139,
+   "tip_h002": 3139,
+   "tips_equal": true,
+   "chains_agree_to_common_height": true,
+   "share_reorgs": 0,
+   "share_reorgs_ok": 0,
+   "reorgs_net": 496,
+   "reorgs_h002": 57,
+   "decisions": {},
+   "run": "20261206_001128_sop146_nolb_72h__honest_stockrelay_a047_l12_s4",
+   "rule": "stockrelay",
+   "latency": 12,
+   "sample": 4
+  }
+ ],
+ "pooled": {
+  "sop146relay_l12": {
+   "n": 4,
+   "found": {
+    "honest-001": 2412,
+    "honest-002": 2365,
+    "attacker-miner": 4154
+   },
+   "kept": {
+    "honest-001": 2404,
+    "honest-002": 1849,
+    "attacker-miner": 4145
+   },
+   "h002_lost_pct_per_sample": [
+    23.0,
+    19.2,
+    24.7,
+    20.4
+   ],
+   "net_orphan": 0.05967976710334789,
+   "share_reorgs": 43
+  },
+  "sop146relaynolb_l12": {
+   "n": 4,
+   "found": {
+    "honest-001": 2302,
+    "honest-002": 2372,
+    "attacker-miner": 4320
+   },
+   "kept": {
+    "honest-001": 2291,
+    "honest-002": 1925,
+    "attacker-miner": 4283
+   },
+   "h002_lost_pct_per_sample": [
+    22.4,
+    17.4,
+    18.0,
+    17.5
+   ],
+   "net_orphan": 0.055036691127418276,
+   "share_reorgs": 33
+  },
+  "stockrelay_l12": {
+   "n": 4,
+   "found": {
+    "honest-001": 2335,
+    "honest-002": 2403,
+    "attacker-miner": 4119
+   },
+   "kept": {
+    "honest-001": 2302,
+    "honest-002": 2157,
+    "attacker-miner": 4064
+   },
+   "h002_lost_pct_per_sample": [
+    10.5,
+    11.3,
+    9.2,
+    10.0
+   ],
+   "net_orphan": 0.03771028564976855,
+   "share_reorgs": 0
+  }
+ }
+}
