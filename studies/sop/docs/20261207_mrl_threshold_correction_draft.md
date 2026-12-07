@@ -24,7 +24,7 @@ game, with K = 3, w = 16, the v9 tie rule, one honest miner and no delay:
 |---|---|---|
 | 0.40 | 0.0000 (standard error 0.00016) | 9 |
 | 0.41 | +0.0003 (1.6 standard errors) | 9 |
-| 0.415 | about +0.001 (about 4 standard errors) | 3 |
+| 0.415 | +0.0007 (standard error 0.00017) | 9 |
 
 In the exact game the 0.415 policy earns +0.00077 (standard error 0.00018)
 over nine seeds. So the gain is clear at 0.415 and not at 0.41. A replayed
@@ -46,7 +46,10 @@ at 0.400; +0.00147 at 0.410). Up to 0.41 the whole gain is one case: one
 block on each side, equal scores, and section 5.1's hash of the tip hashes.
 An attacker holding a block at that height can compute the hash before it
 decides to reveal, so it reveals only the ties it wins. With that case
-removed the same model gains from about 0.41, as before. This is a model
+removed the same model gains from about 0.41, as before. Our race model,
+a separately written implementation, gives the same two figures (+0.00038,
+standard error 0.00016, at 0.380; without that case, a clear gain from 0.410
+only). This is a model
 result, not a measurement: the model simplifies in both directions (see the
 data README), it has one honest miner and no delay, and we have not seen the
 equal-height tie with an attacker in a network simulation.
@@ -59,6 +62,7 @@ the window.
 Code: <https://github.com/Fountain5405/pow-countermeasure-mdp> (main
 182f012; the in-window model is branch `announce-window`, 177036f). Data:
 <https://github.com/Fountain5405/monerosim>, under
-`studies/sop/data/countermeasures/`: `sop_rev_20261121/` (the 0.415 result)
-and `sop_announce_rev_20261207/` (the in-window model). Summary:
+`studies/sop/data/countermeasures/`: `sop_rev_20261121/` (the 0.415 result),
+`sop_announce_rev_20261207/` (the in-window model in the exact game) and
+`sop_announce_race_20261207/` (the same in the race model). Summary:
 `studies/sop/STATUS.md`.

@@ -660,6 +660,31 @@ miners. The attacker has not been run with it yet.)*
     model's `--no-match-tie` (gain clear from 0.410 instead of 0.380); what it
     would cost honest miners, whose own equal-height forks the hash now
     settles at once, is not measured.
+- **The announce policies in the race model (2026-12-07).** The same 18
+  policies, replayed in the race model at nine seeds of 2000 days. The race
+  model got the network's side of the rule as an option that is off by
+  default (`in_window_reveal`, commit 3845fa5f; the adapter that plays a
+  policy against it is `studies/sop/scripts/sop_revenue_race.py`). Data and
+  the readout note:
+  [`studies/sop/data/countermeasures/sop_announce_race_20261207/`](data/countermeasures/sop_announce_race_20261207/).
+  - **The same two thresholds as the exact game.** With the match tie the
+    gain over alpha is clear from 0.380: +0.00038 (standard error 0.00016)
+    there, +0.00078 at 0.400, +0.00157 at 0.410, +0.00268 at 0.415. Without
+    the tie from 0.410: -0.00017, -0.00015, -0.00004 at 0.380 to 0.400 and
+    +0.00041 (0.00018) at 0.410, which is 2.3 standard errors.
+  - **Up to 0.400 the whole gain is the tie's.** Paired by seed the tie is
+    worth +0.00055 to +0.00115 at 0.380 to 0.410, and without it the policies
+    earn what the published plain ones earn (+0.00000 to +0.00002 up to
+    0.400).
+  - **The control and the two implementations.** The plain policy at 0.415
+    reproduces the published race record at its three seeds and gives
+    +0.00074 (0.00017) over nine (exact game +0.00077). Over the 18 policies
+    the largest difference between race model and exact game is 0.00099, at
+    0.450, 2.4 standard errors. No action of a policy was replaced inside
+    the window in any of the 162 replays.
+  - **Not measured:** how much of the gain at 0.415 and above is the tie's
+    (no policy without the tie was replayed there). The qualifier above
+    stands: this is the threshold of the model's game.
 
 ## 2. What SoP costs honest miners (Shadow simulations)
 
