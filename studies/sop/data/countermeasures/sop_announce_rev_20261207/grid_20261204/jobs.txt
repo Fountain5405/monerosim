@@ -1,0 +1,18 @@
+rev_a0.415_att8_hp5_vi --alpha 0.415
+rev_a0.40_att8_hp5_ann --alpha 0.40 --announce
+rev_a0.41_att8_hp5_ann --alpha 0.41 --announce
+rev_a0.39_att8_hp5_ann --alpha 0.39 --announce
+rev_a0.415_att8_hp5_ann --alpha 0.415 --announce
+rev_a0.38_att8_hp5_ann --alpha 0.38 --announce
+rev_a0.42_att8_hp5_ann --alpha 0.42 --announce
+rev_a0.37_att8_hp5_ann --alpha 0.37 --announce
+rev_a0.43_att8_hp5_ann --alpha 0.43 --announce
+rev_a0.36_att8_hp5_ann --alpha 0.36 --announce
+rev_a0.45_att8_hp5_ann --alpha 0.45 --announce
+rev_a0.44_att8_hp5_ann --alpha 0.44 --announce
+rev_a0.435_att8_hp5_ann --alpha 0.435 --announce
+rev_a0.35_att8_hp5_ann --alpha 0.35 --announce
+rev_a0.40_att8_hp5_ann_nomt --alpha 0.40 --announce --no-match-tie
+rev_a0.39_att8_hp5_ann_nomt --alpha 0.39 --announce --no-match-tie
+rev_a0.41_att8_hp5_ann_nomt --alpha 0.41 --announce --no-match-tie
+rev_a0.38_att8_hp5_ann_nomt --alpha 0.38 --announce --no-match-tie

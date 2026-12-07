@@ -579,6 +579,41 @@ miners. The attacker has not been run with it yet.)*
     about 300x at 0.33 for M = 8; the attacker adapts by mining on until
     its lead clears the margin. The model has one honest node, so it cannot
     show whether a margin could keep honest nodes split.
+- **An attack inside the window, in the revenue model (2026-12-07).** The
+  revenue model has an `--announce` option (pow-countermeasure-mdp 177036f,
+  branch announce-window). When each side has its first block, the attacker may
+  reveal inside #146's 32-object window if the weight it announces past its
+  first block exceeds the honest fork-point shares that the honest first block
+  carries and its own lacks, or equals them with a tie won: a taller chain, or
+  one block each with the hash bit (the "match tie"). Eighteen solves with it
+  (honest pass 5, caps 8, solver `ratio_vi`: 13 with the option at alpha
+  0.35-0.45, 4 without the match tie at 0.38-0.41, and the control without the
+  option at 0.415) were replayed at nine seeds in the exact game. Data and
+  method:
+  [`studies/sop/data/countermeasures/sop_announce_rev_20261207/`](data/countermeasures/sop_announce_rev_20261207/).
+  - **With the option, the gain over alpha is clear from 0.380 on, in the
+    exact game:** +0.00049 (standard error 0.00017) at 0.380, +0.00081 at
+    0.400, +0.00147 at 0.410, +0.00271 at 0.415. By the rule of
+    `sop_rev_20261121` (at least two standard errors above zero, every higher
+    alpha positive) the threshold is **at most 0.380** (0.370 to 0.380).
+  - **That is not a like-for-like drop from 0.415.** From 0.380 to 0.410 the
+    whole gain is the match tie, which `--no-match-tie` removes alone: without
+    it the same solves earn -0.00006, -0.00001, +0.00001 and +0.00033 at
+    0.380-0.410 (clear from 0.410 only), and at seed 1 they earn what the
+    published attacker earns. Paired by seed, the tie is worth +0.00056 to
+    +0.00115 there.
+  - **Against the attacker without the option the gain is measured at 0.415
+    only:** +0.00194 of the share (standard error 0.00006, nine seeds paired).
+    Below 0.415 the plain attacker's policies were not saved, so it has one
+    exact-game seed there: the comparison needs new solves.
+  - **Limits.** Exact game only: no race-model or Shadow run of these
+    policies. The match tie is #146's text and was not seen in Shadow. The
+    model keeps the limits that work against the attacker (no fork-point share
+    publication; nothing when the honest first block came first) and adds two
+    in the attacker's favour (free gaps between announcements; announcements
+    reach every node), so it is neither a bound nor a measurement. Two AI
+    readers found no defect in the code that changes these numbers (`REVIEW.md`
+    in the data directory).
 
 ## 2. What SoP costs honest miners (Shadow simulations)
 
@@ -1103,6 +1138,8 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
   *(2026-12-05 20:34 UTC: the follow-up is posted as
   [a second comment](https://github.com/monero-project/research-lab/issues/146#issuecomment-7444926836);
   no reply to either yet.)*
+  *(2026-12-07: a first model of an attack inside the window is in section 1,
+  "An attack inside the window, in the revenue model".)*
 - The attacker agent's tie reaction (polling to block notifications).
 - A transaction-load cell for the first-seen knob.
 - Multi-node arrival data from the stressnet monitoring hub.
