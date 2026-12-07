@@ -1,0 +1,191 @@
+diff --git a/src/cryptonote_core/blockchain.cpp b/src/cryptonote_core/blockchain.cpp
+index 1018347..1f47a15 100644
+--- a/src/cryptonote_core/blockchain.cpp
++++ b/src/cryptonote_core/blockchain.cpp
+@@ -2219,10 +2219,12 @@ uint64_t Blockchain::sim_pop_uncle_bonus_header(const block &b, uint64_t height)
+ // first-seen timestamp (for the lateness check); it is not pooled, so it is
+ // neither relayed nor does it invalidate the template.
+ bool Blockchain::sim_add_workshare(const blobdata &blob, uint64_t height, bool local, crypto::hash &id, bool *extends_tip,
+-                                   crypto::hash *prev_out, uint64_t *slot_out)
++                                   crypto::hash *prev_out, uint64_t *slot_out, int *collision_out)
+ {
+   if (extends_tip)
+     *extends_tip = false;
++  if (collision_out)
++    *collision_out = 0;
+   if (!m_sim_sop_enabled)
+     return false;   // dormant node: no pool, no relay (stock behaviour in mixed networks)
+   CRITICAL_REGION_LOCAL(m_blockchain_lock);
+@@ -2287,12 +2289,16 @@ bool Blockchain::sim_add_workshare(const blobdata &blob, uint64_t height, bool l
+       std::chrono::system_clock::now().time_since_epoch()).count();
+   // Same clock and same emplace semantics as block receives: re-submissions
+   // and P2P duplicates never move the first-seen timestamp.
+-  m_sim_recv.emplace(id, now_ms);
++  const bool first_seen = m_sim_recv.emplace(id, now_ms).second;
+   for (const auto &kv : m_sim_shares)
+   {
+     if (kv.second.prev_id == bh.prev_id && kv.second.seq == bh.minor_version)
+     {
+       MINFO("SIM-SoP: share slot taken " << id << " prev " << bh.prev_id << " slot " << (uint64_t)bh.minor_version << " (seen, not pooled)");
++      // --sim-sop-relay-colliding-shares: tell the caller, once per node, that a share lost its
++      // slot here, and whether it extends the tip (1) or an alternative chain (2)
++      if (collision_out && first_seen)
++        *collision_out = (height == get_current_blockchain_height() && bh.prev_id == m_db->top_block_hash()) ? 1 : 2;
+       return false;
+     }
+   }
+@@ -3107,6 +3113,15 @@ void Blockchain::set_sim_sop_no_block_lateness(bool on)
+     MGINFO("SIM-SoP: ablation --sim-sop-no-block-lateness: late blocks keep their weight (l_b = 1); share lateness unchanged");
+ }
+ 
++void Blockchain::set_sim_sop_relay(bool alt_shares, bool colliding_shares)
++{
++  m_sim_sop_relay_alt = alt_shares;
++  m_sim_sop_relay_colliding = colliding_shares;
++  if (alt_shares || colliding_shares)
++    MGINFO("SIM-SoP: ablation of the share relay rule: alternate workshares " << (alt_shares ? "relayed" : "pooled, not relayed")
++           << "; shares whose slot is taken " << (colliding_shares ? "relayed once (not pooled)" : "not relayed"));
++}
++
+ void Blockchain::set_sim_sop(uint64_t w, uint64_t delay_ms, uint64_t k, bool rejudge_displaced)
+ {
+   m_sim_sop_rejudge = rejudge_displaced;
+diff --git a/src/cryptonote_core/blockchain.h b/src/cryptonote_core/blockchain.h
+index 1d3a091..000ee6d 100644
+--- a/src/cryptonote_core/blockchain.h
++++ b/src/cryptonote_core/blockchain.h
+@@ -915,7 +915,7 @@ namespace cryptonote
+     // SIMULATION ONLY (Share-or-Perish, MRL #146, step 2): pool a workshare
+     // (local hit or gossiped); true only for a NEW share. See m_sim_shares.
+     bool sim_add_workshare(const blobdata &blob, uint64_t height, bool local, crypto::hash &id, bool *extends_tip = nullptr,
+-                           crypto::hash *prev_out = nullptr, uint64_t *slot_out = nullptr);
++                           crypto::hash *prev_out = nullptr, uint64_t *slot_out = nullptr, int *collision_out = nullptr);
+ 
+     // SIMULATION ONLY (2026-10-19): list pooled workshares, for the
+     // sim_get_workshares RPC (a selfish-mining agent hands its offline miner
+@@ -943,6 +943,14 @@ namespace cryptonote
+     // --sim-sop-no-block-lateness, an ablation: a late block keeps its weight
+     // (l_b = 1); the share lateness test (Table 5) is unchanged.
+     void set_sim_sop_no_block_lateness(bool on);
++    // SIMULATION ONLY (2026-12-07, monero-sim-sop-relay-dropped-shares.patch): two ablations of
++    // the share relay rule. --sim-sop-relay-alt-shares: a newly pooled alternate workshare is
++    // relayed (MRL #146 2.3 pools it without relaying). --sim-sop-relay-colliding-shares: a share
++    // whose slot is already taken here is relayed the first time it is seen (it is still not
++    // pooled), under the same tip-or-alternate rule.
++    void set_sim_sop_relay(bool alt_shares, bool colliding_shares);
++    bool sim_sop_relay_alt() const { return m_sim_sop_relay_alt; }
++    bool sim_sop_relay_colliding() const { return m_sim_sop_relay_colliding; }
+     // Re-run the SoP fork choice for the alt chain whose tip a newly pooled alternate
+     // workshare extends; true if the node reorganized onto it.
+     bool sim_sop_fork_choice_on_share(const crypto::hash &alt_tip);
+@@ -1321,6 +1329,8 @@ namespace cryptonote
+     bool m_sim_sop_v9_ties = false;        // #146 v9 section 5.1 ties (higher tip, then hash) instead of a draw
+     bool m_sim_sop_share_fc = false;       // run the fork choice when an alternate workshare arrives
+     bool m_sim_sop_no_lb = false;          // ablation: skip the block lateness test (l_b = 1)
++    bool m_sim_sop_relay_alt = false;      // ablation: relay newly pooled alternate workshares
++    bool m_sim_sop_relay_colliding = false; // ablation: relay a share that lost its slot here, once
+     const char *m_sim_sop_trigger = "block";   // what started the current evaluation (decision log)
+     bool sim_sop_v9_hash_pick(const crypto::hash &alt_tip, const crypto::hash &main_tip) const;
+     bool m_sim_sop_seen_at_notify = false; // first-seen stamped at the P2P notification (knob, default off)
+diff --git a/src/cryptonote_core/cryptonote_core.cpp b/src/cryptonote_core/cryptonote_core.cpp
+index 5233110..5f7a80a 100644
+--- a/src/cryptonote_core/cryptonote_core.cpp
++++ b/src/cryptonote_core/cryptonote_core.cpp
+@@ -297,6 +297,16 @@ namespace cryptonote
+   , "Simulation only: Share-or-Perish re-runs the fork choice when an alternate workshare (one on an alt chain's tip) arrives, so a revealing chain's pending shares count as MRL #146's scoring text and tevador's simulator count them. Default off: the fork choice runs only when a block arrives."
+   , false
+   };
++  static const command_line::arg_descriptor<bool> arg_sim_sop_relay_alt_shares = {
++    "sim-sop-relay-alt-shares"
++  , "Simulation only: Share-or-Perish ablation (2026-12-07): a newly pooled alternate workshare (one that does not extend this node's tip) is relayed to peers. MRL #146 section 2.3 pools alternate workshares without relaying them, which is the default."
++  , false
++  };
++  static const command_line::arg_descriptor<bool> arg_sim_sop_relay_colliding_shares = {
++    "sim-sop-relay-colliding-shares"
++  , "Simulation only: Share-or-Perish ablation (2026-12-07): a workshare whose slot is already taken on this node is relayed to peers the first time it is seen (it is still not pooled); an alternate one only with --sim-sop-relay-alt-shares. Default off: such a share gets its first-seen time and goes no further."
++  , false
++  };
+   static const command_line::arg_descriptor<bool> arg_sim_sop_no_block_lateness = {
+     "sim-sop-no-block-lateness"
+   , "Simulation only: Share-or-Perish ablation (2026-12-05): a block first seen more than d after the main-chain block of its height keeps its weight (MRL #146 Table 3's l_b is always 1). The share lateness test (Table 5) is unchanged. Default off: #146's rule, a late block weighs zero."
+@@ -482,6 +492,8 @@ namespace cryptonote
+   command_line::add_arg(desc, arg_sim_sop_v9_ties);
+   command_line::add_arg(desc, arg_sim_sop_share_fork_choice);
+   command_line::add_arg(desc, arg_sim_sop_no_block_lateness);
++  command_line::add_arg(desc, arg_sim_sop_relay_alt_shares);
++  command_line::add_arg(desc, arg_sim_sop_relay_colliding_shares);
+   command_line::add_arg(desc, arg_sim_sop_seen_at_notify);
+   command_line::add_arg(desc, arg_sim_no_drop_score);
+   command_line::add_arg(desc, arg_sim_relay_received_alt_blocks);
+@@ -971,6 +983,8 @@ namespace cryptonote
+       m_blockchain_storage.set_sim_sop146(command_line::get_arg(vm, arg_sim_sop_v9_ties),
+           command_line::get_arg(vm, arg_sim_sop_share_fork_choice));
+       m_blockchain_storage.set_sim_sop_no_block_lateness(command_line::get_arg(vm, arg_sim_sop_no_block_lateness));
++      m_blockchain_storage.set_sim_sop_relay(command_line::get_arg(vm, arg_sim_sop_relay_alt_shares),
++          command_line::get_arg(vm, arg_sim_sop_relay_colliding_shares));
+       MINFO("SIM-SoP: first-seen stamped at " << (command_line::get_arg(vm, arg_sim_sop_seen_at_notify)
+             ? "P2P notification (--sim-sop-seen-at-notify)" : "full-block qualification (default)"));
+       // #146 h0: an --offline node counts as synchronized from startup (its
+@@ -1659,14 +1673,26 @@ namespace cryptonote
+     return true;
+   }
+   //-----------------------------------------------------------------------------------------------
+-  bool core::add_workshare_remote(const blobdata& share_blob, uint64_t height, bool *extends_tip_out)
++  bool core::add_workshare_remote(const blobdata& share_blob, uint64_t height, bool *extends_tip_out, bool *relay_out)
+   {
+     crypto::hash id, prev_id;
+     uint64_t slot = 0;
+     bool extends_tip = false;
+-    const bool fresh = m_blockchain_storage.sim_add_workshare(share_blob, height, false, id, &extends_tip, &prev_id, &slot);
++    int collision = 0;    // 1 / 2: the share lost its slot here, first seen, on the tip / on an alternative chain
++    const bool fresh = m_blockchain_storage.sim_add_workshare(share_blob, height, false, id, &extends_tip, &prev_id, &slot, &collision);
+     if (extends_tip_out)
+       *extends_tip_out = extends_tip;
++    // The relay rule. MRL #146 2.3 (the default): only a newly pooled share that extends the tip.
++    // The two --sim-sop-relay-* ablations add alternate shares and shares that lost their slot.
++    const bool relay = fresh
++        ? (extends_tip || m_blockchain_storage.sim_sop_relay_alt())
++        : (collision != 0 && m_blockchain_storage.sim_sop_relay_colliding()
++           && (collision == 1 || m_blockchain_storage.sim_sop_relay_alt()));
++    if (relay_out)
++      *relay_out = relay;
++    if (relay && !(fresh && extends_tip))
++      MCLOG(el::Level::Info, "blockchain", el::Color::Default, "SIM-SoP: relaying " << (fresh ? "alternate" : "colliding")
++            << " share " << id << " at height " << height << (fresh ? "" : (collision == 1 ? " (tip)" : " (alternate)")));
+     if (fresh)
+     {
+       MCLOG(el::Level::Info, "blockchain", el::Color::Default, "SIM-SoP: pooled remote share " << id << " at height " << height
+diff --git a/src/cryptonote_core/cryptonote_core.h b/src/cryptonote_core/cryptonote_core.h
+index 53fe62c..e24c0a0 100644
+--- a/src/cryptonote_core/cryptonote_core.h
++++ b/src/cryptonote_core/cryptonote_core.h
+@@ -245,7 +245,7 @@ namespace cryptonote
+       * @brief SIMULATION ONLY: pool a remotely gossiped workshare (first-seen
+       * bookkeeping); the caller relays it onward only when this returns true
+       */
+-     bool add_workshare_remote(const blobdata& share_blob, uint64_t height, bool *extends_tip = nullptr);
++     bool add_workshare_remote(const blobdata& share_blob, uint64_t height, bool *extends_tip = nullptr, bool *relay = nullptr);
+ 
+      /**
+       * @brief SIMULATION ONLY (MRL #146 2.3): gossip an already pooled
+diff --git a/src/cryptonote_protocol/cryptonote_protocol_handler.inl b/src/cryptonote_protocol/cryptonote_protocol_handler.inl
+index b5350b8..3670df5 100644
+--- a/src/cryptonote_protocol/cryptonote_protocol_handler.inl
++++ b/src/cryptonote_protocol/cryptonote_protocol_handler.inl
+@@ -2735,10 +2735,12 @@ skip:
+     // "blockchain" category: must be visible at log-level monitor (this
+     // file's net.cn INFO is suppressed there — the capture-diagnostics trap).
+     MCLOG(el::Level::Info, "blockchain", el::Color::Default, "SIM-SoP: workshare received (" << arg.blob.size() << " B, height " << arg.height << ")");
+-    bool extends_tip = false;
+-    if (!m_core.add_workshare_remote(arg.blob, arg.height, &extends_tip))
+-      return 1;             // duplicate / unparsable / unknown parent — keep first-seen, don't relay
+-    if (extends_tip)        // MRL #146 2.3: alternate workshares are pooled, not relayed
++    bool extends_tip = false, relay = false;
++    // duplicate / unparsable / unknown parent: keep first-seen, don't relay. MRL #146 2.3:
++    // alternate workshares are pooled, not relayed; core decides (the --sim-sop-relay-* ablations
++    // relay them, and shares that lost their slot, as well)
++    m_core.add_workshare_remote(arg.blob, arg.height, &extends_tip, &relay);
++    if (relay)
+       relay_workshare(arg, context);
+     return 1;
+   }
