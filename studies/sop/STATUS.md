@@ -596,6 +596,14 @@ miners. The attacker has not been run with it yet.)*
     0.400, +0.00147 at 0.410, +0.00271 at 0.415. By the rule of
     `sop_rev_20261121` (at least two standard errors above zero, every higher
     alpha positive) the threshold is **at most 0.380** (0.370 to 0.380).
+    *(2026-12-07, qualifier: "at most 0.380" is the threshold of this model's
+    game, not an upper limit for #146. The earlier model thresholds are upper
+    limits because those models only leave out things the attacker may do.
+    This one also gives the attacker two things #146 may not (free gaps
+    between announcements; announcements that reach every node), and its
+    match tie is a reading of #146's text that Shadow has not shown. So an
+    attacker under #146 itself may need more than 0.380; see "Limits" in
+    this entry.)*
   - **That is not a like-for-like drop from 0.415.** From 0.380 to 0.410 the
     whole gain is the match tie, which `--no-match-tie` removes alone: without
     it the same solves earn -0.00006, -0.00001, +0.00001 and +0.00033 at
