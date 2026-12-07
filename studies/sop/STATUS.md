@@ -622,6 +622,44 @@ miners. The attacker has not been run with it yet.)*
     reach every node), so it is neither a bound nor a measurement. Two AI
     readers found no defect in the code that changes these numbers (`REVIEW.md`
     in the data directory).
+- **What a #146 node does with an equal-height tie inside the window
+  (2026-12-07).** The readout above left open whether the match tie is a coin
+  toss, a sure loss or a sure win for the attacker. It is a coin fixed by the
+  two tip hashes, which the attacker can compute before it reveals:
+  - **The text.** A node appended the honest block H1 first and then receives
+    the attacker's first block A1 at the same height. Both blocks have the
+    height's reference time, the arrival of H1 (section 3.4). So A1 is not
+    late if it arrives within d of H1 (Table 4), and a share embedded in
+    either block counts only if the node saw it more than d before H1 arrived
+    (Table 5). The attacker's private fork-point shares score nothing, shares
+    in both blocks cancel, and the two scores are equal exactly when H1 embeds
+    no share, seen more than d before it, that A1 lacks. Section 5.1 then
+    applies as written: equal tips, so the hash of the sorted tip hashes
+    picks, and every node that scored a tie picks the same chain.
+  - **The daemon** does the same: `sim_sop_should_switch` in
+    `monero-sim-sop146-scoring.patch` takes the taller tip on a tie
+    (`v9_height`) and at equal tips calls `sim_sop_v9_hash_pick` (`v9_hash`).
+  - **Seen in Shadow, between honest miners.** In one honest-only #146 cell
+    (`20261202_202229_sop146_relay_72h__honest_sop146relay_a047_l12_s1`, 19
+    daemons, 72 h) the decision records hold 94 block-triggered decisions with
+    one block on each side, subjective scoring, equal weights and the
+    `v9_hash` draw: 58 switched to the arriving block and 36 kept their own
+    (decisions per node, not forks). A node cannot tell a withheld block from
+    a block found a moment ago, so the attacker's match is the same decision.
+    It has not been run with an attacker.
+  - **What follows for the announce result.** The match tie needs no
+    announcement, so the two limits of that model in the attacker's favour do
+    not bear on it; and the model is stricter than #146 on it, since it counts
+    in `u` the honest shares found within d of H1, which #146 scores at zero.
+    The attacker reveals only the ties it wins: a won tie takes every node
+    that scored a tie, and a lost one costs it nothing it had not already
+    lost. Under stock's first-seen rule a matched block wins only at the
+    nodes that see it first.
+  - **Not evaluated:** a rule under which a node keeps its current chain on an
+    equal-height tie inside the window. For the attacker's match that is the
+    model's `--no-match-tie` (gain clear from 0.410 instead of 0.380); what it
+    would cost honest miners, whose own equal-height forks the hash now
+    settles at once, is not measured.
 
 ## 2. What SoP costs honest miners (Shadow simulations)
 
@@ -1119,6 +1157,9 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
 - Telling MRL that the 2026-11-18 report's SoP threshold (0.456) is
   superseded by 0.41-0.415.
   *(2026-12-03: by "at most 0.415".)*
+  *(2026-12-07: the owner decided to tell MRL. The note is drafted in
+  [`docs/20261207_mrl_threshold_correction_draft.md`](docs/20261207_mrl_threshold_correction_draft.md)
+  and not posted; where it is posted is the owner's choice.)*
 - An upper bound on the attacker's revenue under #146 (a tighter model of the
   window), and more than one honest miner in the models. *(2026-12-02: the
   owner approved the upper bound; it is being built, section 1.)*
