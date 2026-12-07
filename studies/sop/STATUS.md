@@ -886,6 +886,48 @@ cells on tr. Data and method:
     At 12 s the rule changes the episode rate little (11.9 against 11.5) and
     acts mostly through the length. All 16,634 subjective decisions of the
     slow miner in the 44 #146 cells recompute exactly.
+- **A fork simulator, and the open readings of #146 in it (2026-12-07).**
+  The owner: simulate or model the possibilities instead of waiting for
+  answers on #146. `studies/sop/scripts/sop_fork_sim.py` is an event
+  simulator of the cells' network without an attacker (three miners, the line
+  of relays, #146's fork choice at every node), with each reading as a
+  switch. Data, comparison and method:
+  [`studies/sop/data/countermeasures/sop_fork_sim_20261207/`](data/countermeasures/sop_fork_sim_20261207/).
+  This is the honest side only; the attacker's threshold under the same
+  readings is not measured.
+  - **It reproduces the eight Shadow settings** (stock and #146 at 3, 6 and
+    12 s; l_b = 1 at 6 and 12 s) with no fitted parameter: the slow miner's
+    loss within about one point (#146 at 12 s 21.90 % against 22.3 %; l_b = 1
+    at 6 s 8.27 % against 7.9 %) and the blocks per episode within 0.12 (1.44
+    and 1.59 with l_b = 1, as in Shadow). Weakest: #146 at 3 s, 3.57 %
+    against Shadow's 4.3 % (four seeds).
+  - **It needed the slot rule, which corrects the account above.** A share
+    whose slot is already taken at a node is recorded there but neither
+    pooled nor relayed (the daemon's `sim_add_workshare`). Shares found for
+    one slot on the two sides of the slow path each stay on their own side.
+    So the shares the slow miner "never received on their own" are of two
+    kinds: colliding shares of the fork's own height, and alternate shares
+    of the rival's later blocks. Without the rule the simulator gave stock's
+    cost for #146 with l_b = 1.
+  - **At 1 s and 2 s the slow miner loses about what it loses on stock:**
+    0.90 % against 0.97 %, and 1.98 % against 1.78 % (40 seeds of 3 days per
+    setting; delays below 3 s have no Shadow check).
+  - **Relaying the dropped shares** (colliding and alternate) takes the slow
+    miner below stock up to 3 s (2.11 % against 2.68 %) and removes half or
+    more of the extra cost above d: 6.97 % against 10.62 % at 6 s (stock
+    5.46 %), 16.44 % against 21.90 % at 12 s (stock 10.25 %). With l_b = 1
+    as well it is below stock at every delay (4.25 % at 6 s, 9.73 % at
+    12 s), and the other miners lose more instead (1.19 % against 0.33 % at
+    6 s).
+  - **Keeping the current chain on an equal-height tie costs the slow miner a
+    little:** 1.05 % against 0.90 % at 1 s, 3.96 % against 3.57 % at 3 s,
+    22.03 % against 21.90 % at 12 s. This is the one reading with both
+    numbers: for the attacker of the announce model the hash tie is the gain
+    between 0.380 and 0.410.
+  - **Not shown:** the attacker's side of the other readings; any Shadow run
+    of a reading other than the text and l_b = 1; more than one slow miner or
+    a spread of delays; the reference-time and announced-share readings,
+    which are not switches yet.
 - With l_b = 1 nodes switch chains more often, and the fast miners lose a
   little more (at 12 s, 0.9 % against 0.2 % for the 0.47 miner).
 

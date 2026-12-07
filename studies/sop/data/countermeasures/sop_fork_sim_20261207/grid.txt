@@ -1,0 +1,40 @@
+  1.0 s | stock   |                                              | lost  0.97 % | episodes per 100 found  0.97 | blocks per episode 1.00 | other miners lost 0.23 % | found 22723
+  1.0 s | sop146  | no_block_lateness                            | lost  0.88 % | episodes per 100 found  0.82 | blocks per episode 1.07 | other miners lost 0.28 % | found 22723
+  1.0 s | sop146  | no_block_lateness relay_alt relay_collisions | lost  0.74 % | episodes per 100 found  0.73 | blocks per episode 1.01 | other miners lost 0.31 % | found 22723
+  1.0 s | sop146  | relay_alt                                    | lost  0.84 % | episodes per 100 found  0.82 | blocks per episode 1.02 | other miners lost 0.28 % | found 22723
+  1.0 s | sop146  | relay_alt relay_collisions                   | lost  0.74 % | episodes per 100 found  0.73 | blocks per episode 1.01 | other miners lost 0.31 % | found 22723
+  1.0 s | sop146  | relay_collisions                             | lost  0.74 % | episodes per 100 found  0.73 | blocks per episode 1.01 | other miners lost 0.31 % | found 22723
+  1.0 s | sop146  | (the text)                                   | lost  0.90 % | episodes per 100 found  0.84 | blocks per episode 1.07 | other miners lost 0.28 % | found 22723
+  1.0 s | sop146  | tie=keep                                     | lost  1.05 % | episodes per 100 found  0.99 | blocks per episode 1.06 | other miners lost 0.22 % | found 22723
+  2.0 s | stock   |                                              | lost  1.78 % | episodes per 100 found  1.78 | blocks per episode 1.00 | other miners lost 0.33 % | found 22723
+  2.0 s | sop146  | no_block_lateness                            | lost  1.98 % | episodes per 100 found  1.72 | blocks per episode 1.15 | other miners lost 0.35 % | found 22722
+  2.0 s | sop146  | no_block_lateness relay_alt relay_collisions | lost  1.35 % | episodes per 100 found  1.35 | blocks per episode 1.00 | other miners lost 0.49 % | found 22723
+  2.0 s | sop146  | relay_alt                                    | lost  1.69 % | episodes per 100 found  1.64 | blocks per episode 1.03 | other miners lost 0.39 % | found 22722
+  2.0 s | sop146  | relay_alt relay_collisions                   | lost  1.35 % | episodes per 100 found  1.35 | blocks per episode 1.00 | other miners lost 0.49 % | found 22723
+  2.0 s | sop146  | relay_collisions                             | lost  1.35 % | episodes per 100 found  1.35 | blocks per episode 1.00 | other miners lost 0.49 % | found 22723
+  2.0 s | sop146  | (the text)                                   | lost  1.98 % | episodes per 100 found  1.70 | blocks per episode 1.17 | other miners lost 0.36 % | found 22721
+  2.0 s | sop146  | tie=keep                                     | lost  2.20 % | episodes per 100 found  1.93 | blocks per episode 1.14 | other miners lost 0.28 % | found 22721
+  3.0 s | stock   |                                              | lost  2.68 % | episodes per 100 found  2.67 | blocks per episode 1.00 | other miners lost 0.42 % | found 22723
+  3.0 s | sop146  | no_block_lateness                            | lost  3.07 % | episodes per 100 found  2.55 | blocks per episode 1.20 | other miners lost 0.47 % | found 22721
+  3.0 s | sop146  | no_block_lateness relay_alt relay_collisions | lost  1.80 % | episodes per 100 found  1.80 | blocks per episode 1.00 | other miners lost 0.74 % | found 22723
+  3.0 s | sop146  | relay_alt                                    | lost  3.03 % | episodes per 100 found  2.59 | blocks per episode 1.17 | other miners lost 0.46 % | found 22722
+  3.0 s | sop146  | relay_alt relay_collisions                   | lost  2.11 % | episodes per 100 found  1.95 | blocks per episode 1.08 | other miners lost 0.70 % | found 22722
+  3.0 s | sop146  | relay_collisions                             | lost  2.24 % | episodes per 100 found  2.00 | blocks per episode 1.12 | other miners lost 0.68 % | found 22722
+  3.0 s | sop146  | (the text)                                   | lost  3.57 % | episodes per 100 found  2.72 | blocks per episode 1.31 | other miners lost 0.41 % | found 22720
+  3.0 s | sop146  | tie=keep                                     | lost  3.96 % | episodes per 100 found  2.99 | blocks per episode 1.32 | other miners lost 0.31 % | found 22720
+  6.0 s | stock   |                                              | lost  5.46 % | episodes per 100 found  5.34 | blocks per episode 1.02 | other miners lost 0.75 % | found 22720
+  6.0 s | sop146  | no_block_lateness                            | lost  8.27 % | episodes per 100 found  5.76 | blocks per episode 1.44 | other miners lost 0.57 % | found 22716
+  6.0 s | sop146  | no_block_lateness relay_alt relay_collisions | lost  4.25 % | episodes per 100 found  4.19 | blocks per episode 1.01 | other miners lost 1.19 % | found 22720
+  6.0 s | sop146  | relay_alt                                    | lost  8.30 % | episodes per 100 found  5.91 | blocks per episode 1.40 | other miners lost 0.53 % | found 22716
+  6.0 s | sop146  | relay_alt relay_collisions                   | lost  6.97 % | episodes per 100 found  5.38 | blocks per episode 1.30 | other miners lost 0.74 % | found 22717
+  6.0 s | sop146  | relay_collisions                             | lost  8.29 % | episodes per 100 found  5.64 | blocks per episode 1.47 | other miners lost 0.63 % | found 22717
+  6.0 s | sop146  | (the text)                                   | lost 10.62 % | episodes per 100 found  6.33 | blocks per episode 1.68 | other miners lost 0.33 % | found 22715
+  6.0 s | sop146  | tie=keep                                     | lost 10.99 % | episodes per 100 found  6.46 | blocks per episode 1.70 | other miners lost 0.28 % | found 22715
+ 12.0 s | stock   |                                              | lost 10.25 % | episodes per 100 found  9.81 | blocks per episode 1.04 | other miners lost 1.33 % | found 22714
+ 12.0 s | sop146  | no_block_lateness                            | lost 17.48 % | episodes per 100 found 10.98 | blocks per episode 1.59 | other miners lost 0.66 % | found 22708
+ 12.0 s | sop146  | no_block_lateness relay_alt relay_collisions | lost  9.73 % | episodes per 100 found  9.17 | blocks per episode 1.06 | other miners lost 1.58 % | found 22714
+ 12.0 s | sop146  | relay_alt                                    | lost 17.17 % | episodes per 100 found 11.32 | blocks per episode 1.52 | other miners lost 0.56 % | found 22707
+ 12.0 s | sop146  | relay_alt relay_collisions                   | lost 16.44 % | episodes per 100 found 11.12 | blocks per episode 1.48 | other miners lost 0.66 % | found 22708
+ 12.0 s | sop146  | relay_collisions                             | lost 20.32 % | episodes per 100 found 11.64 | blocks per episode 1.75 | other miners lost 0.34 % | found 22707
+ 12.0 s | sop146  | (the text)                                   | lost 21.90 % | episodes per 100 found 11.81 | blocks per episode 1.85 | other miners lost 0.21 % | found 22706
+ 12.0 s | sop146  | tie=keep                                     | lost 22.03 % | episodes per 100 found 11.82 | blocks per episode 1.86 | other miners lost 0.20 % | found 22706

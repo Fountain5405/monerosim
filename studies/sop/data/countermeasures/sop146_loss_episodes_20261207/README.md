@@ -203,6 +203,14 @@ The "with the unseen counted" column is an upper limit on what relaying
 would do: it counts every such share, as if each had arrived more than d
 before its block.
 
+*(2026-12-07, later still: not only alternate workshares. The fork
+simulator in `../sop_fork_sim_20261207/` reproduced these cells only once it
+had the daemon's slot rule: a share whose slot is already taken at a node is
+recorded there but neither pooled nor relayed. Two shares found for one slot
+on the two sides of the slow path each stay on their own side, so the
+"unseen" shares above are of both kinds: colliding shares of the fork's own
+height, and alternate shares of the rival's later blocks.)*
+
 ## What this does not show
 
 - **How much of it is the multi-hop path.** See above. Not run: a cell in
