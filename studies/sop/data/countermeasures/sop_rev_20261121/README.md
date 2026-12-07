@@ -181,6 +181,12 @@ window only at its third / fourth block, a heuristic (2.9 M / 3.7 M states).
   hp7 at 0.42 (6.2 M states) failed in SuperLU (MemoryError) and is not
   rerun: hp6 already does worse than hp5. hp5 at caps 9 is running (its
   model share at 0.41 moves from 0.41047 at caps 8 to 0.41051).
+  *(2026-12-07: nine seeds in the exact game give 0.41577, +0.00077 with
+  standard error 0.00018, so the single exact replay above ran high; the
+  race-model figure was not re-run. The policy replayed is a fresh solve of
+  the same model, `rev_a0.415_att8_hp5_vi`, whose exact-game replay reproduces
+  the published record's counts:
+  [`../sop_announce_rev_20261207/`](../sop_announce_rev_20261207/).)*
 - **2026-11-22 13:15 UTC: the threshold is between 0.41 and 0.42.** Nine
   race seeds (2000 d each; `race/<name>.jsonl` and `race/<name>_s4-9.jsonl`)
   for the hp5 policies: 0.39995 at 0.40 (-0.00005, standard error 0.00016),

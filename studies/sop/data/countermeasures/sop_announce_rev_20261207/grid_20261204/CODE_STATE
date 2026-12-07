@@ -1,0 +1,11 @@
+base commit: 182f012eda059cdf3b392be51a8b7962bc08b2d2 (branch announce-window), uncommitted changes as in announce.patch plus the untracked files
+ M pcmdp/sop_revenue.py
+?? pcmdp/ratio_vi.py
+?? tests/test_ratio_vi.py
+?? tests/test_sop_announce.py
+7cc448459c5c9a9805c534584f474468  pcmdp/sop_revenue.py
+79b5e2e9e9815dea495a1e683ef09bc9  pcmdp/ratio_vi.py
+ec4f3e979724eb8a2a57bf2f97464dc1  tests/test_sop_announce.py
+a00bcb2a9107984e765b93feb2ad856a  tests/test_ratio_vi.py
+
+2026-12-05: the same four files were committed as 177036f on announce-window (first made as f07cbd7; message amended, tree unchanged). The md5 sums above are those of the commit.
