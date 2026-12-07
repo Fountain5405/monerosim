@@ -83,7 +83,20 @@ Block lateness cells, 6 s, eight seeds (`loss_runs_nolb_l6.json`):
 | #146 | 469 / 4751 (9.9 %) | 6.3 | 1.56 | 1.57 v 2.96 | 149 of 296 | 55 / 12832 (0.43 %) |
 | #146, l_b = 1 | 367 / 4660 (7.9 %) | 5.5 | 1.44 | 1.43 v 2.39 | 84 of 256 | 80 / 12753 (0.63 %) |
 
-Episode lengths (number of episodes with 1, 2, 3, ... lost blocks): stock
+Block lateness cells, 12 s, eight seeds (`loss_runs_nolb_l12.json`, added
+later on 2026-12-07):
+
+| rule | lost / found | episodes per 100 found | blocks per episode | left its branch at (own v rival) | of those, in the objective regime | other miners' blocks lost |
+|---|---|---|---|---|---|---|
+| stock | 525 / 4762 (11.0 %) | 10.6 | 1.04 | | | 196 / 13018 (1.51 %) |
+| #146 | 1063 / 4763 (22.3 %) | 11.9 | 1.88 | 1.87 v 3.45 | 402 of 566 | 36 / 13235 (0.27 %) |
+| #146, l_b = 1 | 878 / 4779 (18.4 %) | 11.5 | 1.59 | 1.58 v 2.76 | 235 of 554 | 88 / 13198 (0.67 %) |
+
+At 12 s the rule changes the episode rate little (11.9 against 11.5; stock
+10.6), and its part is mostly length (1.88 against 1.59). With l_b = 1, 5.9
+of the arm's 7.3 points over stock are the longer episodes.
+
+Episode lengths at 6 s (number of episodes with 1, 2, 3, ... lost blocks): stock
 238, 9; #146 189, 71, 30, 5, 2, 3; #146 with l_b = 1 182, 44, 19, 10. At
 12 s (four seeds): stock 227, 10, 1; #146 140, 90, 47, 16, 2, 2, 1.
 
@@ -100,9 +113,11 @@ with more blocks (`keep_reasons.py`):
 | relay, 12 s, 4 seeds | #146 | 200 | 174 | 26 |
 | lateness, 6 s, 8 seeds | #146 | 159 | 114 | 45 |
 | lateness, 6 s, 8 seeds | #146, l_b = 1 | 103 | 0 | 103 |
+| lateness, 12 s, 8 seeds | #146 | 363 | 310 | 53 |
+| lateness, 12 s, 8 seeds | #146, l_b = 1 | 261 | 0 | 261 |
 
-The zero in the last row is the check on the classification: with l_b = 1 no
-block can score zero.
+The zeros in the l_b = 1 rows are the check on the classification: with
+l_b = 1 no block can score zero.
 
 ## Reading
 
@@ -137,7 +152,8 @@ daemon applies them: a block's reference is the height's reference time, or
 the block's own arrival when the height has none yet; a share's time is when
 the node received it on its own, or the block's arrival when it never did;
 the share counts if its time is more than d before the reference. **All
-8,918 decisions are reproduced exactly**, so the rule below is the daemon's.
+16,634 decisions are reproduced exactly** (8,918 in the relay and 6 s cells,
+7,716 in the 12 s lateness cells), so the rule below is the daemon's.
 
 Then, per fork height, the first decision at which the slow miner kept a
 branch of its own against a rival with more blocks, with no rival block late
@@ -154,9 +170,11 @@ difference zero, and the share scores nothing).
 | relay, 12 s, 4 seeds | #146 | 23 | 303 / 8 / 300 | 23 | 1 |
 | lateness, 6 s, 8 seeds | #146 | 38 | 634 / 14 / 550 | 37 | 1 |
 | lateness, 6 s, 8 seeds | #146, l_b = 1 | 103 | 1666 / 58 / 1241 | 103 | 12 |
+| lateness, 12 s, 8 seeds | #146 | 48 | 653 / 18 / 664 | 46 | 4 |
+| lateness, 12 s, 8 seeds | #146, l_b = 1 | 261 | 3340 / 149 / 3914 | 259 | 14 |
 
-(The episode counts are below those of `keep_reasons.py` except in the last
-row, because this table takes the first such decision only and leaves out
+(The episode counts are below those of `keep_reasons.py` except in the
+l_b = 1 rows, because this table takes the first such decision only and leaves out
 ties and decisions with a late rival block.)
 
 So it is not Table 5's threshold acting on shares the node had: 58 late
@@ -165,15 +183,21 @@ not arrive on their own. `relay_side.py` shows why, for the 6 s lateness
 cells, where the slow miner's only peer is relay-chain-3: in every episode
 that relay held the slow miner's first block as its own main chain (103 of
 103 with l_b = 1, 159 of 159 with the rule on; relay-chain-2 in 76 and 129,
-relay-chain-1 in 26 and 77). To a node on the slow miner's branch the rival's
+relay-chain-1 in 26 and 77). At 12 s the only peer is relay-chain-7: 260 of
+261 and 362 of 363, falling along the chain to relay-chain-1 with 45 and 54.
+To a node on the slow miner's branch the rival's
 shares are alternate workshares, and #146 section 2.3 accepts those without
 relaying them. They reach the slow miner only inside the rival's blocks.
 
-**This makes the result depend on the topology.** In the line of relays the
-slow miner's whole view passes through nodes that follow its own branch. A
-slow miner with several peers on the other branch would be sent that
+**This makes the result depend on who the slow miner's peers follow.** In the
+line of relays its whole view passes through nodes that follow its own
+branch. A slow miner whose peers follow the other branch would be sent that
 branch's shares as they are found, and would hold arrival times for them.
-The meshed slow-miner cell, still open, is the test of that.
+*(Later on 2026-12-07: more paths of the same kind would not change this.
+The slow miner's delay here is made of 1.5 s hops, because monerod's P2P
+timeouts are 5 s, and on any such path the nodes nearest the slow miner see
+its block first. The direct test is to relay alternate workshares, a
+one-condition change in the daemon; not run.)*
 
 The "with the unseen counted" column is an upper limit on what relaying
 would do: it counts every such share, as if each had arrived more than d
@@ -181,10 +205,9 @@ before its block.
 
 ## What this does not show
 
-- **How much of it is the line of relays.** See above: no meshed cell.
+- **How much of it is the multi-hop path.** See above. Not run: a cell in
+  which alternate workshares are relayed.
 - **Tie handling** is not separated; the episodes above leave ties out.
-- **12 s with l_b = 1.** Those 24 archives are on the host that ran them and
-  not in the pool; the same scripts apply.
 - **One topology.** The line of relays, three miners, as in all #146 cost
   cells so far. No meshed cell.
 - **Seeds.** Four or eight per arm; no standard errors are given here for the
@@ -201,6 +224,9 @@ before its block.
   seeds 1-4), read from the archive pool.
 - `loss_runs_nolb_l6.json`: the 24 block lateness cells at 6 s (stock, #146,
   #146 with l_b = 1; seeds 1-8), read on the host that ran them.
+- `loss_runs_nolb_l12.json`: the same 24 cells at 12 s, read from a copy of
+  their daemon logs, miner output, chain file and config (the full archives
+  stay on the host that ran them).
 
 ```
 OUT=out.json venv/bin/python studies/sop/data/countermeasures/sop146_loss_episodes_20261207/loss_runs.py . <run dir> ...

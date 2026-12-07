@@ -871,6 +871,21 @@ cells on tr. Data and method:
     **So this part of the cost depends on the line of relays:** a slow miner
     with peers on the other branch would be sent its shares as they are
     found. The meshed slow-miner cell, still open, is the test.
+    *(2026-12-07, later: more paths of the same kind would not test it. The
+    delay is made of 1.5 s hops, because monerod's P2P timeouts are 5 s, and
+    on any such path the nodes nearest the slow miner see its block first.
+    The direct test is to relay alternate workshares; not run.)*
+  - **The 12 s cells with l_b = 1 say the same (2026-12-07, eight seeds).**
+    Stock 10.6 episodes per 100 blocks found x 1.04 = 11.0 %; #146 11.9 x
+    1.88 = 22.3 %; #146 with l_b = 1 11.5 x 1.59 = 18.4 %: 5.9 of that arm's
+    7.3 points over stock are the longer episodes. In 261 episodes its daemon
+    kept its branch against a longer rival, none with a late rival block; the
+    rival's blocks held 3914 shares it never received on their own and 149
+    that came too late, and counting the 3914 switches 259 of 261 (the 149:
+    14). Its only peer, relay-chain-7, held its block as main chain in 260.
+    At 12 s the rule changes the episode rate little (11.9 against 11.5) and
+    acts mostly through the length. All 16,634 subjective decisions of the
+    slow miner in the 44 #146 cells recompute exactly.
 - With l_b = 1 nodes switch chains more often, and the fast miners lose a
   little more (at 12 s, 0.9 % against 0.2 % for the 0.47 miner).
 
