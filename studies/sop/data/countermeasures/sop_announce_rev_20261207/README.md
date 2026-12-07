@@ -243,7 +243,10 @@ Everything is in this directory:
 Run from this directory. `python3` is any Python 3; `<py>` is an interpreter
 with numpy and scipy (the solves ran with numpy 2.5.5 and scipy 1.18.1); `<pcmdp>`
 is a checkout of pow-countermeasure-mdp at 177036f (branch announce-window,
-which on 2026-12-07 was on no remote).
+which on 2026-12-07 was on no remote when this was committed; dated note,
+2026-12-07 16:27 UTC / 11:27 ET: the branch is on GitHub, as `announce-window`
+at 177036f, one commit on main 182f012. First seen there at 14:12 UTC
+(9:12 ET).
 
 ```
 sha256sum -c SHA256SUMS
