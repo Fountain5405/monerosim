@@ -855,6 +855,22 @@ cells on tr. Data and method:
     counts its own shares and not the other's); the 12 s cells with l_b = 1
     (their archives are not in the pool); any topology but the line of
     relays.
+    *(2026-12-07, later: the share rule is settled, next sub-entry.)*
+  - **Which share rule: the rival's shares never reached the slow miner on
+    their own (2026-12-07).** Both weights of all 8,918 subjective decisions
+    of the slow miner recompute exactly from the records by Tables 3 to 5. A
+    share the node never received on its own takes its block's arrival as its
+    time, and on a height without an earlier reference it then scores
+    nothing. With l_b = 1 (6 s, eight seeds), at the first decision of each of
+    the 103 episodes the rival's blocks hold 1241 such shares and 58 that
+    arrived on their own but too late; counting the 1241 would have made the
+    slow miner switch in 103 of 103, counting the 58 in 12. Its only peer,
+    relay-chain-3, held the slow miner's block as its own main chain in all
+    103 (159 of 159 with the rule on): to a node on that branch the rival's
+    shares are alternate workshares, which section 2.3 does not relay.
+    **So this part of the cost depends on the line of relays:** a slow miner
+    with peers on the other branch would be sent its shares as they are
+    found. The meshed slow-miner cell, still open, is the test.
 - With l_b = 1 nodes switch chains more often, and the fast miners lose a
   little more (at 12 s, 0.9 % against 0.2 % for the 0.47 miner).
 

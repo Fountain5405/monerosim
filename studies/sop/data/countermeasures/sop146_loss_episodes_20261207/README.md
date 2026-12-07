@@ -22,6 +22,13 @@ section 2. No new simulation: this reads the archived runs of
   blocks, every rival block scored, and its own branch still weighed more.
   Only counted shares can do that: the daemon counts the shares on its own
   branch and few or none of the rival's.
+- **Which share rule: the rival's shares never reached the slow miner on
+  their own.** At the first such decision of those 103 episodes the rival's
+  blocks hold 1241 shares that the slow miner received only inside the block,
+  and 58 that it received on their own but too late. Counting the 1241 would
+  have made it switch in 103 of 103 episodes; counting the 58, in 12. Its one
+  peer was on its own branch in all 103, and to that peer the rival's shares
+  are alternate workshares, which #146 does not relay (section 2.3).
 - **The block lateness rule mostly adds lost forks.** With it on, the slow
   miner loses forks it wins on stock (6.3 episodes per 100 blocks found
   against 5.3), and the other miners lose half as many blocks as on stock.
@@ -122,13 +129,60 @@ block can score zero.
 5. **The cost is there below d too.** At 3 s the slow miner loses 4.3 %
    against 2.8 % on stock.
 
+## Which share rule (added 2026-12-07, later the same day)
+
+`share_reasons.py` first recomputes both weights of every subjective decision
+of the slow miner from the record's own fields, by Tables 3 to 5 as the
+daemon applies them: a block's reference is the height's reference time, or
+the block's own arrival when the height has none yet; a share's time is when
+the node received it on its own, or the block's arrival when it never did;
+the share counts if its time is more than d before the reference. **All
+8,918 decisions are reproduced exactly**, so the rule below is the daemon's.
+
+Then, per fork height, the first decision at which the slow miner kept a
+branch of its own against a rival with more blocks, with no rival block late
+and its own weight above the rival's. Each share in the rival's blocks is
+**counted**, **late** (received on its own, but not more than d before the
+reference) or **unseen** (never received on its own, so its time is its
+block's arrival; on a height without an earlier reference that makes the
+difference zero, and the share scores nothing).
+
+| cells | rule | episodes | rival shares counted / late / unseen | would switch with the unseen counted | with the late counted |
+|---|---|---|---|---|---|
+| relay, 3 s, 4 seeds | #146 | 3 | 69 / 2 / 32 | 3 | 0 |
+| relay, 6 s, 4 seeds | #146 | 22 | 296 / 17 / 280 | 22 | 2 |
+| relay, 12 s, 4 seeds | #146 | 23 | 303 / 8 / 300 | 23 | 1 |
+| lateness, 6 s, 8 seeds | #146 | 38 | 634 / 14 / 550 | 37 | 1 |
+| lateness, 6 s, 8 seeds | #146, l_b = 1 | 103 | 1666 / 58 / 1241 | 103 | 12 |
+
+(The episode counts are below those of `keep_reasons.py` except in the last
+row, because this table takes the first such decision only and leaves out
+ties and decisions with a late rival block.)
+
+So it is not Table 5's threshold acting on shares the node had: 58 late
+shares against 1241 unseen ones in the l_b = 1 arm. The rival's shares did
+not arrive on their own. `relay_side.py` shows why, for the 6 s lateness
+cells, where the slow miner's only peer is relay-chain-3: in every episode
+that relay held the slow miner's first block as its own main chain (103 of
+103 with l_b = 1, 159 of 159 with the rule on; relay-chain-2 in 76 and 129,
+relay-chain-1 in 26 and 77). To a node on the slow miner's branch the rival's
+shares are alternate workshares, and #146 section 2.3 accepts those without
+relaying them. They reach the slow miner only inside the rival's blocks.
+
+**This makes the result depend on the topology.** In the line of relays the
+slow miner's whole view passes through nodes that follow its own branch. A
+slow miner with several peers on the other branch would be sent that
+branch's shares as they are found, and would hold arrival times for them.
+The meshed slow-miner cell, still open, is the test of that.
+
+The "with the unseen counted" column is an upper limit on what relaying
+would do: it counts every such share, as if each had arrived more than d
+before its block.
+
 ## What this does not show
 
-- **Which share rule.** "Shares" is by elimination: every rival block scored
-  and the own branch still weighed more. Whether the rival's shares score
-  nothing because of Table 5 (seen less than d before the height's reference)
-  or because the node never received them (alternate workshares are not
-  relayed, section 2.3) is not separated. Nor is the part of tie handling.
+- **How much of it is the line of relays.** See above: no meshed cell.
+- **Tie handling** is not separated; the episodes above leave ties out.
 - **12 s with l_b = 1.** Those 24 archives are on the host that ran them and
   not in the pool; the same scripts apply.
 - **One topology.** The line of relays, three miners, as in all #146 cost
@@ -139,9 +193,10 @@ block can score zero.
 
 ## Files and how to rerun
 
-- `loss_runs.py`, `keep_reasons.py`: the two programs. `loss_runs.py` needs a
-  monerosim checkout and its venv (it imports `scripts/selfish_mining_analysis.py`
-  and `scripts/honest_chain_from_log.py`); `keep_reasons.py` needs only Python 3.
+- `loss_runs.py`, `keep_reasons.py`, `share_reasons.py`, `relay_side.py`: the
+  programs. `loss_runs.py` needs a monerosim checkout and its venv (it imports
+  `scripts/selfish_mining_analysis.py` and `scripts/honest_chain_from_log.py`);
+  the other three need only Python 3 and print their table.
 - `loss_runs_relay_72h.json`: the 24 relay cells (3, 6, 12 s; stock and #146;
   seeds 1-4), read from the archive pool.
 - `loss_runs_nolb_l6.json`: the 24 block lateness cells at 6 s (stock, #146,
@@ -150,8 +205,10 @@ block can score zero.
 ```
 OUT=out.json venv/bin/python studies/sop/data/countermeasures/sop146_loss_episodes_20261207/loss_runs.py . <run dir> ...
 python3 -I studies/sop/data/countermeasures/sop146_loss_episodes_20261207/keep_reasons.py <run dir> ...
+python3 -I studies/sop/data/countermeasures/sop146_loss_episodes_20261207/share_reasons.py <run dir> ...
+python3 -I studies/sop/data/countermeasures/sop146_loss_episodes_20261207/relay_side.py <run dir> ...
 ```
 
-Both read daemon logs only, in one process. The committed `loss_runs.py`
+All read daemon logs only, in one process. The committed `loss_runs.py`
 differs from the copy that wrote the two JSON files in its header comment and
 docstring only.
