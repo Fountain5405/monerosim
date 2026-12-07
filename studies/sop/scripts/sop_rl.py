@@ -91,7 +91,7 @@ class MdpEnv:
 
 def race_env(alpha: float, days: float, seed: int, cap_blocks: int = 0,
              K: Optional[int] = None, w: Optional[int] = None, perish: bool = False,
-             rule: str = "20261020_noown") -> SopEnv:
+             rule: str = "20261020_noown", in_window: bool = False, match_tie: bool = True) -> SopEnv:
     """The training environment: the sims' noown attacker settings
     (rule 20261020_noown, honest shares via the slot rule, o5 give-up for
     stubborn_policy only), far-capped on the objects deficit. The |D| cap is
@@ -102,7 +102,9 @@ def race_env(alpha: float, days: float, seed: int, cap_blocks: int = 0,
     window is (K - 1) * w = 32 objects). perish: honest pending shares perish
     when the attacker publishes (SimConfig.honest_perish_on_publish). rule: the
     RULE_PRESETS entry (2026-11-18; "20261020_146" is MRL #146's text, the
-    default the sims' noown rule). Returned already reset with `seed`."""
+    default the sims' noown rule). in_window, match_tie: SimConfig.in_window_reveal and
+    SimConfig.match_tie (2026-12-07; the honest side of pcmdp's `announce`).
+    Returned already reset with `seed`."""
     from studies.sop.scripts.sop_race_model import K_DEFAULT, W_DEFAULT
     K = K_DEFAULT if K is None else int(K)
     w = W_DEFAULT if w is None else int(w)
@@ -110,6 +112,7 @@ def race_env(alpha: float, days: float, seed: int, cap_blocks: int = 0,
                     give_up_objects=5, equal_start=True, early_honest_shares=True,
                     positional_shares=True, cap_blocks=cap_blocks, deficit_cap=FAR_CAP,
                     w=w, K_objects=K * w, honest_perish_on_publish=perish,
+                    in_window_reveal=in_window, match_tie=match_tie,
                     **RULE_PRESETS[rule])
     env = SopEnv(cfg)
     env.reset(seed)

@@ -317,6 +317,13 @@ class SimConfig:
                                           # illegal. 0 = none. (With equal_start the old loop reaches
                                           # |D| > 200 in 60 d, so the default must stay 0.)
     deficit_cap: int = 0                  # same, for honest objects ahead since the fork. 0 = none.
+    in_window_reveal: bool = False        # 2026-12-07: the honest side of pcmdp 177036f's `announce`
+                                          # (sop_revenue.py, module docstring): a reveal INSIDE the
+                                          # window while the honest branch has one block. The env
+                                          # keeps u (SopEnv.u) and accepts as SopEnv.in_window_rule
+                                          # says. Draws no RNG; off (every earlier result) changes nothing
+    match_tie: bool = True                # in_window_reveal: one block each, k = u = 0 and the hash
+                                          # bit is a win (#146 section 5.1); False removes that case alone
 
 
 # MRL #146 rule versions for the SoP rule (the stock rule ignores them).
@@ -469,6 +476,11 @@ class SopEnv:
         self.tie_lost = False
         self.tie_bit = False      # deterministic_ties: the attacker wins a tie with the current tips
         self._acc: Optional[bool] = None
+        # in_window_reveal: u = the honest fork-point shares that the honest first block embeds and
+        # the attacker's first block does not (0..window; window = no in-window reveal), and the
+        # accepted in-window reveals by the rule that accepted them
+        self.u = 0
+        self.in_window = {"k_gt_u": 0, "tie_taller": 0, "tie_match": 0}
 
     # -- lifecycle -----------------------------------------------------------
     def reset(self, seed: int) -> Obs:
@@ -479,6 +491,8 @@ class SopEnv:
         self.att_fork = self.hon_fork = 0
         self.att_w = self.hon_w = self.att_x = self.hon_x = 0
         self.tie_bit = False
+        self.u = 0
+        self.in_window = {"k_gt_u": 0, "tie_taller": 0, "tie_match": 0}
         self.objects = 0
         self.done = self.n_objects == 0
         if not self.done:
@@ -541,6 +555,31 @@ class SopEnv:
         self._acc = past_window and wins
         return self._acc
 
+    def in_window_rule(self) -> Optional[str]:
+        """in_window_reveal: the rule under which the network would accept a reveal
+        inside the window now, or None. The honest branch has exactly one block, the
+        attacker's at least one, and the attacker's branch holds k < window objects
+        past its first block. Accepted iff k > u ("k_gt_u"), or k = u with the tie won:
+        a taller attacker chain ("tie_taller"; under deterministic_ties without
+        longer_chain_ties, the hash bit), or one block each with the hash bit
+        ("tie_match", only with cfg.match_tie). u = window shuts it (k < window).
+        Same rule as pcmdp 177036f's accept_in_window; draws no RNG."""
+        cfg = self.cfg
+        if not cfg.in_window_reveal or cfg.rule != "sop":
+            return None
+        a, h = self._a_h()
+        k = self.att_x
+        if a < 1 or h != 1 or k >= self.window_obs:
+            return None
+        if k > self.u:
+            return "k_gt_u"
+        if k == self.u and cfg.deterministic_ties and self._tie_win():
+            if a >= 2:
+                return "tie_taller"
+            if cfg.match_tie:
+                return "tie_match"
+        return None
+
     def _tie_win(self) -> bool:
         """deterministic_ties: would the attacker's chain win a tie in score now?"""
         if self.cfg.longer_chain_ties:
@@ -554,7 +593,8 @@ class SopEnv:
         forced = self.forced()
         return (not forced,
                 a >= 1 and h == 0,
-                h >= 1 and self.accepted(),     # a == 0 can win under count_attacker_pending + equal_start
+                h >= 1 and (self.accepted() or self.in_window_rule() is not None),
+                # a == 0 can win under count_attacker_pending + equal_start
                 True)
 
     def _check(self, action: int) -> None:
@@ -564,7 +604,7 @@ class SopEnv:
         elif action == PUBLISH:
             ok = a >= 1 and h == 0
         elif action == REVEAL:
-            ok = h >= 1 and self.accepted()
+            ok = h >= 1 and (self.accepted() or self.in_window_rule() is not None)
         elif action == GIVE_UP:
             ok = True
         else:
@@ -578,6 +618,7 @@ class SopEnv:
         self.att_blocks.clear()
         self.att_w = self.hon_w = self.att_x = self.hon_x = 0
         self.tie_bit = False       # one tip again
+        self.u = 0                 # every race starts with u = 0
 
     def _give_up(self) -> Tuple[int, int]:
         a, h = self._a_h()
@@ -595,6 +636,21 @@ class SopEnv:
             hon_weight = self.hon_w + (self.hon_pending if cfg.count_honest_pending else 0)
             need = hon_weight - self.att_w + (0 if cfg.deterministic_ties and self._tie_win() else 1)
             self.att_pending -= min(max(0, need), self.att_pending)
+        self.stats.reveals += 1
+        self.stats.reorg_depths.append(h)
+        self.stats.att_final_blocks += a
+        self._reset_fork()
+        self.hon_pending = 0
+        self.att_fork, self.hon_fork = self.att_pending, 0
+        return a, 0
+
+    def _reveal_in_window(self) -> Tuple[int, int]:
+        """in_window_reveal: an accepted reveal inside the window. The attacker's blocks
+        become final and the one honest block is orphaned with the shares mined on it;
+        the attacker's pending shares stay private, so the next race starts as after a
+        publish (pcmdp 177036f: "all pa stay private")."""
+        a, h = self._a_h()
+        self.in_window[self.in_window_rule()] += 1
         self.stats.reveals += 1
         self.stats.reorg_depths.append(h)
         self.stats.att_final_blocks += a
@@ -627,7 +683,10 @@ class SopEnv:
         elif action == GIVE_UP:
             fa, fh = self._give_up()
         elif action == REVEAL:
-            fa, fh = self._reveal()
+            if self.cfg.in_window_reveal and not self.accepted():
+                fa, fh = self._reveal_in_window()
+            else:
+                fa, fh = self._reveal()
         else:
             fa, fh = self._publish()
         if self.objects < self.n_objects:
@@ -656,10 +715,15 @@ class SopEnv:
             else:
                 # tevador: the attacker embeds it too; with positional IDs only if it
                 # lacks this share's position (hon_pending before the increment)
-                if cfg.early_honest_shares and not self.att_blocks and not self.hon_blocks \
-                        and (not cfg.positional_shares or self.hon_pending >= self.att_pending):
+                shared = cfg.early_honest_shares and not self.att_blocks and not self.hon_blocks \
+                    and (not cfg.positional_shares or self.hon_pending >= self.att_pending)
+                if shared:
                     self.att_pending += 1
                     self.att_fork += 1
+                # u: before the honest first block, an honest share that the attacker's first
+                # block will not embed (it has its first block already, or holds that slot itself)
+                if cfg.in_window_reveal and not self.hon_blocks and (self.att_blocks or not shared):
+                    self.u = min(self.u + 1, self.window_obs)
                 self.hon_pending += 1
             return
         if cfg.deterministic_ties:      # a new tip: its hash decides the next tie afresh
@@ -672,6 +736,8 @@ class SopEnv:
             self.att_w += 1 + embed
             self.att_pending = 0
         else:
+            if cfg.in_window_reveal and not self.hon_blocks and not self.att_blocks:
+                self.u = self.window_obs   # the honest first block came first: no in-window reveal
             if self.hon_blocks:
                 self.hon_x += 1 + self.hon_pending
             self.hon_blocks.append(self.hon_pending)
