@@ -817,6 +817,44 @@ cells on tr. Data and method:
   - the share weights, with their own lateness test (Table 5).
 
   No cell isolates either yet.
+  *(2026-12-07: the archived runs, read again, place the rest: see the next
+  entry. It is the share weights, by elimination; tie handling is not
+  separated from them.)*
+- **Where the cost comes from: fork episodes, not single blocks
+  (2026-12-07).** No new simulation; the archived relay and block lateness
+  cells read again, with the slow miner's own decision records. Data and
+  method:
+  [`studies/sop/data/countermeasures/sop146_loss_episodes_20261207/`](data/countermeasures/sop146_loss_episodes_20261207/).
+  A run of lost blocks at consecutive heights is one episode, so the share
+  lost is (episodes per block found) x (blocks lost per episode).
+  - **On stock a lost fork costs the slow miner one block; under #146 it
+    costs 1.6 to 1.9.** At 6 s (eight seeds): stock 5.3 episodes per 100
+    blocks found x 1.04 blocks = 5.5 %; #146 6.3 x 1.56 = 9.9 %. At 12 s
+    (four seeds): stock 10.2 x 1.05 = 10.7 %; #146 12.2 x 1.86 = 22.7 %.
+    The slow miner's daemon keeps its own branch, and mines on it, until the
+    rival branch has about three blocks (2.96 at 6 s, 3.39 at 12 s); at 12 s,
+    209 of 299 departures come only under objective scoring, after the
+    32-object window.
+  - **The block lateness rule mostly adds lost forks; the rest is the length
+    of each.** With l_b = 1 (6 s, eight seeds) the episode rate is back at
+    5.5 (stock 5.3) and an episode still costs 1.44 blocks: 2.2 of that arm's
+    2.3 points over stock are the longer episodes. With the rule on, the
+    other miners lose half as many blocks as on stock (0.43 % against
+    0.90 %): the slow miner no longer wins the forks it wins on stock.
+  - **With l_b = 1 the slow miner stays on its branch because of share
+    weight.** In all 103 episodes of that arm in which its daemon kept its
+    branch against a rival with more blocks, every rival block scored and its
+    own branch still weighed more, which only counted shares can do. With the
+    rule on there are 159 such episodes at 6 s: in 114 a rival block scored
+    zero at the slow miner (its own block is that height's reference there,
+    and the others' block arrives later than d), in 45 the shares alone.
+  - **The cost is there below d too:** at 3 s, 4.3 % against 2.8 % on stock
+    (four seeds).
+  - **Not shown:** which share rule it is (Table 5's lateness test, or that
+    alternate workshares are not relayed, section 2.3, so that each side
+    counts its own shares and not the other's); the 12 s cells with l_b = 1
+    (their archives are not in the pool); any topology but the line of
+    relays.
 - With l_b = 1 nodes switch chains more often, and the fast miners lose a
   little more (at 12 s, 0.9 % against 0.2 % for the 0.47 miner).
 
