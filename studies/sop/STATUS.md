@@ -965,6 +965,18 @@ cells on tr. Data and method:
     block reaches the median node 0.28 s after its finder has it and the
     99th percentile after 0.41 s; never later than 1.0 s (358 blocks). A
     measured test network gives the same order.
+    *(2026-12-08, later: the owner released those figures; they are in
+    `stressnet_lags_summary.json` in that directory. On the Monero
+    stressnet, counted from the first monitored node to add a block: on
+    empty blocks (15 nodes, 4,993 blocks, 2026-12-01 to 12-08) the median
+    arrival is 0.08 s behind, the 90th percentile 0.31 s, the 99th 0.76 s,
+    and 0.02 % are more than 5 s behind. Under transaction load (10 nodes,
+    10,216 blocks, 2026-10-05 to 10-20): median 0.08 s, 99th percentile
+    1.06 s, 0.27 % more than 5 s behind, and 26 % of the 76 arrivals of
+    blocks over 3 MB; in 1.9 % of those blocks some node was more than 5 s
+    behind the first. The mesh has no such tail, so the next point holds
+    for blocks that arrive as most do and says nothing about the largest
+    blocks.)*
   - **At those delays the readings lose the same blocks.** 0.132 % of the
     network's blocks under stock, #146 as written, the tie that keeps the
     current chain and #146 with dropped shares relayed (12 seeds of 3 days;
@@ -1363,6 +1375,8 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
 - The attacker agent's tie reaction (polling to block notifications).
 - A transaction-load cell for the first-seen knob.
 - Multi-node arrival data from the stressnet monitoring hub.
+  *(2026-12-08: received and summarised; see "On a mesh at measured delays
+  the cost all but disappears" in section 2. Mainnet data is still open.)*
 
 ## Code and daemon
 

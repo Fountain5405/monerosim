@@ -54,6 +54,29 @@ They are of the same order: medians below 0.1 s, 99th percentiles of 0.4 to
 1.1 s, and a small share of arrivals later than 5 s that grows with block
 size. The second delay setting below was chosen to lie above them.
 
+*(2026-12-08, later: the owner released the percentiles. They are in
+`stressnet_lags_summary.json` and in the table below; the arrival records
+themselves stay out of the repository.)* The network is the Monero
+stressnet. A block's lag at a node is the time the node added the block, by
+its own clock, minus the earliest such time over the monitored nodes that
+were in sync, so it leaves out the time from the finder to the first of
+them, and differences under about 0.3 s are not resolved. Blocks added by
+fewer than five in-sync nodes are left out.
+
+| set | arrivals | median | p90 | p99 | p99.9 | more than 5 s behind |
+|---|---|---|---|---|---|---|
+| empty blocks, 15 nodes, 2026-12-01 to 12-08 (4,993 blocks) | 70,431 | 0.083 s | 0.307 s | 0.758 s | 1.797 s | 0.02 % |
+| the same without three nodes on slow hardware | 56,323 | 0.070 s | 0.245 s | 0.393 s | 0.786 s | 0.03 % |
+| under load, 10 nodes, 2026-10-05 to 10-20 (10,216 blocks) | 84,333 | 0.084 s | 0.213 s | 1.062 s | 11.8 s | 0.27 % |
+| under load, blocks of 1 to 3 MB (without the slow nodes) | 833 | 0.169 s | 0.687 s | 2.888 s | 27.4 s | 0.6 % |
+| under load, blocks over 3 MB (without the slow nodes) | 76 | 0.928 s | 87.7 s | 324 s | 324 s | 26 % |
+
+Per block, last node minus first: median 0.46 s and 99th percentile 1.85 s
+on empty blocks, with 0.28 % of blocks spread over more than 5 s; under load
+median 0.22 s, 99th percentile 8.3 s, and 1.9 % of blocks over 5 s. The row
+for blocks over 3 MB is thin: most blocks of that size had fewer than five
+nodes in sync and are left out. The mesh below has no such tail.
+
 ## The grid (`mesh_grid.txt`, 12 seeds of 3 days per row)
 
 `sop_fork_sim.py --topology mesh`: 100 nodes on a random connected graph
@@ -136,6 +159,8 @@ loses 0.88 % on stock and 0.95 % under the text at 6 s.
 
 - `block_lags.py`, `lags_scale_ladder_1k.json`: the block lags of the
   archived run (the run itself is in the lab's archive, not in git).
+- `stressnet_lags_summary.json`: the stressnet's lag percentiles, per set
+  and per block size; aggregates only (added 2026-12-08, later).
 - `mesh_grid.sh`, `mesh_grid.txt`: the grid's driver and its output. The
   simulator and its tests (14 cases) are in `studies/sop/scripts/`.
 
