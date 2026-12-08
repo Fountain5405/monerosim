@@ -26,6 +26,30 @@ record are in `studies/sop/STATUS.md`.
 - Per ISO week without the chain: 6, 4, 5, 3, 5, 4, 5, 6, 12, 1 (weeks 41 to
   50; week 50 is partial).
 
+## The 35-block chain: what the node still has (2026-12-08, 12:50 UTC)
+
+The lab's coordinator looked for more on the same day.
+- **The blocks are gone from the node**, and at the default log level only
+  each block's id, proof-of-work hash and difficulty were logged. Header
+  timestamps, previous hashes and miner transactions are not available.
+- **It was real mining.** All 35 proof-of-work hashes meet their logged
+  difficulty, 3.03e13 hashes in all: about 70 minutes of the whole
+  network's hashrate, or four days of about 1.2 % of it.
+- **It builds on main-chain block 3,793,512, by inference:** the node adds
+  an alternative block only when it holds the parent, and it never logged an
+  alternative block at that height. That block's header timestamp is
+  2026-10-27 20:23:09 UTC.
+- **It came as one download** in two spans (20 blocks, then 15, 0.27 s
+  apart). Nothing identifies the peer.
+- **No other run exists** among the node's alternative blocks in the two
+  months.
+- **So its origin stays open.** The 96.7 hours between the fork point and
+  the delivery are enough for a miner with about 1.2 % of the hashrate, cut
+  off on its own chain, to find 35 blocks; a larger miner needs less time.
+  Nothing here says which, or whether the chain was ever announced earlier
+  to other nodes. Other sources (other operators, block explorers) were not
+  asked.
+
 ## Use
 
 The fork simulator's 100-node mesh loses 0.132 % of its blocks at the delays
