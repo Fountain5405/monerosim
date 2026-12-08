@@ -415,6 +415,14 @@ miners. The attacker has not been run with it yet.)*
     each takes hours. They give the solver's value at each alpha; replays
     with found-block counts are asked of the attacker-side agent. No result
     yet.
+    *(2026-12-08, 07:55 UTC: the first three are in. The solver's value for
+    the gain is +0.000176 at 0.34, +0.0000105 at 0.32 and 0 at 0.30 (the
+    honest policy is optimal there). So in this model the gain with the
+    hash tie starts between 0.30 and 0.32, below Nakamoto's 0.329. The
+    figure at 0.32 is the solver's alone and about as small as the
+    agreement between solver and replays has been (about 0.00001), so until
+    it is replayed the supported statement is "at most 0.34". 0.33 and 0.31
+    are running.)*
 - **Revenue: an attacker profits from between 0.41 and 0.415 of hashrate
   (2026-11-22).** Without SoP the optimal attacker needs 0.329 in the same
   setting (Sapirshtein, Sompolinsky and Zohar 2016, gamma 0), so SoP raises
