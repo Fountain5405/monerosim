@@ -40,6 +40,9 @@ apply. The main ones:
   modelled; they could only help the attacker.
 - The revenue threshold is one-sided: "at most 0.415", not "between 0.41
   and 0.415".
+  *(Corrected 2026-12-08: at most 0.39, and below 0.35 with #146's hash tie
+  inside the window. The 0.415, 0.410 and 0.380 quoted in this file were set
+  by noise in our estimator; see the correction at the top of section 1.)*
 - The deep-reorg figures are for no network delay and one honest node.
 - The solver has a small improvement threshold (1e-12), so its deep-reorg
   rates at alpha 0.10-0.15 are not certified.
@@ -298,6 +301,11 @@ directories.
   of the number of seeds n. For a difference of two means it is the square
   root of the sum of the two squared standard errors (Welch). With three to
   nine seeds these are rough guides.
+- *(2026-12-08)* **Gain of a replayed policy:** share minus the attacker's
+  fraction of the blocks found in the same replay, not share minus alpha.
+  The second carries the luck of who found the blocks, which is common to
+  all policies at a seed and to all alphas when seeds are reused; it hid
+  every gain below about 0.0004 (correction at the top of section 1).
 - **Counting error**: when N reorgs are counted in a replay, the rate's
   relative error is taken as 1/sqrt(N) (Poisson).
 - **Binomial standard deviation** of a miner's share of N blocks at
@@ -338,6 +346,68 @@ implement these rules (section 4), so none of this is measured in Shadow.
 pending shares counted as they arrive; section 2 has its costs to honest
 miners. The attacker has not been run with it yet.)*
 
+- **Correction, 2026-12-08: the revenue thresholds quoted below (0.415,
+  0.410, 0.380) are too high. Our estimator's noise set them, not the rule.**
+  A review of the replay and readout chain (owner, 2026-12-08) found it; the
+  figures here are recomputed from the stored per-seed records. Data and
+  script:
+  [`studies/sop/data/countermeasures/sop_announce_luck_corrected_20261208/`](data/countermeasures/sop_announce_luck_corrected_20261208/).
+  - **What was wrong.** The gain was measured as share minus alpha. Over
+    2000 simulated days the attacker's fraction of the blocks *found* differs
+    from alpha by luck, and the standard error we quoted (about 0.00016) is
+    almost all that luck. It is the same for every policy at one seed, and
+    seeds 1 to 9 were used at every alpha, so every row carried one and the
+    same draw: the nine-seed mean of found fraction minus alpha is -0.00012
+    to -0.00024 at every alpha. That pushed every gain down by that much and
+    hid the small ones.
+  - **The fix.** An honest miner's share equals its found fraction exactly,
+    so share minus found fraction has the same expectation as share minus
+    alpha without the luck. Its standard error is about 0.00001.
+  - **Race model, corrected** (gain in share; nine seeds unless stated):
+
+    | alpha | plain attacker (2026-11-21 policies) | in-window reveal, no match tie | in-window reveal with the match tie |
+    |---|---|---|---|
+    | 0.35 | not run | not run | +0.00027 |
+    | 0.36 | not run | not run | +0.00036 |
+    | 0.37 | 0.00000 (3 seeds) | not run | +0.00046 |
+    | 0.38 | 0.00000 (3 seeds) | +0.000004 (2.2 standard errors) | +0.00056 |
+    | 0.39 | +0.00003 (3 seeds, 3.6 standard errors) | +0.00003 (9 standard errors) | +0.00070 |
+    | 0.40 | +0.00012 | +0.00014 | +0.00095 |
+    | 0.41 | +0.00050 | +0.00063 | +0.00178 |
+    | 0.415 | +0.00097 | not run | +0.00291 |
+
+    Every entry from +0.00012 up is at least 15 standard errors from zero.
+    The corrected replays agree with the solver's own values for the same
+    policies (0.35: +0.00027 against +0.00026; 0.38: +0.00056 against
+    +0.00057; 0.40: +0.00095 against +0.00100).
+  - **With #146's hash tie inside the window the attacker gains at every
+    alpha tested, down to 0.350,** the lowest. The threshold of this model's
+    game is below 0.350; where, we have not looked. Not "0.380".
+  - **Without that tie, and for the plain attacker, the gain starts at
+    0.39,** with nothing at 0.38. Not "0.410", and not "at most 0.415": at
+    most 0.39. Against Nakamoto's 0.329 that is a rise of at most 0.06
+    without the tie, and of at most 0.02 with it.
+  - **The gains below 0.41 are small:** +0.00027 of share at 0.35 is 0.08 %
+    more revenue for the attacker.
+  - **The tie's part** is 99 % of the gain at 0.380, 96 % at 0.390 and 86 %
+    at 0.400, not "the whole gain up to 0.400". The in-window reveal adds
+    almost nothing without the tie (at most +0.00002 over the plain
+    attacker).
+  - **Not corrected yet: the exact-game replays**
+    (`sop_announce_rev_20261207`, `sop_rev_20261121`). Their records carry no
+    count of orphaned blocks, so the found fraction cannot be recomputed
+    without regenerating them. They reuse seeds 1 to 9 in the same way, and
+    their differences paired by seed equal the race model's, so the same
+    correction is expected there. Expected, not shown.
+  - **Not affected:** gains above alpha 0.42 (they are 0.005 and more), the
+    deep-reorg figures, and the Shadow cost results of section 2.
+  - **Also reported by the review, not yet checked by us:** in the exact
+    replay a table lookup for some states with the honest branch past the
+    window reads the wrong row (`from_exact` in `sop_revenue`); in the stored
+    policies it changes the action only at high alpha (seen at 0.45, not at
+    0.38 or 0.40). And the race model's replays sit +0.0010 above the exact
+    game's at 0.450 (2.4 standard errors), unexplained.
+  - The comment drafted for #146 quotes the old thresholds and is on hold.
 - **Revenue: an attacker profits from between 0.41 and 0.415 of hashrate
   (2026-11-22).** Without SoP the optimal attacker needs 0.329 in the same
   setting (Sapirshtein, Sompolinsky and Zohar 2016, gamma 0), so SoP raises
@@ -591,6 +661,9 @@ miners. The attacker has not been run with it yet.)*
   option at 0.415) were replayed at nine seeds in the exact game. Data and
   method:
   [`studies/sop/data/countermeasures/sop_announce_rev_20261207/`](data/countermeasures/sop_announce_rev_20261207/).
+  - *(Corrected 2026-12-08: the thresholds in this entry are too high. With
+    the block-finding luck taken out, the gain is there at every alpha
+    tested, from 0.350; see the correction at the top of section 1.)*
   - **With the option, the gain over alpha is clear from 0.380 on, in the
     exact game:** +0.00049 (standard error 0.00017) at 0.380, +0.00081 at
     0.400, +0.00147 at 0.410, +0.00271 at 0.415. By the rule of
@@ -667,6 +740,11 @@ miners. The attacker has not been run with it yet.)*
   policy against it is `studies/sop/scripts/sop_revenue_race.py`). Data and
   the readout note:
   [`studies/sop/data/countermeasures/sop_announce_race_20261207/`](data/countermeasures/sop_announce_race_20261207/).
+  - *(Corrected 2026-12-08: both thresholds are too high. Corrected for
+    block-finding luck the gain with the match tie is there from 0.350, the
+    lowest alpha run, and without it from 0.390; the tie's part is 99 %,
+    96 % and 86 % of the gain at 0.380, 0.390 and 0.400. See the correction
+    at the top of section 1.)*
   - **The same two thresholds as the exact game.** With the match tie the
     gain over alpha is clear from 0.380: +0.00038 (standard error 0.00016)
     there, +0.00078 at 0.400, +0.00157 at 0.410, +0.00268 at 0.415. Without
@@ -1335,6 +1413,9 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
 - Telling MRL that the 2026-11-18 report's SoP threshold (0.456) is
   superseded by 0.41-0.415.
   *(2026-12-03: by "at most 0.415".)*
+  *(2026-12-08: by "at most 0.39, and below 0.35 with the hash tie"; see the
+  correction at the top of section 1. Both drafts must be rewritten before
+  anything is posted.)*
   *(2026-12-07: the owner decided to tell MRL. The note is drafted in
   [`docs/20261207_mrl_threshold_correction_draft.md`](docs/20261207_mrl_threshold_correction_draft.md)
   and not posted; where it is posted is the owner's choice.)*
@@ -1377,7 +1458,7 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
 - Multi-node arrival data from the stressnet monitoring hub.
   *(2026-12-08: received and summarised; see "On a mesh at measured delays
   the cost all but disappears" in section 2. Mainnet data is still open.)*
-- *(2026-12-08)* **Work in hand and waiting, as of 2026-12-08 05:00 UTC.**
+- *(2026-12-08)* **Work in hand and waiting, as of 2026-12-08 04:15 UTC.**
   - **One comment for #146** with the three results of 2026-12-07 and the
     measured delays is drafted, not posted:
     [`docs/20261207_mrl146_comment_draft.md`](docs/20261207_mrl146_comment_draft.md).
