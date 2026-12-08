@@ -1377,6 +1377,46 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
 - Multi-node arrival data from the stressnet monitoring hub.
   *(2026-12-08: received and summarised; see "On a mesh at measured delays
   the cost all but disappears" in section 2. Mainnet data is still open.)*
+- *(2026-12-08)* **Work in hand and waiting, as of 2026-12-08 05:00 UTC.**
+  - **One comment for #146** with the three results of 2026-12-07 and the
+    measured delays is drafted, not posted:
+    [`docs/20261207_mrl146_comment_draft.md`](docs/20261207_mrl146_comment_draft.md).
+    It folds in the 0.456 correction above. Posting it, and whether to wait
+    for the Shadow batch below, is the owner's choice.
+  - **Shadow check of the relayed-shares reading:** `sop146_relayshares_72h`
+    ([spec](configs/matrix/sop146_relayshares_72h.yaml)), 24 slow-miner cells
+    (control; both relay flags; the flags with l_b = 1; 6 s and 12 s; four
+    seeds), launched on box90 on 2026-12-07 23:31 UTC, six cells at a time,
+    expected to end about 2026-12-09 22:00 UTC (an estimate from the first
+    six cells). When it ends: score it with the scripts of
+    [`sop146_loss_episodes_20261207/`](data/countermeasures/sop146_loss_episodes_20261207/),
+    compare with the fork simulator's figures in the spec's header (slow
+    miner's loss at 6 s: 10.62 / 6.97 / 4.25 %; at 12 s: 21.90 / 16.44 /
+    9.73 %), record the result in section 2 and update the comment draft.
+  - **The attacker's side of two readings** (no block is ever late; the
+    dropped shares are relayed): asked on 2026-12-07 of the agent that
+    writes the attacker's side. Its solver package arrived on 2026-12-08
+    (thirty solves and replays at nine seeds). Nothing of it is run yet: it
+    is under review, and the owner decided on 2026-12-08 to hold the solves
+    until the Shadow batch ends, so that box90 stays within its 128 cores.
+    The results fill the two "not measured yet" cells of the comment's
+    table. After it: the attacker's threshold in Shadow with the
+    share-driven fork choice, not started.
+  - **A correctness review of the attacker-side work** (owner, 2026-12-08):
+    the in-window reveal option of `sop_revenue`
+    ([177036f](https://github.com/Fountain5405/pow-countermeasure-mdp/commit/177036f)),
+    the replay and readout chain behind the 0.380 and 0.410 figures of
+    section 1, and the readings package. Under way; what it finds will be
+    recorded in section 1.
+  - **Approved by the owner, not done:** fork-simulator switches for the two
+    remaining readings (the reference time of a height a node has not
+    reached; announced shares regaining their weight), and a sweep of d.
+  - **Not checked, to keep in mind when quoting:** the simulator's mesh has
+    no Shadow check and one draw of the graph; its figures for every reading
+    except the text and l_b = 1 are predictions until the batch above is
+    scored; delays below 3 s on the line of relays are extrapolation; the
+    attacker has not been run in Shadow with the hash tie or the
+    share-driven fork choice.
 
 ## Code and daemon
 
@@ -1399,3 +1439,9 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
   ([`studies/sop/patches/monero-sim-relay-received-alt.patch`](patches/monero-sim-relay-received-alt.patch),
   sha256 `8858ecd5...`, 8836e6ba) adds `--sim-relay-received-alt-blocks`. An
   unflagged build passed stock equivalence on 2026-12-02.
+- *2026-12-07:* [`patches/series`](../../patches/series) has 20 patches. The newest
+  ([`studies/sop/patches/monero-sim-sop-relay-dropped-shares.patch`](patches/monero-sim-sop-relay-dropped-shares.patch),
+  sha256 `b800c10d...`, 4169c85a) adds `--sim-sop-relay-alt-shares` and
+  `--sim-sop-relay-colliding-shares`. An unflagged build (binary sha256
+  `67670592...`) passed stock equivalence on 2026-12-07
+  ([`tests/baselines/stock_equivalence_history.csv`](../../tests/baselines/stock_equivalence_history.csv)).
