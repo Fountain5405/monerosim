@@ -1483,6 +1483,9 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
 - Multi-node arrival data from the stressnet monitoring hub.
   *(2026-12-08: received and summarised; see "On a mesh at measured delays
   the cost all but disappears" in section 2. Mainnet data is still open.)*
+  *(2026-12-08, 12:35 UTC: a fork export from the lab's mainnet node
+  arrived (two months of blocks). It is not in the repository; whether its
+  counts are published is the owner's choice.)*
 - *(2026-12-08)* **Work in hand and waiting, as of 2026-12-08 04:15 UTC.**
   - **One comment for #146** with the three results of 2026-12-07 and the
     measured delays is drafted, not posted:
