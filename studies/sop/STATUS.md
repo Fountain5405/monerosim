@@ -1483,6 +1483,17 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
     The results fill the two "not measured yet" cells of the comment's
     table. After it: the attacker's threshold in Shadow with the
     share-driven fork choice, not started.
+    *(2026-12-08, 04:40 UTC: the review of the package is back. It is safe
+    to run and leaves the model unchanged with its new flags off, but it is
+    not to be run as it is. Its flag for the relayed-shares reading charges
+    the attacker for honest shares in slots the attacker's relayed share
+    already fills when they come after its first block, which would make
+    that reading's threshold read too high. Its "text played strictly"
+    series (in-window reveals after the honest first block refused, with
+    the old policies) gives -0.0014 at 0.38, below honest mining, so it
+    bounds nothing. Its solve list was sized on the thresholds corrected in
+    section 1. The findings went to the attacker-side agent, with a request
+    for a revised package.)*
   - **A correctness review of the attacker-side work** (owner, 2026-12-08):
     the in-window reveal option of `sop_revenue`
     ([177036f](https://github.com/Fountain5405/pow-countermeasure-mdp/commit/177036f)),
