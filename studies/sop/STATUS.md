@@ -1098,6 +1098,10 @@ cells on tr. Data and method:
     P2P timeouts rule out a single slow link.
   - **Not shown:** more than one draw of the graph; blocks with
     transactions; the attacker's side.
+  - *(2026-12-08, later)* **Mainnet's fork rate is close to the mesh's:**
+    one mainnet node saw 51 one-block forks in about 44,850 blocks, 0.114 %
+    (a lower bound), against the mesh's 0.132 %:
+    [`studies/sop/data/countermeasures/mainnet_forks_20261208/`](data/countermeasures/mainnet_forks_20261208/).
 - With l_b = 1 nodes switch chains more often, and the fast miners lose a
   little more (at 12 s, 0.9 % against 0.2 % for the 0.47 miner).
 
@@ -1486,6 +1490,12 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
   *(2026-12-08, 12:35 UTC: a fork export from the lab's mainnet node
   arrived (two months of blocks). It is not in the repository; whether its
   counts are published is the owner's choice.)*
+  *(2026-12-08, 12:45 UTC: the owner released the counts:
+  [`studies/sop/data/countermeasures/mainnet_forks_20261208/`](data/countermeasures/mainnet_forks_20261208/).
+  51 one-block forks in about 44,850 blocks, 0.114 %, a lower bound from one
+  node; and one 35-block alternative chain delivered at once on 2026-10-31,
+  four days after its heights were mined, of unknown origin. The owner
+  approved asking the coordinator for that chain's header details.)*
 - *(2026-12-08)* **Work in hand and waiting, as of 2026-12-08 04:15 UTC.**
   - **One comment for #146** with the three results of 2026-12-07 and the
     measured delays is drafted, not posted:

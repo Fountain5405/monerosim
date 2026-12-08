@@ -1,0 +1,12 @@
+rows 99 losing blocks 86 heights 86 | loser arrived first (switch) 13 second 73
+fork rate 0.192 % of 44850 blocks; Poisson sd 0.021 %
+per ISO week: {(2026, 41): 6, (2026, 42): 4, (2026, 43): 5, (2026, 44): 38, (2026, 45): 5, (2026, 46): 4, (2026, 47): 5, (2026, 48): 6, (2026, 49): 12, (2026, 50): 1}
+cluster week by day: {'2026-10-27': 1, '2026-10-28': 1, '2026-10-31': 35, '2026-11-01': 1}
+outside that week: 48 in about 39810 blocks = 0.121 %; inside: 38 in about 5040 = 0.75 %
+switches in that week: 1 of 13
+winner size bytes median (n, med): cluster (38, 127985.5) others (48, 186065.5)
+winner num_txes median: cluster (38, 54.5) others (48, 72.0)
+cluster: first 2026-10-27 07:18:06.002000+00:00 last 2026-11-01 21:38:14.849000+00:00 | gaps min: min 0 median 0 max 4216
+cluster by day-hour: [((1, 18), 1), ((27, 6), 1), ((28, 18), 1), ((31, 18), 35)]
+switches: seconds from the winner's arrival to the switch: [0, 0, 6, 9, 10, 50, 70, 96, 220, 227, 281, 314, 675]
+reorg alt chain sizes: {'2': 13}
