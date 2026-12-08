@@ -408,6 +408,13 @@ miners. The attacker has not been run with it yet.)*
     0.38 or 0.40). And the race model's replays sit +0.0010 above the exact
     game's at 0.450 (2.4 standard errors), unexplained.
   - The comment drafted for #146 quotes the old thresholds and is on hold.
+  - *(2026-12-08, 04:45 UTC)* **Searching below 0.35** (owner, 2026-12-08:
+    "search below 0.35"). The solver and settings of the 2026-12-04 grid,
+    unchanged, are running at alpha 0.32, 0.30, 0.34, 0.33, 0.31, 0.28 and
+    0.25 on box90, one at a time on one thread beside the Shadow batch, so
+    each takes hours. They give the solver's value at each alpha; replays
+    with found-block counts are asked of the attacker-side agent. No result
+    yet.
 - **Revenue: an attacker profits from between 0.41 and 0.415 of hashrate
   (2026-11-22).** Without SoP the optimal attacker needs 0.329 in the same
   setting (Sapirshtein, Sompolinsky and Zohar 2016, gamma 0), so SoP raises
