@@ -953,6 +953,36 @@ cells on tr. Data and method:
     of a reading other than the text and l_b = 1; more than one slow miner or
     a spread of delays; the reference-time and announced-share readings,
     which are not switches yet.
+    *(2026-12-08: a Shadow run of the relayed-shares reading is under way,
+    `sop146_relayshares_72h`, and many miners with a spread of delays are in
+    the next entry.)*
+- **On a mesh at measured delays the cost all but disappears (2026-12-08).**
+  The simulator now has a mesh: 100 nodes on a random graph, a delay on every
+  link, ten miners. Data, delays and method:
+  [`studies/sop/data/countermeasures/sop_fork_sim_mesh_20261208/`](data/countermeasures/sop_fork_sim_mesh_20261208/).
+  The mesh has no Shadow check; Shadow cannot run its slow-link case.
+  - **Blocks arrive far inside d.** In the archived 1,011-node Shadow run a
+    block reaches the median node 0.28 s after its finder has it and the
+    99th percentile after 0.41 s; never later than 1.0 s (358 blocks). A
+    measured test network gives the same order.
+  - **At those delays the readings lose the same blocks.** 0.132 % of the
+    network's blocks under stock, #146 as written, the tie that keeps the
+    current chain and #146 with dropped shares relayed (12 seeds of 3 days;
+    0.342 % with the 99th percentile set near 1 s). What changes is whose
+    they are: on stock the three largest miners lose 0.08 % and the seven
+    others 0.23 %; under #146's hash tie 0.14 % and 0.12 %; with the tie that
+    keeps the current chain 0.09 % and 0.22 %, as on stock.
+  - **A miner behind slow links of its own loses about what it loses on
+    stock:** 6 s behind, 9.3 % under #146 against 8.5 %, at 1.09 blocks per
+    lost fork; 2 s behind, 2.2 % against 3.2 %. With l_b = 1 and the dropped
+    shares relayed, 6.1 % at 6 s.
+  - **So the doubling in the Shadow cells belongs to the line of relays.**
+    There the slow miner's only peer follows the slow miner's branch and
+    passes on none of the other branch's shares; on a mesh its peers follow
+    the other branch. The line is what Shadow can run, since monerod's 5 s
+    P2P timeouts rule out a single slow link.
+  - **Not shown:** more than one draw of the graph; blocks with
+    transactions; the attacker's side.
 - With l_b = 1 nodes switch chains more often, and the fast miners lose a
   little more (at 12 s, 0.9 % against 0.2 % for the 0.47 miner).
 

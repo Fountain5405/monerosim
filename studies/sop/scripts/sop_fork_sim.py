@@ -6,14 +6,26 @@ What it is for: what #146 costs an honest miner that hears of blocks late, under
 of the rule, in minutes instead of 72-hour Shadow cells. There is no attacker here: every miner
 mines on its own main chain and publishes at once.
 
-The network is the one of the slow-miner cells (studies/sop/configs/selfish_micro_sop_slow.yaml):
+Two networks (`topology`):
 
-    attacker-miner (4.7) --+
-                           +-- core -- relay-1 -- relay-2 -- ... -- relay-k -- slow miner (2.65)
-    honest-001   (2.65) --+
+  line   the one of the slow-miner cells (studies/sop/configs/selfish_micro_sop_slow.yaml):
 
-Every hop on the line is `hop` seconds (1.5 in the cells, so k = 1, 3, 7 give the slow miner 3, 6
-and 12 s). All ten or so nodes run the same fork choice on their own view:
+             attacker-miner (4.7) --+
+                                    +-- core -- relay-1 -- ... -- relay-k -- slow miner (2.65)
+             honest-001   (2.65) --+
+
+         Every hop on the line is `hop` seconds (1.5 in the cells, so k = 1, 3, 7 give the slow
+         miner 3, 6 and 12 s).
+
+  mesh   (2026-12-08) `nodes` nodes on a random connected graph with about `degree` links each,
+         every link with its own one-way delay (lognormal: `link_median`, `link_sigma`), and the
+         miners of `hashrates` on nodes drawn at random. A node passes a block on `block_hop`
+         seconds after it received it. `slow_miner` and `slow_delay` put one miner behind slower
+         links. The graph comes from `topo_seed`, apart from the mining seed. The result also
+         reports how late blocks arrive (each first arrival behind the block's finding), which is
+         what a measured network gives, so that the delays can be set to match one.
+
+Every node runs the same fork choice on its own view:
 
   stock    the longer chain; a tie keeps the chain seen first.
   sop146   #146 v9 as the study's daemon patch applies it. Subjective scoring while the fork is
@@ -35,21 +47,24 @@ slow path each stay on their own side.
 
 The readings that can be switched (each defaults to #146's text):
   block_lateness=False   l_b is always 1 (the daemon's --sim-sop-no-block-lateness)
-  relay_alt=True         alternate workshares are relayed too
-  relay_collisions=True  a share whose slot is already taken is relayed too (still not pooled)
+  relay_alt=True         alternate workshares are relayed too (--sim-sop-relay-alt-shares)
+  relay_collisions=True  a share whose slot is already taken is relayed too, still not pooled
+                         (--sim-sop-relay-colliding-shares)
   tie="keep"             an equal-score fork with equal tips keeps the node's current chain
   d, w, K                #146's parameters
 
 Simplifications: every object has the same difficulty; no transactions; a node holds every block
 it was sent (no sync round trips); a block embeds every pooled share of its parent, one per slot.
 
-  python3 studies/sop/scripts/sop_fork_sim.py --rule sop146 --hops 3 --days 300 --seeds 1 2 3
+  python3 studies/sop/scripts/sop_fork_sim.py --rule sop146 --hops 3 --seeds 1 2 3
+  python3 studies/sop/scripts/sop_fork_sim.py --topology mesh --rule sop146 --nodes 100 --seeds 1 2
 """
 from __future__ import annotations
 
 import argparse
 import heapq
 import json
+import math
 import random
 import sys
 from dataclasses import dataclass, field
@@ -58,14 +73,15 @@ from typing import Dict, List, Optional, Tuple
 BLOCK_TIME = 120.0
 MINERS = {"attacker-miner": 4.7, "honest-001": 2.65, "honest-002": 2.65}   # the cells' a047 hashrates
 SLOW = "honest-002"
+KEEP_HEIGHTS = 12      # a node forgets the shares of blocks this far below its tip
 
 
 @dataclass
 class Config:
     rule: str = "sop146"            # "stock" or "sop146"
-    hops: int = 3                   # relays between the core and the slow miner (delay = (hops + 1) * hop)
-    hop: float = 1.5                # seconds per hop on the line
-    core_hop: float = 0.15          # seconds from each fast miner to the core node
+    hops: int = 3                   # line: relays between the core and the slow miner (delay = (hops + 1) * hop)
+    hop: float = 1.5                # line: seconds per hop
+    core_hop: float = 0.15          # line: seconds from each fast miner to the core node
     days: float = 3.0
     seed: int = 1
     w: int = 16
@@ -77,6 +93,16 @@ class Config:
     tie: str = "v9"                 # "v9" or "keep"
     share_fork_choice: bool = True  # the fork choice runs again when an alternate share arrives
     max_reorg: int = 10 * 16        # #146: nakamoto scoring past 10 * w blocks (never reached here)
+    topology: str = "line"          # "line" or "mesh"
+    nodes: int = 100                # mesh: nodes in all, miners included
+    degree: int = 8                 # mesh: mean number of links per node
+    link_median: float = 0.1        # mesh: median one-way delay of a link, seconds
+    link_sigma: float = 0.6         # mesh: sigma of the lognormal link delay
+    block_hop: float = 0.0          # mesh: seconds a node holds a block before it passes it on
+    hashrates: Tuple[float, ...] = (0.30, 0.20, 0.15, 0.10, 0.08, 0.06, 0.04, 0.03, 0.02, 0.02)   # mesh: the miners
+    slow_miner: int = -1            # mesh: index (in hashrates) of a miner behind slower links, or -1
+    slow_delay: float = 0.0         # mesh: seconds added to each link of that miner
+    topo_seed: int = 1              # mesh: the graph, its delays and where the miners sit
 
 
 @dataclass
@@ -97,6 +123,7 @@ class Node:
     ref: Dict[int, float] = field(default_factory=dict)             # height -> reference time
     pool: Dict[int, Dict[int, int]] = field(default_factory=dict)   # parent -> slot -> share id
     waiting: Dict[int, List[int]] = field(default_factory=dict)     # unknown parent -> blocks held back
+    by_parent: Dict[int, List[int]] = field(default_factory=dict)   # parent -> every share seen on it (for forgetting)
 
 
 class ForkSim:
@@ -105,19 +132,20 @@ class ForkSim:
             raise ValueError("rule must be 'stock' or 'sop146'")
         if cfg.tie not in ("v9", "keep"):
             raise ValueError("tie must be 'v9' or 'keep'")
+        if cfg.topology not in ("line", "mesh"):
+            raise ValueError("topology must be 'line' or 'mesh'")
         self.cfg = cfg
         self.rng = random.Random(cfg.seed)             # the mining events: the same for every reading
         self.coin_rng = random.Random(cfg.seed + 7919)  # the tie coins, apart, so that readings pair by seed
         self.window = (cfg.K - 1) * cfg.w
-        names = ["attacker-miner", "honest-001", "core"] + [f"relay-{i}" for i in range(1, cfg.hops + 1)] + [SLOW]
-        self.nodes = {n: Node(n) for n in names}
-        self.links: Dict[str, List[Tuple[str, float]]] = {n: [] for n in names}
-        line = ["core"] + [f"relay-{i}" for i in range(1, cfg.hops + 1)] + [SLOW]
-        for a, b in zip(line, line[1:]):
-            self._link(a, b, cfg.hop)
-        self._link("attacker-miner", "core", cfg.core_hop)
-        self._link("honest-001", "core", cfg.core_hop)
+        self.nodes: Dict[str, Node] = {}
+        self.links: Dict[str, List[Tuple[str, float]]] = {}
+        if cfg.topology == "line":
+            self._build_line()
+        else:
+            self._build_mesh()
         self.blocks: Dict[int, Block] = {0: Block(0, 0, -1, "genesis", ())}
+        self.block_time: Dict[int, float] = {0: 0.0}
         self.share_parent: Dict[int, int] = {}
         self.share_slot: Dict[int, int] = {}
         for n in self.nodes.values():
@@ -128,12 +156,61 @@ class ForkSim:
         self.events: list = []
         self.seq = 0
         self.now = 0.0
-        self.found: Dict[str, List[int]] = {m: [] for m in MINERS}
+        self.found: Dict[str, List[int]] = {m: [] for m in self.miners}
+        self.lags: List[float] = []                    # mesh: every first arrival of a block, behind its finding
+        self.miner_lag = {m: [0.0, 0] for m in self.miners}
         self.decisions = {"keep": 0, "switch": 0, "tie_hash": 0, "tie_height": 0, "objective": 0}
-        total = sum(MINERS.values())
-        self.rate = {m: (h / total) * cfg.w / BLOCK_TIME for m, h in MINERS.items()}   # objects per second
-        for m in MINERS:
+        total = sum(self.miners.values())
+        self.rate = {m: (h / total) * cfg.w / BLOCK_TIME for m, h in self.miners.items()}   # objects per second
+        for m in self.miners:
             self._push(self.rng.expovariate(self.rate[m]), "find", m, None)
+
+    # -- the networks --------------------------------------------------------
+    def _build_line(self) -> None:
+        cfg = self.cfg
+        names = ["attacker-miner", "honest-001", "core"] + [f"relay-{i}" for i in range(1, cfg.hops + 1)] + [SLOW]
+        self.nodes = {n: Node(n) for n in names}
+        self.links = {n: [] for n in names}
+        line = ["core"] + [f"relay-{i}" for i in range(1, cfg.hops + 1)] + [SLOW]
+        for a, b in zip(line, line[1:]):
+            self._link(a, b, cfg.hop)
+        self._link("attacker-miner", "core", cfg.core_hop)
+        self._link("honest-001", "core", cfg.core_hop)
+        self.miners = dict(MINERS)
+        self.ref_node = "honest-001"
+
+    def _build_mesh(self) -> None:
+        cfg = self.cfg
+        if cfg.nodes < len(cfg.hashrates) or cfg.nodes < 3:
+            raise ValueError("mesh needs at least three nodes and one node per miner")
+        g = random.Random(cfg.topo_seed)
+        names = [f"n{i}" for i in range(cfg.nodes)]
+        self.nodes = {n: Node(n) for n in names}
+        self.links = {n: [] for n in names}
+        have = set()
+
+        def link(i: int, j: int) -> None:
+            key = (min(i, j), max(i, j))
+            if i != j and key not in have:
+                have.add(key)
+                self._link(names[i], names[j], cfg.link_median * math.exp(g.gauss(0.0, cfg.link_sigma)))
+
+        order = list(range(cfg.nodes))
+        g.shuffle(order)
+        for a, b in zip(order, order[1:] + order[:1]):      # a ring first, so the graph is connected
+            link(a, b)
+        want = min(cfg.nodes * cfg.degree // 2, cfg.nodes * (cfg.nodes - 1) // 2)
+        while len(have) < want:
+            link(g.randrange(cfg.nodes), g.randrange(cfg.nodes))
+        where = g.sample(range(cfg.nodes), len(cfg.hashrates))
+        self.miners = {names[i]: h for i, h in zip(where, cfg.hashrates)}
+        self.miner_index = {names[i]: k for k, i in enumerate(where)}
+        self.ref_node = names[where[max(range(len(where)), key=lambda k: cfg.hashrates[k])]]
+        if cfg.slow_miner >= 0 and cfg.slow_delay > 0:
+            slow = names[where[cfg.slow_miner]]
+            self.links[slow] = [(b, dl + cfg.slow_delay) for b, dl in self.links[slow]]
+            for b, _ in self.links[slow]:
+                self.links[b] = [(c, dl + cfg.slow_delay if c == slow else dl) for c, dl in self.links[b]]
 
     # -- plumbing ------------------------------------------------------------
     def _link(self, a: str, b: str, delay: float) -> None:
@@ -145,9 +222,10 @@ class ForkSim:
         heapq.heappush(self.events, (t, self.seq, kind, node, payload))
 
     def _send(self, kind: str, src: str, payload, skip: Optional[str] = None) -> None:
+        extra = self.cfg.block_hop if kind == "block" else 0.0
         for dst, delay in self.links[src]:
             if dst != skip:
-                self._push(self.now + delay, kind, dst, (payload, src))
+                self._push(self.now + delay + extra, kind, dst, (payload, src))
 
     def run(self) -> None:
         end = self.cfg.days * 86400.0
@@ -173,6 +251,7 @@ class ForkSim:
             pool = node.pool.get(node.tip, {})
             shares = tuple(pool[s] for s in sorted(pool)) if self.cfg.rule == "sop146" else ()
             self.blocks[oid] = Block(oid, self.blocks[node.tip].height + 1, node.tip, miner, shares)
+            self.block_time[oid] = self.now
             self.found[miner].append(oid)
             self._recv_block(node, oid, None)
         else:
@@ -186,6 +265,7 @@ class ForkSim:
             return
         node.seen_share[sid] = self.now
         parent = self.share_parent[sid]
+        node.by_parent.setdefault(parent, []).append(sid)
         pool = node.pool.setdefault(parent, {})
         if self.share_slot[sid] in pool:
             # the slot rule: a colliding share is seen, but not pooled and (as the daemon has it) not relayed
@@ -210,14 +290,31 @@ class ForkSim:
                 node.waiting[b.parent].append(bid)
             return
         node.seen_block[bid] = self.now
+        if src is not None and self.cfg.topology == "mesh":
+            lag = self.now - self.block_time[bid]
+            self.lags.append(lag)
+            if node.name in self.miner_lag:
+                self.miner_lag[node.name][0] += lag
+                self.miner_lag[node.name][1] += 1
         self._send("block", node.name, bid, src)
         if b.parent == node.tip:
             node.tip = bid
             node.ref.setdefault(b.height, self.now)
+            self._forget(node, b.height)
         else:
             self._consider(node, bid)
         for child in node.waiting.pop(bid, []):
             self._recv_block(node, child, src)
+
+    def _forget(self, node: Node, height: int) -> None:
+        """Drop what the node holds on blocks far below its tip, oldest first (memory only)."""
+        while node.by_parent:
+            parent = next(iter(node.by_parent))
+            if self.blocks[parent].height >= height - KEEP_HEIGHTS:
+                break
+            for sid in node.by_parent.pop(parent):
+                node.seen_share.pop(sid, None)
+            node.pool.pop(parent, None)
 
     # -- fork choice ---------------------------------------------------------
     def _branches(self, a: int, b: int) -> Tuple[List[Block], List[Block]]:
@@ -288,13 +385,15 @@ class ForkSim:
         for b in alt:
             node.ref.setdefault(b.height, node.seen_block[b.id])
         node.tip = alt[-1].id
+        self._forget(node, alt[-1].height)
 
     # -- accounting ----------------------------------------------------------
     def result(self, settle: int = 20) -> dict:
-        """Lost blocks and fork episodes per miner, judged on honest-001's main chain; the last
-        `settle` heights are left out (forks there may not have resolved)."""
+        """Lost blocks and fork episodes per miner, judged on the reference node's main chain
+        (honest-001 on the line, the largest miner on the mesh); the last `settle` heights are
+        left out (forks there may not have resolved)."""
         chain = set()
-        b = self.blocks[self.nodes["honest-001"].tip]
+        b = self.blocks[self.nodes[self.ref_node].tip]
         top = b.height - settle
         while b.id != 0:
             chain.add(b.id)
@@ -310,7 +409,16 @@ class ForkSim:
                 else:
                     runs.append(1)
             out[m] = {"found": len(mine), "lost": len(lost), "episodes": len(runs)}
-        return {"miners": out, "height": top, "decisions": dict(self.decisions)}
+        res = {"miners": out, "height": top, "decisions": dict(self.decisions)}
+        if self.cfg.topology == "mesh":
+            lags = sorted(self.lags)
+            pick = lambda q: lags[min(len(lags) - 1, int(q * len(lags)))] if lags else 0.0
+            res["lag"] = {"n": len(lags), "mean": sum(lags) / len(lags) if lags else 0.0,
+                          "p50": pick(0.5), "p90": pick(0.9), "p99": pick(0.99), "max": lags[-1] if lags else 0.0}
+            for m in out:
+                tot, n = self.miner_lag[m]
+                out[m].update(index=self.miner_index[m], hashrate=self.miners[m], mean_lag=tot / n if n else 0.0)
+        return res
 
 
 def simulate(cfg: Config) -> dict:
@@ -323,7 +431,7 @@ def pooled(results: List[dict], miner: str = SLOW) -> dict:
     f = sum(r["miners"][miner]["found"] for r in results)
     lost = sum(r["miners"][miner]["lost"] for r in results)
     ep = sum(r["miners"][miner]["episodes"] for r in results)
-    others = [m for m in MINERS if m != miner]
+    others = [m for m in results[0]["miners"] if m != miner]
     of = sum(r["miners"][m]["found"] for r in results for m in others)
     ol = sum(r["miners"][m]["lost"] for r in results for m in others)
     return {"found": f, "lost": lost, "episodes": ep,
@@ -333,9 +441,26 @@ def pooled(results: List[dict], miner: str = SLOW) -> dict:
             "others_lost_pct": 100.0 * ol / of if of else 0.0}
 
 
+def pooled_mesh(results: List[dict]) -> dict:
+    """Per miner (by its index in hashrates) and for the whole network, pooled over the seeds."""
+    by_index = {v["index"]: m for m, v in results[0]["miners"].items()}
+    miners = []
+    for k in sorted(by_index):
+        m = by_index[k]
+        p = pooled(results, m)
+        miners.append({"index": k, "hashrate": results[0]["miners"][m]["hashrate"], "found": p["found"],
+                       "lost_pct": p["lost_pct"], "blocks_per_episode": p["blocks_per_episode"],
+                       "mean_lag": sum(r["miners"][m]["mean_lag"] for r in results) / len(results)})
+    f = sum(x["found"] for r in results for x in r["miners"].values())
+    lost = sum(x["lost"] for r in results for x in r["miners"].values())
+    lag = {k: sum(r["lag"][k] for r in results) / len(results) for k in ("mean", "p50", "p90", "p99", "max")}
+    return {"miners": miners, "network_lost_pct": 100.0 * lost / f if f else 0.0, "found": f, "lag": lag}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rule", default="sop146", choices=["stock", "sop146"])
+    ap.add_argument("--topology", default="line", choices=["line", "mesh"])
     ap.add_argument("--hops", type=int, default=3)
     ap.add_argument("--hop", type=float, default=1.5)
     ap.add_argument("--core-hop", type=float, default=0.15)
@@ -349,14 +474,29 @@ def main(argv=None) -> int:
     ap.add_argument("--relay-collisions", action="store_true")
     ap.add_argument("--tie", default="v9", choices=["v9", "keep"])
     ap.add_argument("--no-share-fork-choice", action="store_true")
+    ap.add_argument("--nodes", type=int, default=100)
+    ap.add_argument("--degree", type=int, default=8)
+    ap.add_argument("--link-median", type=float, default=0.1)
+    ap.add_argument("--link-sigma", type=float, default=0.6)
+    ap.add_argument("--block-hop", type=float, default=0.0)
+    ap.add_argument("--hashrates", type=float, nargs="+", default=list(Config.hashrates))
+    ap.add_argument("--slow-miner", type=int, default=-1)
+    ap.add_argument("--slow-delay", type=float, default=0.0)
+    ap.add_argument("--topo-seed", type=int, default=1)
     a = ap.parse_args(argv)
     results = []
     for seed in a.seeds:
         cfg = Config(rule=a.rule, hops=a.hops, hop=a.hop, core_hop=a.core_hop, days=a.days, seed=seed,
                      w=a.w, K=a.K, d=a.d, block_lateness=not a.no_block_lateness, relay_alt=a.relay_alt, relay_collisions=a.relay_collisions,
-                     tie=a.tie, share_fork_choice=not a.no_share_fork_choice)
+                     tie=a.tie, share_fork_choice=not a.no_share_fork_choice, topology=a.topology,
+                     nodes=a.nodes, degree=a.degree, link_median=a.link_median, link_sigma=a.link_sigma,
+                     block_hop=a.block_hop, hashrates=tuple(a.hashrates), slow_miner=a.slow_miner,
+                     slow_delay=a.slow_delay, topo_seed=a.topo_seed)
         results.append(simulate(cfg))
-    out = {"args": vars(a), "delay_s": (a.hops + 1) * a.hop, "slow": pooled(results)}
+    if a.topology == "line":
+        out = {"args": vars(a), "delay_s": (a.hops + 1) * a.hop, "slow": pooled(results)}
+    else:
+        out = {"args": vars(a), "mesh": pooled_mesh(results)}
     print(json.dumps(out))
     return 0
 

@@ -138,3 +138,51 @@ def test_pinned_one_day_runs():
 def test_without_delay_the_slow_miner_loses_nothing():
     r = pooled([simulate(Config(rule="sop146", hops=1, hop=0.01, core_hop=0.01, days=3.0, seed=s)) for s in (1, 2, 3)])
     assert r["found"] == 1662 and r["lost"] == 0
+
+
+# -- the mesh (2026-12-08) -----------------------------------------------------------------------
+
+def mesh(**kw):
+    kw.setdefault("days", 0.3)
+    return Config(topology="mesh", nodes=30, degree=6, **kw)
+
+
+def test_the_mesh_is_connected_and_has_the_links_asked_for():
+    sim = ForkSim(mesh())
+    assert sum(len(v) for v in sim.links.values()) // 2 == 30 * 6 // 2
+    reached, todo = {"n0"}, ["n0"]
+    while todo:
+        for other, delay in sim.links[todo.pop()]:
+            assert delay > 0
+            if other not in reached:
+                reached.add(other)
+                todo.append(other)
+    assert len(reached) == 30
+    assert len(sim.miners) == 10 and abs(sum(sim.miners.values()) - 1.0) < 1e-9
+
+
+def test_the_graph_comes_from_its_own_seed_and_the_mining_from_the_other():
+    a, b, c = ForkSim(mesh(seed=1)), ForkSim(mesh(seed=2)), ForkSim(mesh(seed=1, topo_seed=2))
+    assert a.links == b.links and a.miners == b.miners
+    assert a.links != c.links
+    runs = []
+    for kw in ({"rule": "stock"}, {"rule": "sop146"}, {"rule": "sop146", "relay_alt": True, "relay_collisions": True}):
+        sim = ForkSim(mesh(seed=3, **kw))
+        sim.run()
+        runs.append({m: len(v) for m, v in sim.found.items()})
+    assert runs[0] == runs[1] == runs[2] and sum(runs[0].values()) > 150
+
+
+def test_slow_links_put_one_miner_that_far_behind_and_its_own_blocks_reach_the_others_late():
+    base = simulate(mesh(rule="stock"))
+    slow = simulate(mesh(rule="stock", slow_miner=4, slow_delay=2.0))
+    lag = lambda r, k: next(v["mean_lag"] for v in r["miners"].values() if v["index"] == k)
+    assert 1.9 < lag(slow, 4) - lag(base, 4) < 2.1
+    # another miner hears the slow one's blocks (8 % of all) about 2 s later, and nothing else changes
+    assert 0.1 < lag(slow, 0) - lag(base, 0) < 0.4
+    assert base["lag"]["p50"] < base["lag"]["p99"] < 1.0
+
+
+def test_on_a_fast_mesh_nobody_loses_a_block():
+    r = simulate(mesh(rule="sop146", link_median=0.0005, days=1.0))
+    assert sum(v["lost"] for v in r["miners"].values()) == 0 and sum(v["found"] for v in r["miners"].values()) > 600
