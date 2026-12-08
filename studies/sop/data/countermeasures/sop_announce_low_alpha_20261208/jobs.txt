@@ -1,0 +1,7 @@
+rev_a0.32_att8_hp5_ann --alpha 0.32 --announce
+rev_a0.30_att8_hp5_ann --alpha 0.30 --announce
+rev_a0.34_att8_hp5_ann --alpha 0.34 --announce
+rev_a0.33_att8_hp5_ann --alpha 0.33 --announce
+rev_a0.31_att8_hp5_ann --alpha 0.31 --announce
+rev_a0.28_att8_hp5_ann --alpha 0.28 --announce
+rev_a0.25_att8_hp5_ann --alpha 0.25 --announce

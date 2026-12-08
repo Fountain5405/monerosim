@@ -423,6 +423,16 @@ miners. The attacker has not been run with it yet.)*
     agreement between solver and replays has been (about 0.00001), so until
     it is replayed the supported statement is "at most 0.34". 0.33 and 0.31
     are running.)*
+    *(2026-12-08, 11:10 UTC: all seven are in:
+    [`studies/sop/data/countermeasures/sop_announce_low_alpha_20261208/`](data/countermeasures/sop_announce_low_alpha_20261208/).
+    The solver's gain is 0 at 0.25, 0.28, 0.30 and 0.31, +0.0000105 at
+    0.32, +0.0000916 at 0.33 and +0.0001764 at 0.34. **In this model the
+    gain with #146's hash tie starts between 0.31 and 0.32** (about 0.319
+    by a straight line through 0.32 to 0.35), **below Nakamoto's 0.329.**
+    Without the tie it starts at 0.39. These are the solver's values;
+    replays with found-block counts are still to come, and at 0.32 the gain
+    is as small as the solver and the replays have agreed, so "at most
+    0.33" is what is supported until then.)*
 - **Revenue: an attacker profits from between 0.41 and 0.415 of hashrate
   (2026-11-22).** Without SoP the optimal attacker needs 0.329 in the same
   setting (Sapirshtein, Sompolinsky and Zohar 2016, gamma 0), so SoP raises
