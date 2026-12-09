@@ -1,0 +1,30 @@
+W=16
+STUBBORNNESS=10
+UNIQUE_SHARES=True
+UNCLE_BLOCKS=False
+COUNT_TIP_SHARES=True
+LONGER_CHAIN_WINS_TIES=False
+DETERMINISTIC_TIES=False
+Round 254560 SUCCESS diff=0, attack_blocks=8, attack_score=81, honest_blocks=10, honest_score=81
+Round 258377 NEAR diff=0, attack_blocks=4, attack_score=97, honest_blocks=10, honest_score=97
+Round 377660 SUCCESS diff=0, attack_blocks=0, attack_score=92, honest_blocks=10, honest_score=92
+Round 507571 SUCCESS diff=-1, attack_blocks=2, attack_score=67, honest_blocks=10, honest_score=66
+Round 524081 SUCCESS diff=-1, attack_blocks=3, attack_score=52, honest_blocks=10, honest_score=51
+Round 525001 SUCCESS diff=-1, attack_blocks=0, attack_score=74, honest_blocks=10, honest_score=73
+Round 538956 SUCCESS diff=0, attack_blocks=8, attack_score=78, honest_blocks=10, honest_score=78
+Round 549589 SUCCESS diff=-3, attack_blocks=6, attack_score=292, honest_blocks=10, honest_score=289
+Round 789779 SUCCESS diff=-4, attack_blocks=6, attack_score=60, honest_blocks=10, honest_score=56
+Round 948660 SUCCESS diff=0, attack_blocks=0, attack_score=78, honest_blocks=10, honest_score=78
+Round 996182 NEAR diff=0, attack_blocks=3, attack_score=122, honest_blocks=10, honest_score=122
+
+Time: 252314221, height: 2101725, per block: 120.05101571328314 s
+Attacks: 9, 324.47816486625516 days/attack
+
+W=16
+STUBBORNNESS=10
+UNIQUE_SHARES=True
+UNCLE_BLOCKS=False
+COUNT_TIP_SHARES=True
+LONGER_CHAIN_WINS_TIES=False
+DETERMINISTIC_TIES=False
+wall_seconds=775

@@ -62,7 +62,40 @@ here are from a separate re-run; they give the same counts and the same
 simulated seconds as the first copy did (10 and 6 attacks), as a seeded run
 must.
 
-## Not shown here
+## More seeds, and all four settings of tevador's two tie switches (2026-12-09, 13:55 UTC)
 
-More seeds and tevador's other two switch settings are running; they will
-be added to this directory.
+59 seeds (42, 7, 99, 1 to 37 without a second 7, and 101 to 120), 1,000,000
+rounds each, `MIN_REORG_DEPTH = 10`, alpha 1/3, `STUBBORNNESS = 10`:
+172,300 simulated days (472 years) per setting. `logs/` holds the 236 logs,
+`tie_rules.py` pools them and `tie_rules.txt` is its output. `jobs_box_a.txt`
+and `jobs_box_b.txt` are the job lists as run (the first lists seed 7 twice;
+see the slip above).
+
+| tie rule | switches (longer chain, deterministic) | reorgs of 10+ blocks | days per reorg |
+|---|---|---|---|
+| coin flip, the text before 2026-11-18 | False, False | 284 | 607 |
+| hash bit only, the text of 2026-11-18 | False, True | 369 | 467 |
+| v9: longer chain, then hash bit | True, True | 303 | 569 |
+| longer chain, then coin flip | True, False | 302 | 571 |
+
+Differences are paired by seed, because the settings share a seed's random
+stream until their first different decision.
+
+- **v9 against the coin flip: not separated.** +19 reorgs, standard error
+  21 (ratio 1.07). The "directional" difference in the comment (18 against
+  14) was the three seeds.
+- **The hash bit alone had raised these reorgs by 30 %** over the coin flip
+  (+85, standard error 21, 4.0 standard errors). In the simulator the
+  attacker reveals at a tie only when the bit favours it and mines on
+  otherwise; under the coin flip a lost tie ends the attempt.
+- **v9's longer-chain rule takes most of that back:** 18 % fewer than the
+  hash bit alone (-66, standard error 8).
+- **With the longer chain first, hash bit or coin flip at equal length makes
+  no difference at this depth:** +1 reorg, and 55 of 59 seeds give
+  identical runs. Exact ties at equal length hardly arise ten blocks deep.
+- All four are inside section 6.2's "1-2 years" (1.3 to 1.7 years).
+
+Limits: this is tevador's fixed attacker and model (no network delay, no
+reveal before 32 work objects above the first block), at one alpha. It says
+nothing about ties inside the window, where a tie at equal length is the
+case the in-window attacker of STATUS section 1 uses.

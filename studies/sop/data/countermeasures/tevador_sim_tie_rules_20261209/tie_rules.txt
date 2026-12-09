@@ -1,0 +1,14 @@
+236 logs, 59 seeds, every arm has every seed; 1,000,000 rounds each, MIN_REORG_DEPTH 10
+
+arm  tie rule                           attacks   simulated days   days/attack   attacks/seed (sd)   mean depth
+A    v9: longer chain, then hash bit       303         172335         568.8     5.14 (2.11)       10.10
+B    coin flip (before 2026-11-18)         284         172313         606.7     4.81 (1.99)       10.05
+C    hash bit only (2026-11-18)            369         172335         467.0     6.25 (2.33)       10.10
+D    longer chain, then coin flip          302         172337         570.7     5.12 (2.17)       10.10
+
+paired by seed: difference in attacks, summed over seeds (standard error from the per-seed differences)
+A - B:   +19  (se  20.6,   0.9 se)   ratio of attacks 1.067   seeds with identical runs: 1 of 59
+A - D:    +1  (se   2.7,   0.4 se)   ratio of attacks 1.003   seeds with identical runs: 55 of 59
+C - B:   +85  (se  21.2,   4.0 se)   ratio of attacks 1.299   seeds with identical runs: 1 of 59
+A - C:   -66  (se   8.0,  -8.3 se)   ratio of attacks 0.821   seeds with identical runs: 13 of 59
+D - B:   +18  (se  20.7,   0.9 se)   ratio of attacks 1.063   seeds with identical runs: 1 of 59

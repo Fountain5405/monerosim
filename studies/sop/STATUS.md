@@ -771,6 +771,18 @@ miners. The attacker has not been run with it yet.)*
     up to alpha 0.25, +0.08 % at 0.33, +1.3 % at 0.40, +2.0 % at 0.45. v8's
     hash ties (2026-11-18 to 11-20) had raised them by 4-22 % at 0.15-0.45,
     and 3x at 0.10.
+    *(2026-12-09, 13:55 UTC: tevador's own v9 simulator says the same for
+    his fixed attacker at alpha 1/3. Over 59 seeds, 472 simulated years per
+    rule, reorgs of 10+ blocks come once per 607 days with the coin flip of
+    before 2026-11-18, 467 days with the hash alone (30 % more, 4.0 standard
+    errors), 569 days with v9 and 571 days with the longer chain first and
+    then a coin flip. v9 is not separated from the coin flip (+7 %, 0.9
+    standard errors), and with the longer chain first the hash and the coin
+    give the same runs in 55 of 59 seeds. A comment on #146 of 2026-12-05
+    that put these reorgs at one per 24 and 31 days divided by the wrong
+    time: its own counts, which we reproduce exactly, give 487 and 626 days.
+    [`studies/sop/data/countermeasures/tevador_sim_tie_rules_20261209/`](data/countermeasures/tevador_sim_tie_rules_20261209/).
+    This is after the window; it does not bear on the hash tie inside it.)*
   - Checks:
     - The optimal policies replayed in the exact SoP game, with and without
       the window, agree within about 1 sigma at 0.38-0.48. *(2026-12-02:
