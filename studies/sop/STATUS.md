@@ -140,6 +140,18 @@ limit on the threshold", against the qualifier of 2026-12-07 in section 1.)*
   yet (checked 2026-12-09 04:00 UTC; #146 is still at v9): May a node switch
   chains inside the window? Do announced alternate shares regain their
   weight? What is the reference time of a height a node has not reached?
+  *(2026-12-09, 13:57 UTC: an independent check of the two posted comments
+  against the text of #146 found their derivations and run numbers right,
+  six of 33 statements overstated or wrong (chiefly the "Correction" in the
+  second, which says `A1` adds only its header), and two of these questions
+  answered by the text as worded: a node may switch inside the window
+  (section 5), and the reference time of an unreached height is the block's
+  own arrival (section 3.4). So that premise of the hash-tie row above is
+  the text, not only our reading. The question that stands is the one on
+  announced shares, in a sharper form: the timeline of 2026-12-03 is an
+  exception, by the text, to section 6.1's "any witholding strategy will
+  always have either l_w = 0 or l_b = 0", a sentence neither comment
+  cites.)*
 - One 35-block alternative chain reached the mainnet node at once on
   2026-10-31, four days after its heights were mined; its origin is unknown
   (`data/countermeasures/mainnet_forks_20261208/`).
