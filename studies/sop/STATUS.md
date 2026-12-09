@@ -47,9 +47,26 @@ upper limit on the threshold, not the threshold.
 - **The equal-height hash tie is the lever.** An attacker holding a block at
   the height of one that has just arrived knows both tip hashes, so it can
   compute the tie and reveal only when it wins. It accounts for the whole
-  drop from 0.39 to about 0.32. Keeping the current chain on such ties
-  closes it, at a small cost to honest miners (fork simulator: a miner 1 s
-  behind loses 1.05 % of its blocks instead of 0.90 %; stock 0.97 %).
+  drop from 0.39 to about 0.32.
+  - **It is recent.** #146's section 5.1 said "the node makes a random
+    selection" until 2026-11-18 18:37 UTC, after that day's MRL meeting,
+    when tevador made ties deterministic (a hash of the sorted tip hashes);
+    on 2026-11-20 (v9) the higher tip goes first and the hash decides equal
+    heights. The edits are recorded in pow-countermeasure-mdp
+    `docs/references/monero.md`. We noted on 2026-11-19 that the attacker
+    can compute the hash before revealing, but our models then allowed no
+    reveal inside the window, where it matters.
+  - **There is no free replacement.** Keeping the current chain on such
+    ties (first seen) gives 0.39 in our model only because the model has no
+    network race: on a real network a well-connected attacker wins some of
+    those ties by arriving first (Nakamoto's gamma), which a hash rule
+    removes. A per-node random choice (the rule before 2026-11-18) cannot be
+    computed in advance or won by position, but leaves nodes split. Neither
+    is modelled with an attacker inside the window yet. Honest cost of
+    keeping the current chain, fork simulator: a miner 1 s behind loses
+    1.05 % of its blocks instead of 0.90 % (stock 0.97 %).
+  - *(2026-12-09: an earlier wording of this point said keeping the current
+    chain "closes it"; that holds only with no network race.)*
 
 **Honest miners (Shadow and the fork simulator).**
 - **Measured delays are far inside d = 5 s:** on the stressnet the 99th
