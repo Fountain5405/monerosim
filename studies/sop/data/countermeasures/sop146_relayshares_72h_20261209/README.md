@@ -39,3 +39,25 @@ seeds, `../sop146_loss_episodes_20261207/`).
 - The two other miners lost 56 blocks in the four relayed-shares cells,
   against 28 in the four 6 s control cells: relaying moves part of the loss
   to them. Four seeds; not examined further yet.
+
+## Update, 2026-12-09 11:30 UTC: 15 of 24 cells
+
+Three of the four 12 s cells with the shares relayed have finished.
+`loss_runs_first15.json` is the same script's output on the fifteen finished
+cells (the two short smoke-test directories of 2026-12-07 are left out).
+
+| arm | delay | cells | slow miner's blocks lost | blocks per lost fork |
+|---|---|---|---|---|
+| control (#146 as written) | 6 s | 4 | 265 of 2358, 11.2 % | 1.58 |
+| shares relayed | 6 s | 4 | 186 of 2360, 7.9 % | 1.37 |
+| control (#146 as written) | 12 s | 4 | 513 of 2346, 21.9 % | 1.84 |
+| shares relayed | 12 s | 3 | 310 of 1807, 17.2 % | 1.46 |
+
+The three relayed 12 s seeds: 15.2, 19.4 and 16.9 % (standard error of their
+mean 1.2 points; the control's four seeds 21.6, 21.6, 24.4 and 20.0 %,
+standard error 0.9). The fork simulator predicted 16.4 %. Stock monerod loses
+11.0 % at 12 s.
+
+Still running: the fourth relayed 12 s seed and the arm with block lateness
+off. Finished cells took 10 to 12 hours each, so the batch should end about
+2026-12-10 00:00 UTC, later than the 22:00 first estimated.

@@ -75,6 +75,17 @@ limit on the threshold", against the qualifier of 2026-12-07 in section 1.)*
     `docs/references/monero.md`. We noted on 2026-11-19 that the attacker
     can compute the hash before revealing, but our models then allowed no
     reveal inside the window, where it matters.
+    *(Added 2026-12-09, 11:30 UTC, from the public threads.)* The
+    higher-tip rule came from an outside review (mptfire, PR #166, point
+    S1), which proposed "greater height", then "random among equal-height";
+    tevador called it "a good idea" on 2026-11-20 and kept his
+    deterministic hash for equal heights. His own v9 simulator in #146
+    already has the attacker reveal at an equal tie only when the hash bit
+    favours it, with the comment that this "doesn't exactly match the
+    specs, but has roughly the same distribution"; that is after the
+    window, in his deep-reorg test. The body of #146 is unchanged since v9
+    (sha256 9f371ac2..., the value recorded for v9 in
+    `docs/references/monero.md`).
   - **There is no free replacement.** Keeping the current chain on such
     ties (first seen) gives 0.39 in our model only because the model has no
     network race: on a real network a well-connected attacker wins some of
@@ -101,12 +112,14 @@ limit on the threshold", against the qualifier of 2026-12-07 in section 1.)*
   that are not relayed (alternate shares, by section 2.3, and shares whose
   slot is already taken, by our reading of the slot rule). On a mesh a slow miner loses about what it does on stock.
 - **Relaying those shares** cuts the 6 s loss from 11.2 % to 7.9 % in
-  Shadow (four seeds; first half of a running batch, section 2).
+  Shadow (four seeds) and the 12 s loss from 21.9 % to 17.2 % (three seeds
+  so far, added 2026-12-09 11:30 UTC); the fork simulator had predicted
+  7.0 % and 16.4 %. The batch is still running (section 2).
 
 **Running and waiting.**
-- The Shadow batch with the shares relayed: 12 of 24 cells done; the rest,
-  including the 12 s cells and the arm with block lateness off, end about
-  2026-12-09 22:00 UTC.
+- The Shadow batch with the shares relayed: 15 of 24 cells done at
+  2026-12-09 11:30 UTC; the rest, one 12 s seed and the arm with block
+  lateness off, end about 2026-12-10 00:00 UTC (first estimated 22:00).
 - From the attacker-side agent: nine-seed replays of the low-alpha policies
   (to confirm 0.31-0.32), a measurement of what holding a block at a won
   tie is worth in its model (correction at the top of section 1), and a
@@ -116,8 +129,13 @@ limit on the threshold", against the qualifier of 2026-12-07 in section 1.)*
 - Our comment for #146 is drafted but on hold until it is rewritten around
   these corrected figures.
 - **Questions for tevador.** New: Is a share whose slot is already taken
-  meant to be relayed? Would relaying alternate workshares (section 2.3)
-  break anything? Is the hash in section 5.1 meant to decide equal-height
+  meant to be relayed? *(2026-12-09, 11:30 UTC: answered already. On
+  research-lab PR #166, 2026-11-20, tevador wrote that "the second
+  candidate for the same slot does not meet the sequentiality rule, so it
+  is not placed in the workshare pool"; section 2.3 relays what it pools.
+  Our reading of the slot rule is his. The question left is whether
+  relaying such shares would break anything.)* Would relaying alternate
+  workshares (section 2.3) break anything? Is the hash in section 5.1 meant to decide equal-height
   forks inside the window? Posted on #146 on 2026-12-03 and 12-05, no reply
   yet (checked 2026-12-09 04:00 UTC; #146 is still at v9): May a node switch
   chains inside the window? Do announced alternate shares regain their
@@ -1261,6 +1279,14 @@ cells on tr. Data and method:
     the control's 6 s cells. Not examined yet.
   - Running: the 12 s relayed cells and both lengths with l_b = 1; the
     batch ends about 2026-12-09 22:00 UTC.
+  - *(2026-12-09, 11:30 UTC: 15 of 24 cells done.)* **At 12 s the slow
+    miner's loss falls from 21.9 % to 17.2 %** with three of the four
+    relayed seeds in (15.2, 19.4 and 16.9 %; standard error 1.2, the
+    control's 0.9; stock 11.0 %). The fork simulator predicted 16.4 %.
+    Blocks per lost fork fall from 1.84 to 1.46. Still running: the fourth
+    12 s seed and both lengths with l_b = 1. Finished cells took 10 to 12
+    hours each, so the batch should end about 2026-12-10 00:00 UTC, later
+    than first estimated.
 - With l_b = 1 nodes switch chains more often, and the fast miners lose a
   little more (at 12 s, 0.9 % against 0.2 % for the 0.47 miner).
 
