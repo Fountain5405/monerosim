@@ -26,6 +26,17 @@ The other fast miner is `honest-001`.)*
 
 ## All 24 cells (2026-12-10)
 
+*(Correction, 2026-12-10, later: "four seeds" below and in the interim
+sections means four samples, not four seeded draws. The spec has one seed
+(`seed: 27791`) for every cell. Its `sample` axis sets only an attribute
+`sample: '1'` to `'4'` on the attacker agent, which no agent reads, and each
+miner seeds its random numbers from its agent id
+(`agents/autonomous_miner.py:46-49`). So s1 to s4 are four runs of one
+simulation seed that diverge through Shadow's run-to-run nondeterminism (the
+slow miner's loss ranges from 9.7 % to 13.7 % in the 6 s control). The
+standard errors below treat those runs as independent draws, an assumption
+not checked.)*
+
 `loss_runs_all24.json` and `loss_runs_all24.txt` are the output of
 `../sop146_loss_episodes_20261207/loss_runs.py` on the 24 cells, one run
 directory per cell. The 2026-12-07 smoke-test directories are left out. It

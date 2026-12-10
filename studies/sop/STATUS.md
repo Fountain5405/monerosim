@@ -1383,6 +1383,14 @@ cells on tr. Data and method:
   - *(2026-12-10: all 24 cells; the batch ended 00:22 UTC, 19:22 ET.)* The
     slow miner's lost blocks, four seeds each (standard errors in
     brackets):
+    *(2026-12-10, later: "seeds" here means samples. Every cell has the one
+    simulation seed 27791; the `sample` axis sets only an attribute no agent
+    reads, and each miner seeds its random numbers from its agent id. So the
+    four samples are four runs of one seed that diverge through Shadow's
+    run-to-run nondeterminism, and the standard errors treat them as
+    independent draws, which is not checked. Other matrices of the study
+    with the same `sample` axis and one seed are alike; they have not been
+    checked one by one. README of the batch.)*
 
     | arm | 6 s | 12 s | fork simulator |
     |---|---|---|---|
