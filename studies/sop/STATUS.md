@@ -115,17 +115,29 @@ limit on the threshold", against the qualifier of 2026-12-07 in section 1.)*
   Shadow (four seeds) and the 12 s loss from 21.9 % to 17.2 % (three seeds
   so far, added 2026-12-09 11:30 UTC); the fork simulator had predicted
   7.0 % and 16.4 %. The batch is still running (section 2).
+  *(2026-12-10, all 24 cells: at 12 s 17.4 % with four seeds. With block
+  lateness off as well (l_b = 1), the slow miner loses about what it loses
+  on stock: 4.5 % at 6 s and 10.4 % at 12 s, against 5.5 % and 11.0 %.
+  Part of the loss moves to the fast miners (1.2 % to 1.5 % of their blocks
+  with l_b = 1, against 0.3 % to 0.5 % in the control), and the network
+  loses fewer blocks in all. Section 2.)*
 
 **Running and waiting.**
 - The Shadow batch with the shares relayed: 15 of 24 cells done at
   2026-12-09 11:30 UTC; the rest, one 12 s seed and the arm with block
   lateness off, end about 2026-12-10 00:00 UTC (first estimated 22:00).
+  *(2026-12-10: done at 00:22 UTC, 19:22 ET; all 24 cells are in
+  section 2.)*
 - From the attacker-side agent: nine-seed replays of the low-alpha policies
   (to confirm 0.31-0.32), a measurement of what holding a block at a won
   tie is worth in its model (correction at the top of section 1), and a
   revised package for the attacker's
   threshold when the dropped shares are relayed and when no block is late.
   Its first package was reviewed and returned (section "Open decisions").
+  *(2026-12-10, 00:13 UTC: its second package arrived, with the answer to
+  that review and nine-seed replays down to 0.31. The hashes check out. It
+  is under review, and nothing from it has been run; its figures are not
+  ours until that review is done.)*
 - Our comment for #146 is drafted but on hold until it is rewritten around
   these corrected figures.
 - **Questions for tevador.** New: Is a share whose slot is already taken
@@ -1311,8 +1323,35 @@ cells on tr. Data and method:
     12 s seed and both lengths with l_b = 1. Finished cells took 10 to 12
     hours each, so the batch should end about 2026-12-10 00:00 UTC, later
     than first estimated.
+  - *(2026-12-10: all 24 cells; the batch ended 00:22 UTC, 19:22 ET.)* The
+    slow miner's lost blocks, four seeds each (standard errors in
+    brackets):
+
+    | arm | 6 s | 12 s | fork simulator |
+    |---|---|---|---|
+    | control (#146) | 11.2 % (0.9) | 21.9 % (0.9) | 10.6 % / 21.9 % |
+    | both kinds of share relayed | 7.9 % (0.3) | 17.4 % (0.9) | 7.0 % / 16.4 % |
+    | relayed, and l_b = 1 | 4.5 % (0.6) | 10.4 % (0.9) | 4.3 % / 9.7 % |
+    | stock (eight seeds, earlier batch) | 5.5 % | 11.0 % | |
+
+    **Relaying the dropped shares cuts the slow miner's loss by about 30 %
+    at 6 s and a fifth at 12 s,** about a point above the simulator at
+    both delays. **With block lateness off as well, it loses about what it
+    does on stock,** one block per lost fork (1.02 and 1.07, against 1.58
+    and 1.84 in the control). **Part of the loss moves to the fast miners**
+    (1.2 % to 1.5 % of their blocks with l_b = 1, 0.6 % to 1.4 % with the
+    shares relayed, 0.3 % to 0.5 % in the control), **while the network as
+    a whole loses fewer** (6 s: 3.3 %, 2.7 %, 2.2 %; 12 s: 5.9 %, 5.2 %,
+    3.8 %). Relaying the dropped shares is a change to v9, not its text,
+    and l_b = 1 is an ablation. Not shown: stock's fast-miner losses in
+    these cells; more than one slow miner; any topology but the line of
+    relays. Per-miner tables:
+    [`studies/sop/data/countermeasures/sop146_relayshares_72h_20261209/`](data/countermeasures/sop146_relayshares_72h_20261209/).
 - With l_b = 1 nodes switch chains more often, and the fast miners lose a
   little more (at 12 s, 0.9 % against 0.2 % for the 0.47 miner).
+  *(2026-12-10: in Shadow, with the shares relayed as well, more than the
+  simulator says: at 12 s the 0.47 miner loses 1.5 % against 0.3 % in the
+  control.)*
 
 **The October rule (October 2026).**
 
