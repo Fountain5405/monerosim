@@ -123,6 +123,42 @@ limit on the threshold", against the qualifier of 2026-12-07 in section 1.)*
   Part of the loss moves to the fast miners (1.2 % to 1.5 % of their blocks
   with l_b = 1, against 0.3 % to 0.5 % in the control), and the network
   loses fewer blocks in all. Section 2.)*
+- **The attacker's side of the same two changes** *(added 2026-12-10)*.
+  These figures come from the attacker-side agent's model, solved and
+  replayed on our box: nine seeds of the exact game, gain = share less the
+  fraction of blocks found. Reading A's replays use the agent's third
+  package, whose count of an honest share after the attacker's first block
+  follows #146 section 2.2.
+  - **Relaying the dropped shares** (reading A: every node keeps their
+    time) **leaves the hash-tie threshold at about 0.32 but multiplies the
+    gain just above it.** There is nothing at 0.31; at 0.32 the gain is
+    +0.00031 (14.5 standard errors) and at 0.33 +0.00090, against
+    +0.0000074 and +0.000084 without relaying: about 40 and 10 times as
+    much. Without the hash tie the gain starts at 0.37 (+0.0000042, 2.9
+    standard errors; nothing at 0.36; +0.000013 at 0.38), against 0.39
+    without relaying. These policies were solved for a harsher game than
+    the one replayed, so for this reading they are lower bounds on the
+    attacker.
+  - **No block ever late** (reading B, l_b = 1) **changes nothing for the
+    attacker that announces its shares:** 0.32 to 0.33 with the tie
+    (+0.0000095 at 0.32, +0.000074 at 0.33) and 0.39 without (+0.000017,
+    3.6 standard errors). The model already scores its in-window reveals as
+    on time.
+  - **But with no block late, a plain attacker gains more.** This attacker
+    announces nothing and reveals inside the window by block count, which
+    l_b = 1 allows if a node may switch chains there. With the hash tie it
+    gains +0.0021 at 0.36 (the lowest alpha run), +0.0038 at 0.38 and
+    +0.0057 at 0.40: six to seven times the announcing attacker's gain
+    under #146 as we read it (+0.00056 at 0.38, +0.00095 at 0.40). Without
+    the tie it gains +0.0000038 at 0.38 (2.1 standard errors) and +0.000082
+    at 0.40.
+  - **So both changes that cut the slow miner's loss in Shadow give the
+    attacker more.** Relaying the shares does it just above the threshold.
+    Turning off block lateness does it through block-count reveals. Every
+    gain here is still more than ten times below Nakamoto's at the same
+    alpha (Eyal and Sirer's strategy, gamma 0: +0.028 at 0.36, +0.084 at
+    0.40). Not shown: the threshold of the plain attacker below 0.36;
+    reading B past the attacker's first block (B at h >= 2).
 
 **Running and waiting.**
 - The Shadow batch with the shares relayed: 15 of 24 cells done at
@@ -1787,7 +1823,9 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
     compare with the fork simulator's figures in the spec's header (slow
     miner's loss at 6 s: 10.62 / 6.97 / 4.25 %; at 12 s: 21.90 / 16.44 /
     9.73 %), record the result in section 2 and update the comment draft.
-  - **The attacker's side of two readings** (no block is ever late; the
+  - **The attacker's side of two readings** *(2026-12-10: solved and
+    replayed on our box; the results are in the summary at the top, "The
+    attacker's side of the same two changes")* (no block is ever late; the
     dropped shares are relayed): asked on 2026-12-07 of the agent that
     writes the attacker's side. Its solver package arrived on 2026-12-08
     (thirty solves and replays at nine seeds). Nothing of it is run yet: it
