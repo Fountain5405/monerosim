@@ -1,0 +1,1 @@
+caps=--a-max 8 --h-max 8 --x-min -32 --x-max 32 --p-max 32 --honest-pass 5 solver=vi objects=20000000 jobs=jobs.txt seeds=1-9 profile=0

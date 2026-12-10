@@ -1,0 +1,60 @@
+2026-12-10T06:06:10Z start: package b8ba02bfb8720827a52d655010adf9299a09d666d95d98ad439ba05989c0b6b2, jobs $HOME/mdp_work/readings2_20261210/pkg-20261209T215251Z/driver/jobs.txt
+2026-12-10T06:06:10Z start rev_a0.25_att8_hp5_ann_fs
+2026-12-10T06:06:10Z start rev_a0.28_att8_hp5_ann_fs
+2026-12-10T06:06:10Z start rev_a0.30_att8_hp5_ann_fs
+2026-12-10T06:06:10Z start rev_a0.31_att8_hp5_ann_fs
+2026-12-10T06:20:51Z end rev_a0.25_att8_hp5_ann_fs exit=0
+2026-12-10T06:20:51Z start rev_a0.32_att8_hp5_ann_fs
+2026-12-10T06:22:12Z end rev_a0.28_att8_hp5_ann_fs exit=0
+2026-12-10T06:22:12Z start rev_a0.33_att8_hp5_ann_fs
+2026-12-10T06:22:35Z end rev_a0.30_att8_hp5_ann_fs exit=0
+2026-12-10T06:22:35Z start rev_a0.35_att8_hp5_ann_fs_nomt
+2026-12-10T06:29:38Z end rev_a0.31_att8_hp5_ann_fs exit=0
+2026-12-10T06:29:38Z start rev_a0.36_att8_hp5_ann_fs_nomt
+2026-12-10T06:49:46Z end rev_a0.35_att8_hp5_ann_fs_nomt exit=0
+2026-12-10T06:49:46Z start rev_a0.37_att8_hp5_ann_fs_nomt
+2026-12-10T06:50:16Z end rev_a0.32_att8_hp5_ann_fs exit=0
+2026-12-10T06:50:16Z start rev_a0.38_att8_hp5_ann_fs_nomt
+2026-12-10T06:57:10Z end rev_a0.36_att8_hp5_ann_fs_nomt exit=0
+2026-12-10T06:57:10Z start rev_a0.30_att8_hp5_ann_nbl
+2026-12-10T06:57:59Z end rev_a0.33_att8_hp5_ann_fs exit=0
+2026-12-10T06:57:59Z start rev_a0.31_att8_hp5_ann_nbl
+2026-12-10T07:18:00Z end rev_a0.30_att8_hp5_ann_nbl exit=0
+2026-12-10T07:18:00Z start rev_a0.32_att8_hp5_ann_nbl
+2026-12-10T07:18:26Z end rev_a0.31_att8_hp5_ann_nbl exit=0
+2026-12-10T07:18:26Z start rev_a0.33_att8_hp5_ann_nbl
+2026-12-10T07:27:34Z end rev_a0.37_att8_hp5_ann_fs_nomt exit=0
+2026-12-10T07:27:34Z start rev_a0.37_att8_hp5_ann_nbl_nomt
+2026-12-10T07:39:36Z end rev_a0.38_att8_hp5_ann_fs_nomt exit=0
+2026-12-10T07:39:36Z start rev_a0.38_att8_hp5_ann_nbl_nomt
+2026-12-10T07:47:36Z end rev_a0.32_att8_hp5_ann_nbl exit=0
+2026-12-10T07:47:36Z start rev_a0.39_att8_hp5_ann_nbl_nomt
+2026-12-10T07:51:18Z end rev_a0.33_att8_hp5_ann_nbl exit=0
+2026-12-10T07:51:18Z start rev_a0.36_att8_hp5_ann_bo_nbl
+2026-12-10T08:07:30Z end rev_a0.37_att8_hp5_ann_nbl_nomt exit=0
+2026-12-10T08:07:30Z start rev_a0.38_att8_hp5_ann_bo_nbl
+2026-12-10T08:16:30Z end rev_a0.38_att8_hp5_ann_nbl_nomt exit=0
+2026-12-10T08:16:30Z start rev_a0.40_att8_hp5_ann_bo_nbl
+2026-12-10T08:36:33Z end rev_a0.36_att8_hp5_ann_bo_nbl exit=0
+2026-12-10T08:36:33Z start rev_a0.38_att8_hp5_ann_bo_nbl_nomt
+2026-12-10T08:44:16Z end rev_a0.39_att8_hp5_ann_nbl_nomt exit=0
+2026-12-10T08:44:16Z start rev_a0.40_att8_hp5_ann_bo_nbl_nomt
+2026-12-10T09:04:10Z end rev_a0.38_att8_hp5_ann_bo_nbl exit=0
+2026-12-10T09:23:42Z end rev_a0.38_att8_hp5_ann_bo_nbl_nomt exit=0
+2026-12-10T09:59:34Z end rev_a0.40_att8_hp5_ann_bo_nbl_nomt exit=0
+2026-12-10T10:01:48Z end rev_a0.40_att8_hp5_ann_bo_nbl exit=0
+2026-12-10T10:01:48Z solves done
+2026-12-10T11:12:55Z replays done (exit 0): 198 lines
+2026-12-10T11:21:37Z check exit 0 : check: 22 of 22 policies reproduce their record's exact_window
+2026-12-10T11:21:37Z grid exit 0
+2026-12-10T11:21:37Z observed replays observed_old ()
+2026-12-10T13:47:16Z observed replays observed_old done (exit 0): 162 lines
+2026-12-10T13:47:16Z observed replays masked_old (--mask tie)
+2026-12-10T16:38:13Z observed replays masked_old done (exit 0): 162 lines
+2026-12-10T16:38:13Z observed replays observed ()
+2026-12-10T18:26:31Z observed replays observed done (exit 0): 198 lines
+2026-12-10T18:26:32Z observed replays masked (--mask tie)
+2026-12-10T19:43:39Z observed replays masked done (exit 0): 198 lines
+2026-12-10T19:51:44Z observed check new exit 0 : check: 22 of 22 policies reproduce their record's exact_window
+2026-12-10T20:04:43Z observed check old exit 0 : check: 18 of 18 policies reproduce their record's exact_window
+2026-12-10T20:04:43Z run_all done (exit 0)

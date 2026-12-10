@@ -126,7 +126,8 @@ limit on the threshold", against the qualifier of 2026-12-07 in section 1.)*
 - **The attacker's side of the same two changes** *(added 2026-12-10)*.
   These figures come from the attacker-side agent's model, solved and
   replayed on our box: nine seeds of the exact game, gain = share less the
-  fraction of blocks found. Reading A's replays use the agent's third
+  fraction of blocks found. Records and our script:
+  [`studies/sop/data/countermeasures/sop_readings_run_20261210/`](data/countermeasures/sop_readings_run_20261210/). Reading A's replays use the agent's third
   package, whose count of an honest share after the attacker's first block
   follows #146 section 2.2.
   - **Relaying the dropped shares** (reading A: every node keeps their
