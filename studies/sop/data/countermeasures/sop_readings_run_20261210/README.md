@@ -94,6 +94,48 @@ Without the tie the gain starts at 0.39.
 - Observed and masked replays equal the exact game for all ten reading A
   policies: masking the hold at a won match tie changes nothing for them.
 
+## Added 2026-12-10, later: what reading A is worth to the base game's policies (`probe/`)
+
+The agent asked for this, and we ran it with its third package's
+`driver/probe_reading_a.py` at seeds 1 to 9: the 24 announcing policies of
+the base game (#146 as we read it, solved without reading A, the grids of
+2026-12-04 and 2026-12-08) replayed under reading A's rule
+(`probe/probe_run.sh`, `probe/probe_queue.txt`; 21:16 to 23:56 UTC). The
+policy that does not announce is left out. `probe/probe_vs_base.py` pairs
+each policy, seed by seed and on the same block stream, with its own
+exact-game replay from the agent's package (`base_replay_*.jsonl`, copied
+from its `results/`). Its output is `probe/probe_vs_base.txt`: 24 pairs, all
+on the same streams.
+
+| alpha | base gain, tie on | under reading A | ratio |
+|---|---|---|---|
+| 0.32 | +0.0000095 | +0.00031 | 33 |
+| 0.33 | +0.000074 | +0.00090 | 12 |
+| 0.34 | +0.00017 | +0.0016 | 9.4 |
+| 0.35 | +0.00026 | +0.0024 | 9.1 |
+| 0.38 | +0.00056 | +0.0054 | 9.6 |
+| 0.40 | +0.00090 | +0.0094 | 10.4 |
+| 0.41 | +0.0017 | +0.014 | 8.1 |
+| 0.42 | +0.0054 | +0.024 | 4.4 |
+| 0.45 | +0.087 | +0.111 | 1.3 |
+
+Without the tie: 0.38 +0.0000051 against +0.0000133, 0.39 +0.000017
+against +0.000085, 0.40 +0.00010 against +0.00056, and 0.41 +0.00057
+against +0.0031 (about five times from 0.39). Every paired difference from
+0.32 up is at least 18 standard errors with the tie, and at least 3.7
+without it (the smallest is at 0.38).
+
+- **Under reading A's rule the base game's own policies gain nine to ten
+  times as much from 0.34 to 0.40,** and 0.012 to 0.025 of share more
+  from 0.41 to 0.45. At 0.32 and 0.33 they gain what the policies solved
+  under reading A gain (the same figures to the digit), so the solve with
+  `fork_shares` found nothing better there.
+- **Against Nakamoto** (Eyal and Sirer's strategy, gamma 0, in
+  `probe_vs_base.txt`): +0.0094 against +0.084 at 0.40, nine times below;
+  +0.111 against +0.20 at 0.45, under twice below.
+- These policies were solved without reading A, so for this reading they
+  are lower bounds as well.
+
 ## Limits
 
 - Reading A's policies were solved with tables that charge every honest

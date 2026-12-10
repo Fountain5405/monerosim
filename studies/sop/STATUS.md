@@ -140,6 +140,16 @@ limit on the threshold", against the qualifier of 2026-12-07 in section 1.)*
     without relaying. These policies were solved for a harsher game than
     the one replayed, so for this reading they are lower bounds on the
     attacker.
+    *(2026-12-10, later: and not only just above it. The policies of #146
+    as we read it, solved without relaying, replayed under this rule on the
+    same nine seeds and the same block streams, gain nine to ten times as
+    much from 0.34 to 0.40: +0.0016 at 0.34, +0.0024 at 0.35, +0.0054 at
+    0.38 and +0.0094 at 0.40, against +0.00017, +0.00026, +0.00056 and
+    +0.00090. From 0.41 to 0.45 they gain 0.012 to 0.025 of share more
+    (+0.111 against +0.087 at 0.45). Without the tie it is about five
+    times as much from 0.39. These policies were not solved for this rule
+    either, so these too are lower bounds. Data: `probe/` of the directory
+    above.)*
   - **No block ever late** (reading B, l_b = 1) **changes nothing for the
     attacker that announces its shares:** 0.32 to 0.33 with the tie
     (+0.0000095 at 0.32, +0.000074 at 0.33) and 0.39 without (+0.000017,
@@ -158,7 +168,16 @@ limit on the threshold", against the qualifier of 2026-12-07 in section 1.)*
     Turning off block lateness does it through block-count reveals. Every
     gain here is still more than ten times below Nakamoto's at the same
     alpha (Eyal and Sirer's strategy, gamma 0: +0.028 at 0.36, +0.084 at
-    0.40). Not shown: the threshold of the plain attacker below 0.36;
+    0.40). *(Correction, 2026-12-10, later: wrong for relaying the shares.
+    At 0.32 and 0.33 Nakamoto's attacker with gamma 0 gains nothing or
+    next to nothing (its threshold is 0.329; Eyal and Sirer's strategy
+    loses there), while reading A's gains +0.00031 and +0.00090. And under
+    reading A's rule the base game's own policies gain +0.0016 at 0.34,
+    +0.0024 at 0.35, +0.0054 at 0.38, +0.0094 at 0.40 and +0.111 at 0.45,
+    against Eyal and Sirer's +0.0063, +0.0165, +0.053, +0.084 and +0.20:
+    two to ten times below, not more than ten. The sentence holds for
+    reading B and for the plain attacker under B, at 13 to 15 times
+    below.)* Not shown: the threshold of the plain attacker below 0.36;
     reading B past the attacker's first block (B at h >= 2).
 
 **Running and waiting.**

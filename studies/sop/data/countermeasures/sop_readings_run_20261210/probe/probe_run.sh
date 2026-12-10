@@ -1,0 +1,5 @@
+set -u
+cd $HOME/mdp_work/readings3_20261210/pkg-20261210T060753Z
+echo "start $(date -u +%FT%TZ)" >> $HOME/mdp_work/readings3_20261210/probe_s1-9/queue.log
+nice -n 19 $HOME/mdp_work/announce_runs/venv_nb/bin/python -I driver/probe_reading_a.py --pkg $HOME/mdp_work/readings3_20261210/pkg-20261210T060753Z/pkg --grid $HOME/mdp_work/readings3_20261210/pkg-20261210T060753Z/grid --seeds 1-9 --jobs 4 --out $HOME/mdp_work/readings3_20261210/probe_s1-9/probe_grid_s1-9.jsonl --resume > $HOME/mdp_work/readings3_20261210/probe_s1-9/probe_grid.log 2>&1; echo "grid exit $? $(date -u +%FT%TZ)" >> $HOME/mdp_work/readings3_20261210/probe_s1-9/queue.log
+nice -n 19 $HOME/mdp_work/announce_runs/venv_nb/bin/python -I driver/probe_reading_a.py --pkg $HOME/mdp_work/readings3_20261210/pkg-20261210T060753Z/pkg --grid $HOME/mdp_work/readings3_20261210/pkg-20261210T060753Z/grid_low --seeds 1-9 --jobs 4 --out $HOME/mdp_work/readings3_20261210/probe_s1-9/probe_grid_low_s1-9.jsonl --resume > $HOME/mdp_work/readings3_20261210/probe_s1-9/probe_grid_low.log 2>&1; echo "grid_low exit $? $(date -u +%FT%TZ)" >> $HOME/mdp_work/readings3_20261210/probe_s1-9/queue.log
