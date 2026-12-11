@@ -90,6 +90,13 @@ control box.
 
 - Shadow runs are not bit-reproducible; the attacker-side seed spread is about
   0.05 of share, so one seed cannot resolve a 0.03 effect.
+- A matrix `sample` axis (s1-s4) only sets an attacker attribute
+  (`sample: 'N'`) that no agent reads, and the spec's `seed` is the one
+  simulation seed of every cell. Miners seed from it plus their agent id
+  (`agents/shared_utils.py`), so samples are runs of one seed that differ
+  only by Shadow's nondeterminism. Call them samples, not seeds; their
+  standard errors assume independence that is unchecked (2026-12-10).
+  `selfish_matrix.py` axes reach agents only, not `general.simulation_seed`.
 - The capped MDP is a LOWER bound: at a cap the forced action is legal in the
   full game. Never say the MDP "could not beat the family" (MRL review,
   10-28). Upper bounds come from `--bound upper`.
