@@ -179,6 +179,30 @@ limit on the threshold", against the qualifier of 2026-12-07 in section 1.)*
     reading B and for the plain attacker under B, at 13 to 15 times
     below.)* Not shown: the threshold of the plain attacker below 0.36;
     reading B past the attacker's first block (B at h >= 2).
+- **Section 6.1's exception in Shadow, fork by fork** *(added 2026-12-11)*.
+  The batch is `sop146_share_announce_72h` (2026-12-04): a fixed heuristic
+  attacker at 0.40 and 0.45 that releases its first block, announces that
+  block's shares to every node and waits 6 s, against the same agent
+  without the announcement. We read its records contest by contest; a
+  contest is one release of the attacker's first block.
+  - **Announcing the shares turns the 6.1 timeline into wins.** The
+    attacker releases level with the honest block and then finds the next
+    block first. It then wins 31 % of the contests at 0.40 (189 of 602) and
+    41 % at 0.45 (270 of 656), against 4 % and 5 % without the
+    announcement. In all, it wins 8.5 % and 12.3 % of its contests, against
+    1.6 % and 3.6 %.
+  - **Otherwise it almost always loses.** It never releases behind. Level
+    with an honest miner finding the next block first, it loses 808 of
+    813 at 0.40. Released while already ahead (42 % of releases), it loses
+    1,011 of 1,024.
+  - **The losses come from weight, not from lateness or the tie.** At
+    honest-001's first decision on a lost first block, the honest block
+    outweighed it in 2,228 of 2,234 contests at 0.40. The block was late in
+    one, and the tie decided five.
+  - It does not pay (0.054 of the chain at 0.40, 0.091 at 0.45). It is a
+    heuristic, so it bounds nothing; four samples of one seed per cell.
+    Data and method:
+    [`studies/sop/data/countermeasures/sop146_share_announce_forks_20261211/`](data/countermeasures/sop146_share_announce_forks_20261211/).
 
 **Running and waiting.**
 - The Shadow batch with the shares relayed: 15 of 24 cells done at
