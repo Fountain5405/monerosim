@@ -18,6 +18,7 @@ usage: OUT=<json> fork_contests.py <monerosim checkout> <run dir> ...
 Reads only; prints one line per cell, then pooled tables by arm and alpha.
 """
 import collections, json, os, re, sys
+import statistics
 from pathlib import Path
 
 repo = sys.argv[1]
@@ -155,9 +156,11 @@ def summary(cs):
                 f"{c['end']} | {c['state']} | next block: {c['race']}"
                 + (" before the end" if c["race_dt"] is not None and c["end_dt"] is not None and c["race_dt"] < c["end_dt"] else "")
                 for c in lost)),
-            "end_dt_median": {e: sorted(c["end_dt"] for c in cs if c["end"] == e and c["end_dt"] is not None)[
-                len([c for c in cs if c["end"] == e and c["end_dt"] is not None]) // 2]
-                for e in {c["end"] for c in cs if c["end_dt"] is not None}},
+            # lost contests only (the line that prints it is about the lost ones); statistics.median takes the mean
+            # of the two middle values when their number is even. Until 2026-12-12 this covered won and lost alike and
+            # took the upper middle value (found by the adversary agent's check of the figures).
+            "lost_end_dt_median": {e: statistics.median(c["end_dt"] for c in lost if c["end"] == e and c["end_dt"] is not None)
+                                   for e in {c["end"] for c in lost if c["end_dt"] is not None}},
             "lost_h001_first": dict(collections.Counter(f"{c['state']} | {c['h001_first']}" for c in lost)),
             "won_h001_first": dict(collections.Counter(c["h001_first"] for c in won)),
             "won_end": dict(collections.Counter(c["end"] for c in won)),
@@ -186,7 +189,7 @@ for key in sorted({(r["arm"], r["alpha"]) for r in out}):
           f"honest-001 switched to A1 in {s['h001_switched']}, shares delivered per contest {s['shares_mean']:.2f}")
     print(f"   at release: {s['state']}")
     print(f"   lost, by state at release and who found the next block: {s['lost_by_state_race']}")
-    print(f"   lost, how it ended in the attacker's log: {s['lost_end']}; median seconds from release to that end: {s['end_dt_median']}")
+    print(f"   lost, how it ended in the attacker's log: {s['lost_end']}; median seconds from release to that end, over these lost contests: {s['lost_end_dt_median']}")
     print(f"   lost, by end, state at release, and who found the next block (and whether before the end): {s['lost_end_state_race']}")
     print(f"   lost, honest-001's first decision on A1 (by state at release): {s['lost_h001_first']}")
     print(f"   won, by state and next block: {s['won_by_state_race']}")

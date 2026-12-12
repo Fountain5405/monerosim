@@ -84,9 +84,13 @@ Its printed output is `fork_contests.txt`; every contest's record is in
   block in 5 and 5. At the first decision the honest block outweighed A1;
   #146's lateness and its tie rule decided almost no contest.
 - **How the lost contests ended** (announce, 0.40): rejected 1,733,
-  conceded 496, dropped 3, a new fork first 2. The median time from release
-  to the end is 30 s for "rejected" (13 s in the control) and 150 s for
-  "conceded".
+  conceded 496, dropped 3, a new fork first 2. Over these lost contests, the
+  median time from release to the end is 30 s for "rejected" (14 s in the
+  control) and 145 s for "conceded". (Corrected 2026-12-12: this read 13 s
+  and 150 s. Those medians also counted the won contests and took the upper
+  of the two middle values; the adversary agent's check of the figures found
+  it. `fork_contests.py` now takes the lost contests only and the usual
+  median. The contest records did not change.)
 - It did not pay: its share of the chain is 0.054 at 0.40 and 0.091 at 0.45
   (the matrix readout). It is a fixed heuristic, not a solved policy, so no
   result here bounds the threshold of #146.
