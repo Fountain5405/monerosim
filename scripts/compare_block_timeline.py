@@ -28,7 +28,10 @@ Exit 0: every node's timeline is identical and its tx totals agree.
 Exit 1: a timeline differs (first height and field printed) or tx totals
         are outside the tolerance.
 Exit 2: cannot compare (no chain archived in both runs, monerod missing or
-        not answering).
+        not answering, or the two chains are too different in length to
+        compare: tops more than --max-top-gap blocks apart, or fewer than
+        --min-common heights in common; a genesis-only or truncated chain
+        would otherwise look identical over what little it shares).
 """
 from __future__ import annotations
 
@@ -49,6 +52,8 @@ from pathlib import Path
 JUDGED = ("timestamp", "major_version", "minor_version", "difficulty")
 REPORTED = ("hash", "miner_tx_hash", "nonce", "num_txes", "block_size")
 DEFAULT_MONEROD = Path.home() / ".monerosim" / "bin" / "monerod"
+MAX_TOP_GAP = 2     # blocks: two runs that stop at the same time end within a block or two
+MIN_COMMON = 2      # genesis alone proves nothing
 
 
 # --- the comparison -----------------------------------------------------------
@@ -74,7 +79,8 @@ class NodeResult:
         return self.timeline_ok and self.tx_ok
 
 
-def compare_headers(a: list[dict], b: list[dict], tx_tolerance: float, node: str = "") -> NodeResult:
+def compare_headers(a: list[dict], b: list[dict], tx_tolerance: float, node: str = "",
+                    max_top_gap: int = MAX_TOP_GAP, min_common: int = MIN_COMMON) -> NodeResult:
     by_a = {h["height"]: h for h in a}
     by_b = {h["height"]: h for h in b}
     common = sorted(set(by_a) & set(by_b))
@@ -90,8 +96,14 @@ def compare_headers(a: list[dict], b: list[dict], tx_tolerance: float, node: str
     tb = sum(by_b[h]["num_txes"] for h in common)
     tx_ok = abs(ta - tb) <= tx_tolerance * max(ta, tb, 1)
     same = {f: sum(1 for h in common if by_a[h].get(f) == by_b[h].get(f)) for f in REPORTED}
-    return NodeResult(node, max(by_a, default=None), max(by_b, default=None), len(common),
-                      first, (ta, tb), tx_ok, same)
+    top_a, top_b = max(by_a, default=None), max(by_b, default=None)
+    error = None
+    if len(common) < min_common:
+        error = f"only {len(common)} common height(s) (need {min_common}); tops {top_a} / {top_b}"
+    elif top_a is not None and top_b is not None and abs(top_a - top_b) > max_top_gap:
+        error = (f"chain tops {top_a} / {top_b} are more than {max_top_gap} blocks apart: "
+                 f"one run stopped early or is truncated")
+    return NodeResult(node, top_a, top_b, len(common), first, (ta, tb), tx_ok, same, error)
 
 
 # --- fetching headers from an archived chain ----------------------------------
@@ -185,6 +197,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--node", action="append", default=[], help="compare only this archived node (repeatable)")
     p.add_argument("--tx-tolerance", type=float, default=0.02,
                    help="allowed difference of total num_txes as a fraction of the larger total (default 0.02)")
+    p.add_argument("--max-top-gap", type=int, default=MAX_TOP_GAP,
+                   help=f"chain tops further apart than this many blocks are exit 2 (default {MAX_TOP_GAP})")
+    p.add_argument("--min-common", type=int, default=MIN_COMMON,
+                   help=f"fewer common heights than this are exit 2 (default {MIN_COMMON})")
     p.add_argument("--monerod", type=Path, default=DEFAULT_MONEROD, help="stock monerod to read the archives with")
     p.add_argument("--base-port", type=int, default=48201, help="first RPC port to try for the offline daemon")
     p.add_argument("--json", type=Path, help="also write the results here")
@@ -210,8 +226,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{node}: ERROR {e}")
             rc = 2
             continue
-        r = compare_headers(a, b, args.tx_tolerance, node)
+        r = compare_headers(a, b, args.tx_tolerance, node, args.max_top_gap, args.min_common)
         results.append(r)
+        if r.error:
+            print(f"{node}: ERROR {r.error}")
+            rc = 2
         if r.first_difference:
             h, f, va, vb = r.first_difference
             print(f"{node}: timeline DIFFERS at height {h}: {f} {va} vs {vb} (tops {r.top_a} / {r.top_b})")

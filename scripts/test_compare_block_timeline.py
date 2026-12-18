@@ -188,3 +188,54 @@ def test_cli_monerod_missing_exit_2(tmp_path):
     p = subprocess.run([sys.executable, str(SCRIPT), str(a), str(b), "--monerod", str(tmp_path / "nope")],
                        capture_output=True, text=True)
     assert p.returncode == 2
+
+
+# --- degenerate input is "cannot compare", not "same" (MEAS-14) ------------------
+
+def chain(n):
+    return [header(h, h * 100) for h in range(n)]
+
+
+def test_full_chain_against_genesis_only_cannot_be_compared():
+    r = cbt.compare_headers(chain(180), chain(1), 0.02, "m")
+    assert r.error and not r.ok
+    assert (r.common, r.top_a, r.top_b) == (1, 179, 0)
+
+
+def test_full_chain_against_a_truncated_one_cannot_be_compared():
+    r = cbt.compare_headers(chain(180), chain(180)[:60], 0.02, "m")
+    assert r.error and "179" in r.error and "59" in r.error and not r.ok
+
+
+def test_tops_a_block_or_two_apart_still_compare():
+    assert cbt.compare_headers(chain(180), chain(179), 0.02, "m").ok
+    assert cbt.compare_headers(chain(180), chain(178), 0.02, "m").ok
+    assert not cbt.compare_headers(chain(180), chain(176), 0.02, "m").ok
+
+
+def test_the_limits_are_arguments():
+    assert cbt.compare_headers(chain(180), chain(60), 0.02, "m", max_top_gap=200).ok
+    assert not cbt.compare_headers(chain(5), chain(5), 0.02, "m", min_common=6).ok
+
+
+def test_cli_truncated_chain_exit_2(tmp_path):
+    a = write_run(tmp_path, "a", {"m": chain(40)})
+    b = write_run(tmp_path, "b", {"m": chain(12)})
+    out = tmp_path / "r.json"
+    p = run_cli(tmp_path, a, b, "--json", out)
+    assert p.returncode == 2, p.stdout
+    assert "ERROR" in p.stdout and "top" in p.stdout
+    assert json.loads(out.read_text())["verdict"] == "ERROR"
+
+
+def test_cli_genesis_only_chain_exit_2(tmp_path):
+    a = write_run(tmp_path, "a", {"m": chain(40)})
+    b = write_run(tmp_path, "b", {"m": chain(1)})
+    assert run_cli(tmp_path, a, b).returncode == 2
+
+
+def test_cli_max_top_gap_and_min_common_flags(tmp_path):
+    a = write_run(tmp_path, "a", {"m": chain(40)})
+    b = write_run(tmp_path, "b", {"m": chain(12)})
+    assert run_cli(tmp_path, a, b, "--max-top-gap", 100).returncode == 0
+    assert run_cli(tmp_path, a, b, "--max-top-gap", 100, "--min-common", 13).returncode == 2
