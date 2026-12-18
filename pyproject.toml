@@ -80,7 +80,7 @@ disallow_untyped_defs = false
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-testpaths = ["agents", "scripts", "tests", "studies"]
+testpaths = ["agents", "scripts", "tests", "studies", "analysis"]
 python_files = "test_*.py"
 addopts = "--verbose --tb=short -m 'not slow'"
 markers = ["slow: long-running checks (minutes); skipped by default; on a lane box run them with -m slow, or the whole suite with -m ''"]
