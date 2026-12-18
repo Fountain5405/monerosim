@@ -38,6 +38,7 @@ def test_sim_stubborn_rule():
     assert RL.sim_stubborn((1, -3, 0, 0, 1, 0, 3)) == M.GIVE_UP       # deficit 6 > 5
 
 
+@pytest.mark.slow
 def test_race_env_stubborn_reproduces_the_calibration_number():
     env = RL.race_env(0.45, days=2000, seed=1)
     from studies.sop.scripts.sop_race_model import stubborn_policy
@@ -85,6 +86,7 @@ def test_race_returns_carry_a_reveal_back_to_the_first_hold_in_one_pass(race_ret
     assert q.q[q.key(_ChainEnv.S3)][RL.REVEAL] == pytest.approx(3.0)
 
 
+@pytest.mark.slow
 def test_train_finds_publish_at_cap_when_window_is_unreachable():
     # 3/3/40/12/12 cannot reach the window (studies/sop/docs/20261025_sop_mdp_notes.md): the exact
     # optimum is honest mining, 0.4500, reached by publishing at a == 3 and giving up otherwise.
@@ -285,6 +287,7 @@ def test_export_records_bins_and_file_policy_keys_through_them(tmp_path):
     assert fp((1, 6, M.WINDOW, 6, 1, M.WINDOW, 0), legal) == (M.REVEAL, False)   # next bin: fallback
 
 
+@pytest.mark.slow
 def test_cli_train_and_eval_smoke(tmp_path):
     import subprocess
     import sys

@@ -82,5 +82,5 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["agents", "scripts", "tests", "studies"]
 python_files = "test_*.py"
-addopts = "--verbose --tb=short"
-markers = ["slow: long-running checks (minutes); run with -m slow on a lane box"]
+addopts = "--verbose --tb=short -m 'not slow'"
+markers = ["slow: long-running checks (minutes); skipped by default; on a lane box run them with -m slow, or the whole suite with -m ''"]
