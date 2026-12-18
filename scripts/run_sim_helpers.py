@@ -1445,11 +1445,21 @@ def cmd_write_summary_report(args: argparse.Namespace) -> int:
     # Network
     lines.append('NETWORK')
     lines.append('-' * 40)
-    lines.append(f'  Nodes online:     {s.get("total_nodes", "?")}')
+    # "Nodes online" counts nodes whose daemon answered the last poll; older
+    # reports have no responding_nodes and fall back to the polled count.
+    polled = s.get("total_nodes", "?")
+    lines.append(f'  Nodes online:     {s.get("responding_nodes", polled)}')
+    if "responding_nodes" in s:
+        lines.append(f'  Nodes polled:     {polled}')
+    if s.get("non_responding_nodes"):
+        lines.append(f'  Not responding:   {", ".join(s["non_responding_nodes"])}')
     lines.append(f'  Sync:             {s.get("avg_sync_percentage", 0):.0f}%')
     lines.append(f'  Block height:     {s.get("max_height", 0)}')
     lines.append(f'  Blocks mined:     {s.get("total_blocks_mined", 0)}')
     lines.append(f'  Alerts:           {s.get("alert_count", 0)}')
+    if s.get("last_poll_sim_time"):
+        lines.append(f'  Figures as of:    {s["last_poll_sim_time"]} sim time '
+                     f'(last monitor poll, cycle {s.get("last_poll_cycle", "?")})')
     lines.append('')
 
     # Transactions
@@ -1481,7 +1491,7 @@ def cmd_write_summary_report(args: argparse.Namespace) -> int:
                 wallet = ndata.get('wallet', {})
                 height = daemon.get('height', '-')
                 conns = daemon.get('connections', '-')
-                pool = wallet.get('pool_size', '-')
+                pool = daemon.get('tx_pool_size', wallet.get('pool_size', '-'))
                 bal = wallet.get('balance', 0)
                 if isinstance(bal, (int, float)) and bal > 0:
                     bal_str = f'{bal / 1e12:.2f} XMR'
