@@ -32,6 +32,9 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.daemon_output import _LOG_PATTERNS, _oldest_first  # noqa: E402
+
 IP = r"[0-9]{1,3}(?:\.[0-9]{1,3}){3}"
 
 MONEROD_TOKEN = re.compile(r"\[(" + IP + r"):[0-9]+ (INC|OUT)\]")
@@ -49,7 +52,7 @@ GREP_CUPRATE = (
 
 
 def grep_unique(pattern, path, time_prefix=None):
-    """Deduplicated set of matching tokens in one file.
+    """Deduplicated set of matching tokens in one file (gzipped or plain).
 
     `time_prefix` is an ERE anchored at line start (e.g. `^2000-01-01[ T]04:0[0-4]:`)
     that restricts extraction to a simulated-time window. Both log formats put the
@@ -57,23 +60,28 @@ def grep_unique(pattern, path, time_prefix=None):
     and cuprate (`YYYY-MM-DDTHH:MM:SS...Z`) alike.
     """
     procs = []
+    src = None
+    if str(path).endswith(".gz"):
+        gz = subprocess.Popen(["gzip", "-dc", str(path)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        procs.append(gz)
+        src = gz.stdout
+    # each stage reads the previous one's pipe, or the file itself for the first
+    first_in = [] if src is not None else [str(path)]
     if time_prefix:
         first = subprocess.Popen(
-            ["grep", "-E", time_prefix, str(path)],
+            ["grep", "-E", time_prefix, *first_in], stdin=src,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
         procs.append(first)
-        src = first.stdout
-        p1 = subprocess.Popen(
-            ["grep", "-ohE", pattern], stdin=src,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        )
+        if src is not None:
+            src.close()
+        src, first_in = first.stdout, []
+    p1 = subprocess.Popen(
+        ["grep", "-ohE", pattern, *first_in], stdin=src,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    )
+    if src is not None:
         src.close()
-    else:
-        p1 = subprocess.Popen(
-            ["grep", "-ohE", pattern, str(path)],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        )
     procs.append(p1)
     p2 = subprocess.Popen(
         ["sort", "-u"], stdin=p1.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
@@ -103,20 +111,28 @@ def load_hosts(archive):
     return by_ip, by_name
 
 
-def detect_impl_and_log(node_dir):
-    """(impl, log_path) for one daemon_logs subdir. monerod writes bitmonero.log;
-    cuprate writes a date-named file. Mirrors analysis/prop_delta.py:detect_node."""
-    bitmonero = node_dir / "bitmonero.log"
-    if bitmonero.is_file():
-        return "monerod", bitmonero
+def detect_impl_and_logs(node_dir):
+    """(impl, log_paths) for one daemon_logs subdir. monerod writes bitmonero.log
+    (plain, gzipped, or rotated into bitmonero.log-* pieces): every piece, oldest
+    first. cuprate writes a date-named file; mirrors analysis/prop_delta.py:detect_node."""
+    pieces = _oldest_first(sorted({p for pat in _LOG_PATTERNS for p in node_dir.glob(pat)}))
+    if pieces:
+        return "monerod", pieces
     cands = sorted(e for e in node_dir.iterdir() if e.is_file())
     if cands:
         # cuprate rotates daily; take the largest (the run's main file)
-        return "cuprate", max(cands, key=lambda e: e.stat().st_size)
+        return "cuprate", [max(cands, key=lambda e: e.stat().st_size)]
     return None, None
 
 
-def peers_for_node(impl, log_path, time_prefix=None):
+def detect_impl_and_log(node_dir):
+    """(impl, log_path) with ONE path, the newest piece: analysis/topology_metrics.py
+    opens the path it gets. Use detect_impl_and_logs to see the whole log."""
+    impl, logs = detect_impl_and_logs(node_dir)
+    return impl, (logs[-1] if logs else None)
+
+
+def peers_for_node(impl, log_paths, time_prefix=None):
     """{peer_ip: set(directions)} observed by this node. Directions: IN, OUT, ?
 
     With `time_prefix`, this is the set of peers this node exchanged P2P traffic
@@ -125,13 +141,15 @@ def peers_for_node(impl, log_path, time_prefix=None):
     handshakes every other node), so windowed is the meaningful comparison.
     """
     peers = defaultdict(set)
+    toks = {t for path in log_paths
+            for t in grep_unique(GREP_MONEROD if impl == "monerod" else GREP_CUPRATE, path, time_prefix)}
     if impl == "monerod":
-        for tok in grep_unique(GREP_MONEROD, log_path, time_prefix):
+        for tok in sorted(toks):
             m = MONEROD_TOKEN.search(tok)
             if m:
                 peers[m.group(1)].add("IN" if m.group(2) == "INC" else "OUT")
     else:
-        for tok in grep_unique(GREP_CUPRATE, log_path, time_prefix):
+        for tok in sorted(toks):
             m = CUPRATE_HS_TOKEN.search(tok)
             if m:
                 peers[m.group(2)].add("IN" if m.group(1) == "inbound_server" else "OUT")
@@ -152,13 +170,13 @@ def analyze(archive, time_prefix=None):
 
     dirs = sorted(d for d in logs.iterdir() if d.is_dir())
     for i, node_dir in enumerate(dirs, 1):
-        impl, log_path = detect_impl_and_log(node_dir)
+        impl, log_paths = detect_impl_and_logs(node_dir)
         if impl is None:
             continue
         # daemon_logs/monero-<agent> -> <agent>
         name = node_dir.name[len("monero-"):] if node_dir.name.startswith("monero-") else node_dir.name
         node_impl[name] = impl
-        node_peers[name] = peers_for_node(impl, log_path, time_prefix)
+        node_peers[name] = peers_for_node(impl, log_paths, time_prefix)
         if i % 25 == 0:
             print(f"  ... parsed {i}/{len(dirs)} node logs", flush=True)
 
