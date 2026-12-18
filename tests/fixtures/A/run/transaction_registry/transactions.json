@@ -1,0 +1,32 @@
+[
+  {
+    "tx_hashes": [
+      "aed06186e6963a39be99e7d1201ccf0695781d7f1f3783f9216bd798cdb1d34f"
+    ],
+    "sender_id": "miner-004",
+    "recipients": [
+      {
+        "id": "user-01",
+        "amount": 10.0,
+        "num_outputs": 2,
+        "amount_per_output": 5.0
+      },
+      {
+        "id": "user-02",
+        "amount": 10.0,
+        "num_outputs": 2,
+        "amount_per_output": 5.0
+      },
+      {
+        "id": "user-03",
+        "amount": 10.0,
+        "num_outputs": 2,
+        "amount_per_output": 5.0
+      }
+    ],
+    "total_amount": 30.0,
+    "timestamp": 946693987.8860426,
+    "writer_id": "miner-distributor",
+    "seq": 1
+  }
+]

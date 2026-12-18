@@ -1,0 +1,65 @@
+{
+  "agents": [
+    {
+      "id": "miner-001",
+      "ip_addr": "3.0.0.11",
+      "daemon": true,
+      "wallet": true,
+      "user_script": "agents.autonomous_miner",
+      "attributes": {
+        "can_receive_distributions": "true",
+        "hashrate": "20",
+        "is_miner": "true"
+      },
+      "wallet_rpc_port": 18082,
+      "daemon_rpc_port": 18081
+    },
+    {
+      "id": "miner-distributor",
+      "ip_addr": "3.0.0.12",
+      "daemon": false,
+      "wallet": false,
+      "user_script": "agents.miner_distributor",
+      "attributes": {
+        "is_miner": "false"
+      }
+    },
+    {
+      "id": "relay-001",
+      "ip_addr": "123.0.0.10",
+      "daemon": true,
+      "wallet": false,
+      "user_script": null,
+      "attributes": {
+        "is_miner": "false"
+      },
+      "daemon_rpc_port": 18081
+    },
+    {
+      "id": "user-01",
+      "ip_addr": "6.0.0.10",
+      "daemon": true,
+      "wallet": true,
+      "user_script": "agents.regular_user",
+      "attributes": {
+        "can_receive_distributions": "true",
+        "is_miner": "false"
+      },
+      "wallet_rpc_port": 18082,
+      "daemon_rpc_port": 18081
+    },
+    {
+      "id": "user-02",
+      "ip_addr": "25.0.0.10",
+      "daemon": true,
+      "wallet": true,
+      "user_script": "agents.regular_user",
+      "attributes": {
+        "can_receive_distributions": "true",
+        "is_miner": "false"
+      },
+      "wallet_rpc_port": 18082,
+      "daemon_rpc_port": 18081
+    }
+  ]
+}

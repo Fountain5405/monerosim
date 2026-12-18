@@ -94,6 +94,31 @@ pub fn analyze_propagation(
     }
 }
 
+/// Reduce a transaction's observations to the first receipt per node, sorted
+/// by time. A node logs one NOTIFY_NEW_TRANSACTIONS receipt per peer that
+/// relays the tx to it; only the earliest says when the node got the tx.
+fn first_receipts<'a>(observations: &[&'a TxObservation]) -> Vec<&'a TxObservation> {
+    let mut first: HashMap<&str, &'a TxObservation> = HashMap::new();
+    for &obs in observations {
+        first
+            .entry(obs.node_id.as_str())
+            .and_modify(|best| {
+                if obs.timestamp < best.timestamp {
+                    *best = obs;
+                }
+            })
+            .or_insert(obs);
+    }
+    let mut sorted: Vec<&TxObservation> = first.into_values().collect();
+    sorted.sort_by(|a, b| {
+        a.timestamp
+            .partial_cmp(&b.timestamp)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.node_id.cmp(&b.node_id))
+    });
+    sorted
+}
+
 /// Analyze propagation for a single transaction
 fn analyze_single_tx_propagation(
     tx: &Transaction,
@@ -101,13 +126,8 @@ fn analyze_single_tx_propagation(
     block_info: Option<(u64, SimTime)>,
     total_nodes: usize,
 ) -> PropagationAnalysis {
-    // Sort observations by timestamp
-    let mut sorted_obs: Vec<&TxObservation> = observations.to_vec();
-    sorted_obs.sort_by(|a, b| {
-        a.timestamp
-            .partial_cmp(&b.timestamp)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    // One observation per node (its first receipt), earliest first
+    let sorted_obs = first_receipts(observations);
 
     let first_seen_time = sorted_obs.first().map(|o| o.timestamp);
     let last_seen_time = sorted_obs.last().map(|o| o.timestamp);
@@ -129,12 +149,8 @@ fn analyze_single_tx_propagation(
         None => (None, None),
     };
 
-    // Count unique nodes that observed this TX
-    let mut unique_nodes: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    for obs in &sorted_obs {
-        unique_nodes.insert(&obs.node_id);
-    }
-    let nodes_observed = unique_nodes.len();
+    // Observations are already one per node
+    let nodes_observed = sorted_obs.len();
 
     let propagation_coverage = if total_nodes > 0 {
         nodes_observed as f64 / total_nodes as f64
@@ -170,14 +186,11 @@ fn identify_bottlenecks(
             continue;
         }
 
-        // Find first observation time for this TX
-        let first_time = observations
-            .iter()
-            .map(|o| o.timestamp)
-            .min_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-            .unwrap_or(0.0);
+        // First receipt per node; the earliest of those is the reference time
+        let firsts = first_receipts(observations);
+        let first_time = firsts.first().map(|o| o.timestamp).unwrap_or(0.0);
 
-        for obs in observations {
+        for obs in firsts {
             let delay = (obs.timestamp - first_time) * 1000.0;
             node_delays
                 .entry(obs.node_id.clone())
@@ -210,4 +223,94 @@ fn identify_bottlenecks(
     bottlenecks.truncate(10);
 
     bottlenecks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analysis::log_parser::parse_log_file;
+    use std::path::PathBuf;
+
+    const TX: &str = "aed06186e6963a39be99e7d1201ccf0695781d7f1f3783f9216bd798cdb1d34f";
+
+    /// Parsed real log excerpts (tests/fixtures/A/run): each of miner-001,
+    /// user-01 and user-02 receives TX three times (first receipts at
+    /// 02:33:08.086, 02:33:10.316 and 02:33:12.276; the last duplicate is at
+    /// 02:33:13.536), and block 76 (the one that includes TX) is announced as
+    /// "(height 77" and added as "HEIGHT 76".
+    fn fixture_log_data() -> HashMap<String, NodeLogData> {
+        let root =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/A/run/daemon_logs");
+        ["miner-001", "user-01", "user-02"]
+            .iter()
+            .map(|n| {
+                let p = root.join(format!("monero-{n}/bitmonero.log"));
+                (n.to_string(), parse_log_file(&p, n).unwrap())
+            })
+            .collect()
+    }
+
+    fn fixture_tx() -> Transaction {
+        Transaction {
+            tx_hash: TX.to_string(),
+            sender_id: "miner-004".into(),
+            recipient_id: "user-01".into(),
+            amount: 30.0,
+            // 02:33:07.886 after SHADOW_EPOCH
+            timestamp: crate::SHADOW_EPOCH + 9187.886,
+        }
+    }
+
+    #[test]
+    fn propagation_time_uses_first_receipt_per_node_not_last_duplicate() {
+        let log_data = fixture_log_data();
+        let report = analyze_propagation(&[fixture_tx()], &[], &log_data, 3);
+        let a = &report.per_tx_analysis[0];
+        assert_eq!(a.nodes_observed, 3);
+        // first receipts: 0, 2230 and 4190 ms after the earliest one
+        assert!(
+            (a.network_propagation_time_ms - 4190.0).abs() < 0.5,
+            "time to reach all nodes = {} (last duplicate would be 5450)",
+            a.network_propagation_time_ms
+        );
+        assert!((a.median_propagation_ms - 2230.0).abs() < 0.5);
+        assert!((a.p95_propagation_ms - 4190.0).abs() < 0.5);
+        assert!((report.average_propagation_ms - 4190.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn bottleneck_averages_use_first_receipts_only() {
+        // One node, three txs: first receipt on time (0 ms) but a duplicate
+        // relay 5 s later each time. Only the first receipts may count.
+        let mk = |tx: &str, node: &str, t: f64| TxObservation {
+            tx_hash: tx.to_string(),
+            node_id: node.to_string(),
+            timestamp: t,
+            source_ip: String::new(),
+            source_port: 0,
+            direction: ConnectionDirection::Inbound,
+        };
+        let mut obs: HashMap<String, Vec<TxObservation>> = HashMap::new();
+        for (i, tx) in ["a", "b", "c"].iter().enumerate() {
+            let t0 = 100.0 * (i as f64 + 1.0);
+            obs.insert(
+                tx.to_string(),
+                vec![
+                    mk(tx, "fast", t0),
+                    mk(tx, "slow", t0 + 1.0),
+                    mk(tx, "slow", t0 + 6.0), // duplicate relay
+                    mk(tx, "fast", t0 + 7.0), // duplicate relay
+                ],
+            );
+        }
+        let refs: HashMap<String, Vec<&TxObservation>> = obs
+            .iter()
+            .map(|(k, v)| (k.clone(), v.iter().collect()))
+            .collect();
+        let b = identify_bottlenecks(&[], &refs);
+        let slow = b.iter().find(|n| n.node_id == "slow").unwrap();
+        assert!((slow.average_delay_ms - 1000.0).abs() < 0.5, "{slow:?}");
+        assert_eq!(slow.observations, 3);
+        assert!(b.iter().all(|n| n.node_id != "fast"));
+    }
 }
