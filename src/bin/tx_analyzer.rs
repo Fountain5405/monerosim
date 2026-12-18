@@ -134,9 +134,11 @@ enum Commands {
         #[arg(long)]
         dot: bool,
 
-        /// Expected max outbound connections (default: 8 for Monero)
-        #[arg(long, default_value = "8")]
-        expected_outbound: usize,
+        /// Expected max outbound connections per node. Default: the run's
+        /// `out-peers` (general.daemon_defaults in its input_config.yaml),
+        /// else 12 (monerod's default).
+        #[arg(long)]
+        expected_outbound: Option<usize>,
     },
 
     /// Analyze upgrade impact by comparing metrics across time windows
@@ -557,11 +559,19 @@ fn main() -> Result<()> {
         }
         Commands::NetworkGraph {
             dot,
-            expected_outbound: _,
+            expected_outbound,
         } => {
             log::info!("Analyzing network P2P topology...");
 
-            let graph_report = analysis::analyze_network_graph(&log_data, &agents, None);
+            let expected_outbound = expected_outbound
+                .or_else(|| {
+                    monerosim::run_dir::resolve_run_dir(cli.run_dir.as_deref())
+                        .ok()
+                        .and_then(|d| run_out_peers(&d.join("input_config.yaml")))
+                })
+                .unwrap_or(DEFAULT_OUT_PEERS);
+            let graph_report =
+                analysis::analyze_network_graph(&log_data, &agents, None, expected_outbound);
 
             // Print report
             print_network_graph_report(&graph_report);
@@ -945,12 +955,18 @@ fn print_network_graph_report(report: &analysis::NetworkGraphReport) {
         report.analysis_duration_sec,
         report.analysis_duration_sec / 3600.0
     );
+    if !report.nodes_without_log.is_empty() {
+        println!(
+            "  No log (not analysed): {}",
+            report.nodes_without_log.join(", ")
+        );
+    }
     println!();
 
     println!("Final Network State ({}):", report.final_state.time_label);
     println!(
-        "  Active connections: {}",
-        report.final_state.total_connections
+        "  Active connections: {} ({} endpoints)",
+        report.final_state.total_connections, report.final_state.active_endpoints
     );
     println!("  Avg outbound: {:.1}", report.final_state.avg_outbound);
     println!("  Avg inbound: {:.1}", report.final_state.avg_inbound);
@@ -976,23 +992,23 @@ fn print_network_graph_report(report: &analysis::NetworkGraphReport) {
     );
     println!();
 
-    println!("Connection Churn:");
+    println!("Connection Churn (opens/closes are per endpoint):");
     println!("  Total opens: {}", report.churn_stats.total_opens);
     println!("  Total closes: {}", report.churn_stats.total_closes);
     println!(
-        "  Avg connection duration: {:.1}s",
-        report.churn_stats.avg_duration_sec
-    );
-    println!(
-        "  Median duration: {:.1}s",
+        "  Closed connections: {} measured, avg duration {:.1}s, median {:.1}s",
+        report.churn_stats.closed_measured,
+        report.churn_stats.avg_duration_sec,
         report.churn_stats.median_duration_sec
     );
     println!(
-        "  Long-lived (still active): {}",
-        report.churn_stats.long_lived_connections
+        "  Still open: {} connections, avg age {:.1}s, median {:.1}s",
+        report.churn_stats.long_lived_connections,
+        report.churn_stats.avg_open_age_sec,
+        report.churn_stats.median_open_age_sec
     );
     println!(
-        "  Short-lived (<60s): {}",
+        "  Short-lived (<60s, closed): {}",
         report.churn_stats.short_lived_connections
     );
     println!();
@@ -1815,6 +1831,22 @@ fn run_full_analysis(
     Ok(())
 }
 
+/// monerod's default outbound connection count (P2P_DEFAULT_CONNECTIONS_COUNT).
+const DEFAULT_OUT_PEERS: usize = 12;
+
+/// `out-peers` the run's archived config sets for every daemon
+/// (`general.daemon_defaults`), if any. Per-agent overrides are not looked at.
+fn run_out_peers(config: &Path) -> Option<usize> {
+    let text = fs::read_to_string(config).ok()?;
+    let yaml: serde_yaml::Value = serde_yaml::from_str(&text).ok()?;
+    let defaults = yaml.get("general")?.get("daemon_defaults")?;
+    ["out-peers", "out_peers"]
+        .iter()
+        .find_map(|k| defaults.get(*k))
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize)
+}
+
 /// Number of daemon nodes whose log was parsed. Propagation coverage is
 /// measured against these: a node without a parsed log (cuprated, an
 /// unarchived log) cannot contribute an observation.
@@ -2274,5 +2306,19 @@ mod load_transactions_tests {
         assert!(a.has_daemon);
         // no attributes at all: fall back to the script name
         assert!(a.is_miner);
+    }
+
+    #[test]
+    fn run_out_peers_reads_the_archived_configs_daemon_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("input_config.yaml");
+        write_file(
+            &cfg,
+            "general:\n  daemon_defaults:\n    log-level: 1\n    out-peers: 24\n",
+        );
+        assert_eq!(run_out_peers(&cfg), Some(24));
+        write_file(&cfg, "general:\n  daemon_defaults:\n    log-level: 1\n");
+        assert_eq!(run_out_peers(&cfg), None);
+        assert_eq!(run_out_peers(&dir.path().join("missing.yaml")), None);
     }
 }

@@ -87,3 +87,31 @@ fn summary_counts_daemons_miners_and_labels_blocks() {
     assert!(s.contains("Chain height: 76"), "{s}");
     assert!(s.contains("Log data parsed: 3 nodes"), "{s}");
 }
+
+#[test]
+fn network_graph_honours_expected_outbound_and_splits_durations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let o = run(tmp.path(), &["network-graph", "--expected-outbound", "1"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let s = stdout(&o);
+    assert!(s.contains("Validation (expected max outbound: 1)"), "{s}");
+    // 6 connection endpoints are open at the end of the logs: 3 connections;
+    // 12 endpoints closed earlier (these are measured separately)
+    assert!(s.contains("Active connections: 3 (6 endpoints)"), "{s}");
+    assert!(s.contains("Closed connections: 12 measured"), "{s}");
+    assert!(s.contains("Still open: 3 connections"), "{s}");
+    assert!(s.contains("No log (not analysed): relay-001"), "{s}");
+    assert!(!s.contains("Isolated nodes"), "{s}");
+    // times are relative to the simulation start, not hours since 1970
+    assert!(s.contains("Final Network State (t=0h51m"), "{s}");
+}
+
+#[test]
+fn network_graph_expected_outbound_defaults_to_12() {
+    let tmp = tempfile::tempdir().unwrap();
+    let o = run(tmp.path(), &["network-graph"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let s = stdout(&o);
+    assert!(s.contains("Validation (expected max outbound: 12)"), "{s}");
+    assert!(s.contains("Within limits: YES"), "{s}");
+}

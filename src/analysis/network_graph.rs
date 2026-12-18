@@ -18,8 +18,13 @@ pub struct NetworkSnapshot {
     pub timestamp: SimTime,
     /// Human-readable time description
     pub time_label: String,
-    /// Number of active connections
+    /// Number of active connections: each connection is logged at both of its
+    /// ends, so this is half the endpoint count (rounded up when one end is
+    /// missing from the logs)
     pub total_connections: usize,
+    /// Number of active connection endpoints (one per node-side of a connection)
+    #[serde(default)]
+    pub active_endpoints: usize,
     /// Per-node connection counts
     pub node_degrees: HashMap<String, NodeDegree>,
     /// Average outbound connections
@@ -59,6 +64,9 @@ struct ActiveConnection {
 pub struct NetworkGraphReport {
     /// Analysis metadata
     pub total_daemon_nodes: usize,
+    /// Daemon nodes with no parsed log (not analysed)
+    #[serde(default)]
+    pub nodes_without_log: Vec<String>,
     pub total_unique_connections: usize,
     pub analysis_duration_sec: f64,
 
@@ -109,11 +117,21 @@ pub struct ConnectionChurnStats {
     pub total_opens: usize,
     /// Total connection close events
     pub total_closes: usize,
-    /// Average connection duration in seconds
+    /// Closed connection endpoints with a measured duration
+    #[serde(default)]
+    pub closed_measured: usize,
+    /// Average duration in seconds of connections that were closed. Still-open
+    /// connections are not in this figure (see the open ages below).
     pub avg_duration_sec: f64,
-    /// Median connection duration
+    /// Median duration of closed connections
     pub median_duration_sec: f64,
-    /// Connections that lasted the entire simulation
+    /// Average age at the end of the log of connections still open
+    #[serde(default)]
+    pub avg_open_age_sec: f64,
+    /// Median age of connections still open at the end of the log
+    #[serde(default)]
+    pub median_open_age_sec: f64,
+    /// Connections still open at the end of the log (half the endpoint count)
     pub long_lived_connections: usize,
     /// Short-lived connections (< 60 seconds)
     pub short_lived_connections: usize,
@@ -122,7 +140,8 @@ pub struct ConnectionChurnStats {
 /// Validation against expected network properties
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NetworkValidation {
-    /// Expected max outbound (Monero default: 8)
+    /// Expected max outbound (from --expected-outbound, else the run's
+    /// out-peers, else the Monero default of 12)
     pub expected_max_outbound: usize,
     /// Actual max outbound observed
     pub actual_max_outbound: usize,
@@ -139,19 +158,30 @@ pub fn analyze_network_graph(
     log_data: &HashMap<String, NodeLogData>,
     agents: &[AnalysisAgentInfo],
     snapshot_times: Option<Vec<SimTime>>,
+    expected_max_outbound: usize,
 ) -> NetworkGraphReport {
     // Build IP to node mapping (only for daemon nodes)
-    let daemon_agents: Vec<&AnalysisAgentInfo> = agents
-        .iter()
-        .filter(|a| !a.script_type.contains("distributor") && !a.script_type.contains("monitor"))
-        .collect();
+    let daemon_agents: Vec<&AnalysisAgentInfo> = agents.iter().filter(|a| a.has_daemon).collect();
 
     let ip_to_node: HashMap<&str, &str> = daemon_agents
         .iter()
         .map(|a| (a.ip_addr.as_str(), a.id.as_str()))
         .collect();
 
-    let daemon_node_ids: HashSet<&str> = daemon_agents.iter().map(|a| a.id.as_str()).collect();
+    // Degrees and isolation are judged only for nodes whose log was parsed; a
+    // daemon with no log is "no log", not isolated. Its IP still counts as a
+    // daemon peer for the nodes that connect to it.
+    let daemon_node_ids: HashSet<&str> = daemon_agents
+        .iter()
+        .map(|a| a.id.as_str())
+        .filter(|id| log_data.contains_key(*id))
+        .collect();
+    let mut nodes_without_log: Vec<String> = daemon_agents
+        .iter()
+        .filter(|a| !log_data.contains_key(&a.id))
+        .map(|a| a.id.clone())
+        .collect();
+    nodes_without_log.sort();
 
     // Collect all connection events sorted by time
     let mut all_events: Vec<(SimTime, &str, &ConnectionEvent)> = Vec::new();
@@ -258,11 +288,11 @@ pub fn analyze_network_graph(
         total_closes,
         &connection_durations,
         &connection_state,
-        duration,
+        end_time,
     );
 
-    // Validate against expected Monero defaults
-    let validation = validate_network(&final_state, 8); // Monero default is 8 outbound
+    // Validate against the expected outbound limit
+    let validation = validate_network(&final_state, expected_max_outbound);
 
     // Count unique connections ever observed
     let mut unique_edges: HashSet<(String, String)> = HashSet::new();
@@ -278,6 +308,7 @@ pub fn analyze_network_graph(
 
     NetworkGraphReport {
         total_daemon_nodes: daemon_agents.len(),
+        nodes_without_log,
         total_unique_connections: unique_edges.len(),
         analysis_duration_sec: duration,
         snapshots,
@@ -296,7 +327,7 @@ fn create_snapshot(
     daemon_nodes: &HashSet<&str>,
 ) -> NetworkSnapshot {
     let mut node_degrees: HashMap<String, NodeDegree> = HashMap::new();
-    let mut total_connections = 0usize;
+    let mut active_endpoints = 0usize;
 
     // Initialize all daemon nodes
     for &node_id in daemon_nodes {
@@ -323,7 +354,7 @@ fn create_snapshot(
                 continue;
             }
 
-            total_connections += 1;
+            active_endpoints += 1;
 
             let degree = node_degrees.entry(node_id.clone()).or_insert(NodeDegree {
                 node_id: node_id.clone(),
@@ -364,15 +395,18 @@ fn create_snapshot(
         .map(|(id, _)| id.clone())
         .collect();
 
-    // Create human-readable time label
-    let hours = (timestamp / 3600.0) as u32;
-    let minutes = ((timestamp % 3600.0) / 60.0) as u32;
+    // Human-readable label, relative to the simulation start (Shadow's clock
+    // starts at SHADOW_EPOCH, 2000-01-01), not hours since 1970
+    let since_start = (timestamp - crate::SHADOW_EPOCH).max(0.0);
+    let hours = (since_start / 3600.0) as u32;
+    let minutes = ((since_start % 3600.0) / 60.0) as u32;
     let time_label = format!("t={}h{}m", hours, minutes);
 
     NetworkSnapshot {
         timestamp,
         time_label,
-        total_connections,
+        total_connections: active_endpoints.div_ceil(2),
+        active_endpoints,
         node_degrees,
         avg_outbound,
         avg_inbound,
@@ -458,15 +492,22 @@ fn calculate_churn_stats(
     total_closes: usize,
     durations: &[f64],
     final_state: &HashMap<String, HashMap<String, ActiveConnection>>,
-    _sim_duration: f64,
+    end_time: SimTime,
 ) -> ConnectionChurnStats {
     let avg_duration_sec = super::stats::mean(durations);
     // Even-length inputs are now averaged (the previous bare `[len / 2]`
     // returned the upper-middle element).
     let median_duration_sec = super::stats::median(durations);
 
-    // Count connections still active at end (long-lived)
-    let long_lived: usize = final_state.values().map(|conns| conns.len()).sum();
+    // Connections still open at the end: their age so far, reported apart
+    // from the durations of closed ones (which would otherwise be a
+    // survivor-biased mean of the short-lived connections only)
+    let open_ages: Vec<f64> = final_state
+        .values()
+        .flat_map(|conns| conns.values())
+        .map(|c| end_time - c.open_time)
+        .collect();
+    let long_lived = open_ages.len().div_ceil(2);
 
     // Count short-lived connections (< 60 seconds)
     let short_lived = durations.iter().filter(|&&d| d < 60.0).count();
@@ -474,8 +515,11 @@ fn calculate_churn_stats(
     ConnectionChurnStats {
         total_opens,
         total_closes,
+        closed_measured: durations.len(),
         avg_duration_sec,
         median_duration_sec,
+        avg_open_age_sec: super::stats::mean(&open_ages),
+        median_open_age_sec: super::stats::median(&open_ages),
         long_lived_connections: long_lived,
         short_lived_connections: short_lived,
     }
@@ -572,4 +616,135 @@ pub fn generate_dot(snapshot: &NetworkSnapshot, _agents: &[AnalysisAgentInfo]) -
 
     dot.push_str("}\n");
     dot
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(id: &str, ip: &str) -> AnalysisAgentInfo {
+        AnalysisAgentInfo {
+            id: id.to_string(),
+            ip_addr: ip.to_string(),
+            rpc_port: 18081,
+            script_type: String::new(),
+            wallet_address: None,
+            has_daemon: true,
+            is_miner: false,
+        }
+    }
+
+    fn ev(
+        t: f64,
+        peer_ip: &str,
+        id: &str,
+        dir: ConnectionDirection,
+        open: bool,
+    ) -> ConnectionEvent {
+        ConnectionEvent {
+            timestamp: crate::SHADOW_EPOCH + t,
+            peer_ip: peer_ip.to_string(),
+            peer_port: 18080,
+            connection_id: id.to_string(),
+            direction: dir,
+            is_open: open,
+        }
+    }
+
+    fn two_nodes(a: Vec<ConnectionEvent>, b: Vec<ConnectionEvent>) -> NetworkGraphReport {
+        let agents = vec![agent("a", "1.0.0.1"), agent("b", "1.0.0.2")];
+        let mut da = NodeLogData::new("a".into());
+        da.connection_events = a;
+        let mut db = NodeLogData::new("b".into());
+        db.connection_events = b;
+        let log_data: HashMap<String, NodeLogData> =
+            [("a".to_string(), da), ("b".to_string(), db)].into();
+        analyze_network_graph(&log_data, &agents, None, 12)
+    }
+
+    use ConnectionDirection::{Inbound, Outbound};
+
+    /// MEAS-9: --expected-outbound is the limit used, not a constant 8.
+    #[test]
+    fn outbound_limit_is_the_expected_outbound_argument() {
+        let agents = vec![agent("a", "1.0.0.1"), agent("b", "1.0.0.2")];
+        let mut da = NodeLogData::new("a".into());
+        for i in 0..10 {
+            da.connection_events
+                .push(ev(1.0, "1.0.0.2", &format!("c{i}"), Outbound, true));
+        }
+        let log_data: HashMap<String, NodeLogData> = [("a".to_string(), da)].into();
+
+        let r8 = analyze_network_graph(&log_data, &agents, None, 8);
+        assert!(!r8.validation.outbound_valid);
+        assert_eq!(r8.validation.expected_max_outbound, 8);
+        let r12 = analyze_network_graph(&log_data, &agents, None, 12);
+        assert!(r12.validation.outbound_valid);
+        assert_eq!(r12.validation.actual_max_outbound, 10);
+    }
+
+    /// MEAS-9: both ends of a connection log it; count it once.
+    #[test]
+    fn a_connection_is_counted_once_not_once_per_endpoint() {
+        let r = two_nodes(
+            vec![ev(1.0, "1.0.0.2", "u1", Outbound, true)],
+            vec![ev(1.1, "1.0.0.1", "u2", Inbound, true)],
+        );
+        assert_eq!(r.final_state.active_endpoints, 2);
+        assert_eq!(r.final_state.total_connections, 1);
+        assert_eq!(r.churn_stats.long_lived_connections, 1);
+    }
+
+    /// MEAS-9: closed-connection durations and the ages of still-open ones
+    /// are separate figures; the open ones are not dropped from the picture.
+    #[test]
+    fn closed_durations_and_open_ages_are_reported_separately() {
+        let r = two_nodes(
+            vec![
+                ev(0.0, "1.0.0.2", "short", Outbound, true),
+                ev(10.0, "1.0.0.2", "short", Outbound, false),
+                ev(5.0, "1.0.0.2", "long", Outbound, true),
+                ev(105.0, "1.0.0.2", "late", Outbound, true),
+            ],
+            vec![],
+        );
+        // closed: one connection of 10 s
+        assert_eq!(r.churn_stats.closed_measured, 1);
+        assert!((r.churn_stats.avg_duration_sec - 10.0).abs() < 1e-9);
+        // open at t=105 (end of the log): "long" is 100 s old, "late" is 0 s
+        assert!((r.churn_stats.avg_open_age_sec - 50.0).abs() < 1e-9);
+        assert!((r.churn_stats.median_open_age_sec - 50.0).abs() < 1e-9);
+        assert_eq!(r.final_state.active_endpoints, 2);
+    }
+
+    /// MEAS-9: snapshot times print relative to the simulation start.
+    #[test]
+    fn time_label_is_relative_to_the_simulation_start() {
+        let r = two_nodes(
+            vec![
+                ev(9187.886, "1.0.0.2", "x", Outbound, true),
+                ev(9187.886, "1.0.0.2", "y", Outbound, true),
+            ],
+            vec![],
+        );
+        assert_eq!(r.final_state.time_label, "t=2h33m");
+        assert!(r
+            .snapshots
+            .iter()
+            .all(|s| s.time_label.starts_with("t=2h33m")));
+    }
+
+    /// MEAS-3 for the graph: a daemon with no parsed log is not "isolated".
+    #[test]
+    fn daemon_without_a_log_is_not_isolated() {
+        let agents = vec![agent("a", "1.0.0.1"), agent("b", "1.0.0.2")];
+        let mut da = NodeLogData::new("a".into());
+        da.connection_events
+            .push(ev(1.0, "1.0.0.2", "x", Outbound, true));
+        let log_data: HashMap<String, NodeLogData> = [("a".to_string(), da)].into();
+        let r = analyze_network_graph(&log_data, &agents, None, 12);
+        assert_eq!(r.nodes_without_log, vec!["b".to_string()]);
+        assert!(r.final_state.isolated_nodes.is_empty());
+        assert_eq!(r.final_state.node_degrees.len(), 1);
+    }
 }
