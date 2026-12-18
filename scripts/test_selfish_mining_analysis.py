@@ -418,3 +418,16 @@ def test_analyze_run_honest_reference_absent_without_daemon_logs(tmp_path):
     _write_selfish_run(tmp_path, chain, {"attacker-miner": [_found_line(1, "a1")], "honest-001": []})
     r = analyze_run(tmp_path)
     assert r["share_honest_ref"] is None and r["honest_ref"] is None
+
+
+def test_parse_found_blocks_reads_bitmonero_log(tmp_path):
+    log = tmp_path / "daemon_logs" / "monero-attacker-miner"
+    log.mkdir(parents=True)
+    (log / "bitmonero.log").write_text(
+        "2000-01-01 00:00:14.000\t[main]\tINFO\tglobal\tsrc/x.cpp:1\tunrelated line\n"
+        "2000-01-01 00:00:15.0\t[miner 0]\tINFO\tglobal\tsrc/cryptonote_basic/miner.cpp:648\t"
+        "Found block <deadbeef> at height 1 for difficulty: 2\n"
+    )
+    found = parse_found_blocks(tmp_path, ["attacker-miner"])
+    assert found == [{"hash": "deadbeef", "height": 1, "miner": "attacker-miner",
+                      "time": "2000-01-01 00:00:15.0"}]

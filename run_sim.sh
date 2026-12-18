@@ -50,6 +50,7 @@ RUN_ANALYZE=false
 DO_BUILD=true
 BLOCKCHAIN_ARCHIVE_PCT=""
 DATA_DIR=""               # set in build_and_generate(): $RUN_DIR/shadow.data (Shadow creates it)
+DAEMON_STDOUT_REQUEST=""  # "" = use the config, else keep|discard
 RAMDISK_REQUEST=""        # "" = off, "auto" = size from estimate, else explicit (e.g. "8G")
 RAMDISK_PATH=""           # set by mount_ramdisk() if mount succeeds
 RAMDISK_MOUNTED=false     # cleared once watchdog has taken over
@@ -113,6 +114,7 @@ Options:
   --data-dir <base>      Put this run's Shadow data at <base>/<run_id>/shadow.data
                          instead of archived_runs/<run_id>/shadow.data (e.g. a
                          scratch volume); it is moved into the run dir at the end.
+  --daemon-stdout MODE   keep or discard the daemons' console output (overrides general.daemon_stdout; default discard: the log file has every line, stderr is kept)
   --ramdisk [SIZE]       Mount tmpfs for monerod data dirs (faster LMDB I/O).
                          Mounts at /tmp/monerosim_ramdisk_<pid>/ and overrides
                          general.daemon_data_dir. SIZE optional (e.g. 8G, 16G);
@@ -262,6 +264,14 @@ while [[ $# -gt 0 ]]; do
                 RAMDISK_REQUEST="auto"
                 shift
             fi
+            ;;
+        --daemon-stdout)
+            if [[ "${2:-}" != "keep" && "${2:-}" != "discard" ]]; then
+                echo "Error: --daemon-stdout takes keep or discard" >&2
+                exit 1
+            fi
+            DAEMON_STDOUT_REQUEST="$2"
+            shift 2
             ;;
         --help|-h)
             usage
@@ -581,6 +591,24 @@ setup_ramdisk() {
 
     CONFIG="$effective_config"
     log_ok "Config rewritten with daemon_data_dir=$RAMDISK_PATH"
+    log_info "Effective config: $CONFIG"
+}
+
+# --daemon-stdout: rewrite CONFIG so monerosim sees general.daemon_stdout set
+# to the requested mode. Runs right after setup_ramdisk (reads its output).
+setup_daemon_stdout() {
+    [[ -z "$DAEMON_STDOUT_REQUEST" ]] && return  # not requested
+
+    local effective_config="/tmp/monerosim_stdout_$$_config.yaml"
+    python3 scripts/run_sim_helpers.py rewrite-general-key \
+        --config "$CONFIG" \
+        --key daemon_stdout \
+        --value "$DAEMON_STDOUT_REQUEST" \
+        --dest "$effective_config" \
+        || { log_err "Failed to rewrite config with daemon_stdout override"; exit 1; }
+
+    CONFIG="$effective_config"
+    log_ok "Config rewritten with daemon_stdout=$DAEMON_STDOUT_REQUEST"
     log_info "Effective config: $CONFIG"
 }
 
@@ -1249,6 +1277,7 @@ build_and_generate() {
     {
         echo "recorded_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo "clock_mode: ${CLOCK_MODE:-default}"
+        echo "daemon_stdout: $DAEMON_STDOUT_EFFECTIVE"
         if _head=$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null); then
             echo "commit: $_head"
             _dirty=$(git -C "$SCRIPT_DIR" status --porcelain --untracked-files=no 2>/dev/null)
@@ -1300,6 +1329,15 @@ build_and_generate() {
         exit 1
     fi
 
+    # Shadow validates only the -quiet wrapper, so a mistyped daemon binary
+    # would otherwise fail at its start time inside the simulation.
+    local bad_binaries
+    if ! bad_binaries=$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" check-wrapped-binaries \
+            --shadow-config "$SHADOW_OUTPUT/shadow_agents.yaml"); then
+        while IFS= read -r line; do log_err "$line"; done <<< "$bad_binaries"
+        exit 1
+    fi
+
     # Resolve the ACTUAL paths the generator baked in — a YAML config that
     # sets general.daemon_data_dir/shared_dir explicitly, or --ramdisk's
     # config rewrite, overrides our env defaults. Then breadcrumb them for
@@ -1324,6 +1362,7 @@ build_and_generate() {
         echo "MONEROSIM_DAEMON_DATA_DIR=\"$DAEMON_DATA_BASE\""
         echo "MONEROSIM_SHARED_DIR=\"$SHARED_DIR\""
         echo "MONEROSIM_CLOCK_MODE=\"${CLOCK_MODE:-default}\""
+        echo "MONEROSIM_DAEMON_STDOUT=\"$DAEMON_STDOUT_EFFECTIVE\""
     } > "$SHADOW_OUTPUT/run_env.sh"
 }
 
@@ -2423,6 +2462,14 @@ main() {
     sweep_orphan_ramdisks
     preflight_checks
     setup_ramdisk
+    setup_daemon_stdout
+    # The mode the generator will see (CONFIG is the rewritten copy if --daemon-stdout was given).
+    DAEMON_STDOUT_EFFECTIVE=$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" general-key --config "$CONFIG" --key daemon_stdout --default discard 2>/dev/null) \
+        || DAEMON_STDOUT_EFFECTIVE=discard
+    if [[ "$DAEMON_STDOUT_EFFECTIVE" == discard ]]; then
+        rotation_warning=$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" check-log-rotation --config "$CONFIG" 2>/dev/null || true)
+        [[ -n "$rotation_warning" ]] && log_warn "$rotation_warning"
+    fi
     build_and_generate
     run_simulation
     if [[ "$NO_ARCHIVE" == true ]]; then

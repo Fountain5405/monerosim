@@ -11,6 +11,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents
+                            if (p / "scripts" / "daemon_output.py").is_file())))
+from scripts.daemon_output import daemon_hosts, daemon_log_files, open_text  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 PY = str(REPO / "venv/bin/python")
 A3_STR = "tip shares: published"        # agents/selfish_miner.py:366
@@ -49,10 +52,15 @@ DEAD_SLACK_S = 2 * 3600
 def _last_ts(path, tail=65536):
     """Sim timestamp of the last timestamped line of a daemon log (None if none)."""
     import datetime as dt
-    with open(path, "rb") as fh:
-        fh.seek(0, os.SEEK_END)
-        fh.seek(max(0, fh.tell() - tail))
-        lines = fh.read().splitlines()
+    import gzip
+    if str(path).endswith(".gz"):
+        with gzip.open(path, "rb") as fh:
+            lines = fh.read()[-tail:].splitlines()
+    else:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - tail))
+            lines = fh.read().splitlines()
     for ln in reversed(lines):
         m = DAEMON_TS.match(ln)
         if m:
@@ -61,14 +69,16 @@ def _last_ts(path, tail=65536):
 
 
 def dead_daemons(run_dir, slack_s=DEAD_SLACK_S):
-    """Hosts whose monerod-sim log ends more than slack_s before the run's latest
+    """Hosts whose daemon log ends more than slack_s before the run's latest
     daemon line (2026-10-26: OOM-killed daemons left a run 'PASS' with a 1813-block
-    split). Every live daemon logs each block (~2 min), so a 2 h gap is a dead one."""
+    split). Every live daemon logs each block (~2 min), so a 2 h gap is a dead one.
+    Reads the daemon logs (scripts/daemon_output.py; monerod stdout in archives
+    from before 2026-11-09), so every daemon counts, not only monerod-sim ones."""
     ends = {}
-    for f in glob.glob(f"{run_dir}/shadow.data/hosts/*/monerod-sim.*.stdout"):
-        t = _last_ts(f)
-        if t is not None:
-            ends[Path(f).parent.name] = t
+    for h in daemon_hosts(Path(run_dir), "*"):
+        ts = [t for f in daemon_log_files(Path(run_dir), h) if (t := _last_ts(f)) is not None]
+        if ts:
+            ends[h] = max(ts)
     if not ends:
         return []
     ref = max(ends.values())

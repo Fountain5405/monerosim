@@ -237,7 +237,7 @@ shadow_output/
 shadow.data/              # Created by Shadow during simulation
   hosts/
     [hostname]/
-      monerod.*.stdout    # Daemon logs
+      <binary>-quiet.*.stderr  # daemon stderr (stdout discarded; see general.daemon_stdout)
       wallet.*.stdout     # Wallet logs
       bash.*.stdout       # Agent logs
 ```

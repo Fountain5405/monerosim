@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Native-mining gate checker (docs/NATIVE_MINING.md).
 
-Reads every miner's daemon stdout under <run_dir>/shadow.data/hosts/<miner>/
+Reads every miner's daemon log, <run_dir>/daemon_logs/monero-<miner>/bitmonero.log
+(older archives: <run_dir>/shadow.data/hosts/<miner>/monerod*.stdout),
 and asserts: cadence, difficulty, block share, zero PoW rejections on relays.
 Tolerances for the cadence and per-miner share checks are statistical, not
 fixed: each is max(fixed floor, 2.5 sigma) where sigma is the sampling
@@ -13,12 +14,16 @@ zero-rejections check stay fixed (not sample-size dependent).
 Exit 0 = PASS, 1 = FAIL. Prints a table either way.
 """
 import argparse
-import glob
 import math
+import os
 import re
 import statistics
 import sys
 from datetime import datetime
+from pathlib import Path
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from scripts.daemon_output import daemon_hosts, daemon_log_files, open_text  # noqa: E402
 
 FOUND = re.compile(r"^(\S+ \S+)\t.*Found block (\S+) at height (\d+) for difficulty: (\d+)")
 REJECT = re.compile(r"does not have enough proof of work|verification failed")
@@ -26,7 +31,7 @@ REJECT = re.compile(r"does not have enough proof of work|verification failed")
 
 def parse_found(path):
     out = []
-    with open(path, errors="replace") as f:
+    with open_text(path) as f:
         for line in f:
             m = FOUND.match(line)
             if m:
@@ -50,7 +55,7 @@ def main():
     total_hs = sum(miners.values())
     per_miner, all_blocks = {}, []
     for mid in miners:
-        files = glob.glob(f"{a.run_dir}/shadow.data/hosts/{mid}/monerod*.stdout")
+        files = daemon_log_files(Path(a.run_dir), mid)
         blocks = [b for f in files for b in parse_found(f)]
         per_miner[mid] = blocks
         all_blocks += blocks
@@ -82,9 +87,10 @@ def main():
             share_tol = max(a.share_tol, 2.5 * sigma_share)
             check(f"share {mid} (%)", share, 100.0 * hs / total_hs, share_tol)
     rejects = 0
-    for f in glob.glob(f"{a.run_dir}/shadow.data/hosts/relay-*/monerod*.stdout"):
-        with open(f, errors="replace") as fh:
-            rejects += sum(1 for line in fh if REJECT.search(line))
+    for host in daemon_hosts(Path(a.run_dir), "relay-*"):
+        for f in daemon_log_files(Path(a.run_dir), host):
+            with open_text(f) as fh:
+                rejects += sum(1 for line in fh if REJECT.search(line))
     rows.append(("PoW rejections on relays", str(rejects), "0", "", "PASS" if rejects == 0 else "FAIL"))
     ok &= rejects == 0
 

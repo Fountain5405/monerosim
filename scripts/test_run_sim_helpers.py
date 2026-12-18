@@ -765,3 +765,127 @@ def test_cpu_plan_cli_counts_shadow_config_hosts(capsys):
     rc, out = _run(capsys, ['cpu-plan', '--shadow-config', 'tests/golden/quickstart.yaml'])
     cpus, workers, note = out.rstrip('\n').split('\t')
     assert rc == 0 and 1 <= int(workers) <= 18
+
+
+def test_rewrite_general_key_sets_and_overrides(tmp_path):
+    import yaml
+    src, dest = tmp_path / 'in.yaml', tmp_path / 'out.yaml'
+    src.write_text('general:\n  stop_time: 1h\n  daemon_stdout: discard\n')
+    args = build_parser().parse_args(['rewrite-general-key', '--config', str(src),
+                                      '--key', 'daemon_stdout', '--value', 'keep',
+                                      '--dest', str(dest)])
+    assert args.func(args) == 0
+    general = yaml.safe_load(dest.read_text())['general']
+    assert general == {'stop_time': '1h', 'daemon_stdout': 'keep'}
+
+
+def test_rewrite_general_key_creates_general(tmp_path):
+    import yaml
+    src, dest = tmp_path / 'in.yaml', tmp_path / 'out.yaml'
+    src.write_text('agents: {}\n')
+    args = build_parser().parse_args(['rewrite-general-key', '--config', str(src),
+                                      '--key', 'daemon_stdout', '--value', 'keep',
+                                      '--dest', str(dest)])
+    assert args.func(args) == 0
+    assert yaml.safe_load(dest.read_text())['general'] == {'daemon_stdout': 'keep'}
+
+
+def test_general_key_prints_value_or_default(tmp_path, capsys):
+    src = tmp_path / 'in.yaml'
+    src.write_text('general:\n  daemon_stdout: keep\n')
+    bare = tmp_path / 'bare.yaml'
+    bare.write_text('agents: {}\n')
+    base = ['general-key', '--key', 'daemon_stdout']
+    rc, out = _run(capsys, base + ['--config', str(src)])
+    assert rc == 0 and out == 'keep\n'
+    rc, out = _run(capsys, base + ['--config', str(bare), '--default', 'discard'])
+    assert rc == 0 and out == 'discard\n'
+    rc, out = _run(capsys, base + ['--config', str(bare)])
+    assert rc == 0 and out == '\n'
+
+
+def test_general_key_null_prints_the_default(tmp_path, capsys):
+    src = tmp_path / 'in.yaml'
+    src.write_text('general:\n  daemon_stdout:\n')
+    rc, out = _run(capsys, ['general-key', '--key', 'daemon_stdout', '--default', 'discard',
+                            '--config', str(src)])
+    assert rc == 0 and out == 'discard\n'
+
+
+ROTATION_WARNING = (
+    'general.daemon_defaults.max-log-file-size is not 0: monerod rotates bitmonero.log '
+    'at 100 MB and deletes old pieces, and only bitmonero.log is archived, so with daemon '
+    'stdout discarded early log lines are lost. Set max-log-file-size: 0, or run with '
+    '--daemon-stdout keep.\n')
+
+
+def _rotation(capsys, tmp_path, text):
+    src = tmp_path / 'c.yaml'
+    src.write_text(text)
+    return _run(capsys, ['check-log-rotation', '--config', str(src)])
+
+
+def test_check_log_rotation_silent_when_zero(tmp_path, capsys):
+    for v in ('0', '"0"'):
+        rc, out = _rotation(capsys, tmp_path,
+                            f'general:\n  daemon_defaults:\n    max-log-file-size: {v}\n')
+        assert rc == 0 and out == ''
+
+
+def test_check_log_rotation_warns_when_unset(tmp_path, capsys):
+    rc, out = _rotation(capsys, tmp_path, 'general:\n  daemon_defaults:\n    log-level: 1\n')
+    assert rc == 0 and out == ROTATION_WARNING
+
+
+def test_check_log_rotation_warns_without_daemon_defaults(tmp_path, capsys):
+    rc, out = _rotation(capsys, tmp_path, 'general:\n  stop_time: 1h\n')
+    assert rc == 0 and out == ROTATION_WARNING
+
+
+def _wrapped_shadow(tmp_path, binaries, extra=()):
+    import yaml
+    hosts = {}
+    for i, b in enumerate(binaries):
+        hosts[f'h{i}'] = {'processes': [{'path': '/s/monerod-quiet', 'args': [str(b), '--x']}]}
+    for j, p in enumerate(extra):
+        hosts[f'x{j}'] = {'processes': [{'path': str(p), 'args': 'a b'}]}
+    cfg = tmp_path / 'shadow_agents.yaml'
+    cfg.write_text(yaml.safe_dump({'hosts': hosts}))
+    return cfg
+
+
+def test_check_wrapped_binaries_all_present(tmp_path, capsys):
+    good = tmp_path / 'monerod'
+    good.write_text('x')
+    good.chmod(0o755)
+    cfg = _wrapped_shadow(tmp_path, [good])
+    rc, out = _run(capsys, ['check-wrapped-binaries', '--shadow-config', str(cfg)])
+    assert rc == 0 and out == ''
+
+
+def test_check_wrapped_binaries_reports_missing_and_not_executable(tmp_path, capsys):
+    plain = tmp_path / 'plain'
+    plain.write_text('x')
+    plain.chmod(0o644)
+    missing = tmp_path / 'missing'
+    cfg = _wrapped_shadow(tmp_path, [missing, plain, missing])
+    rc, out = _run(capsys, ['check-wrapped-binaries', '--shadow-config', str(cfg)])
+    assert rc == 1
+    assert out.splitlines() == [
+        f'daemon binary not found or not executable: {missing} (host h0)',
+        f'daemon binary not found or not executable: {plain} (host h1)']
+
+
+def test_check_wrapped_binaries_ignores_unwrapped_processes(tmp_path, capsys):
+    cfg = _wrapped_shadow(tmp_path, [], extra=[tmp_path / 'nope'])
+    rc, out = _run(capsys, ['check-wrapped-binaries', '--shadow-config', str(cfg)])
+    assert rc == 0 and out == ''
+
+
+def test_check_wrapped_binaries_string_args(tmp_path, capsys):
+    import yaml
+    cfg = tmp_path / 's.yaml'
+    cfg.write_text(yaml.safe_dump({'hosts': {'h': {'processes': [
+        {'path': '/s/monerod-quiet', 'args': f'{tmp_path}/gone --y'}]}}}))
+    rc, out = _run(capsys, ['check-wrapped-binaries', '--shadow-config', str(cfg)])
+    assert rc == 1 and f'{tmp_path}/gone (host h)' in out

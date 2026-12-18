@@ -1,6 +1,7 @@
 //! Shadow process configuration for daemons, wallets, and agent scripts.
 
 pub mod agent_scripts;
+pub mod daemon_launch;
 pub mod wallet;
 
 pub use agent_scripts::{

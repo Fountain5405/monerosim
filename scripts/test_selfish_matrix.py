@@ -54,6 +54,13 @@ def test_build_config_merges_overlays(tmp_path):
     assert cfg["general"]["simulation_seed"] == 99
 
 
+def test_spec_general_daemon_stdout_reaches_the_cell_config(tmp_path):
+    spec = _spec(tmp_path, {}, general={"daemon_stdout": "keep"})
+    cfg = build_config(spec, {})
+    assert cfg["general"]["daemon_stdout"] == "keep"
+    assert cfg["general"]["stop_time"] == "6h"
+
+
 def test_hashrate_split_scalar_and_list(tmp_path):
     spec = _spec(tmp_path, {})
     cfg = build_config(spec, {"a": {"attacker": {"hashrate": 5},

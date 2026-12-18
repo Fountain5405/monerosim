@@ -4,13 +4,14 @@
 #
 # For each run dir, compresses (gzip -6, in place) every file not already .gz of:
 #   - daemon_logs/<node>/bitmonero.log and rotated bitmonero.log-*
-#   - shadow.data/hosts/<host>/monerod*.stdout: monerod's console log, which
-#     repeats bitmonero.log's lines in a shorter format (~60% of its size)
+#   - shadow.data/hosts/<host>/monerod*.stdout: monerod's console log, present
+#     only in runs with `general.daemon_stdout: keep` (before 2026-11 always).
+#     It repeats bitmonero.log's lines in a shorter format (~60% of its size)
 # Agents' own stdout in shadow.data/hosts/ stays plain. Monerod logs shrink
 # 10-14x (a 219 MB relay bitmonero.log -> 17.5 MB; its 128 MB stdout -> 13 MB).
-# Read them back with zcat/zgrep or Python's gzip.open. selfish_mining_analysis.py
-# and native_daa_analysis.py read .gz stdout; native_mining_check.py does not
-# (gunzip the miners' stdout first, or run it before compressing).
+# Read them back with zcat/zgrep or Python's gzip.open. The analysis scripts
+# (selfish_mining_analysis.py, native_daa_analysis.py, native_mining_check.py)
+# find and open either form through scripts/daemon_output.py.
 #
 # Live runs (owner pid still alive, see run_dir_lib.sh) are skipped: a running
 # sim still appends to its logs. Re-running is safe; .gz files are left alone.
@@ -59,8 +60,9 @@ candidates() {
     local names=(-name 'bitmonero.log' -o -name 'bitmonero.log-*')
     [[ "$DUMPS" == true ]] && names+=(-o -name 'peerlist_dump.jsonl')
     find "$1/daemon_logs" -mindepth 2 -maxdepth 3 -type f \( "${names[@]}" \) ! -name '*.gz' -print0 2>/dev/null
-    # monerod's console log; Shadow names it <binary>.<pid>.stdout.
-    find "$1/shadow.data/hosts" -mindepth 2 -maxdepth 2 -type f -name 'monerod*.stdout' -print0 2>/dev/null
+    # monerod's console log; Shadow names it <binary>.<pid>.stdout. The discard
+    # wrapper's stdout (monerod-quiet.*) is always empty and is left alone.
+    find "$1/shadow.data/hosts" -mindepth 2 -maxdepth 2 -type f -name 'monerod*.stdout' ! -name '*-quiet.*' -print0 2>/dev/null
 }
 
 gb() { awk -v b="$1" 'BEGIN { printf "%.2f GB", b / 1e9 }'; }

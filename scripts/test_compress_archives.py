@@ -109,3 +109,15 @@ def test_monerod_stdout_compressed_agent_stdout_kept(tmp_path):
     assert (hosts / "miner-001" / "monerod-sim.1000.stdout.gz").exists()
     assert (hosts / "miner-001" / "bash.1001.stdout").exists()
     assert (hosts / "eclipse-monitor" / "python3.1000.stdout").exists()
+
+
+def test_quiet_wrapper_stdout_left_alone(tmp_path):
+    """monerod-quiet.<pid>.stdout is the discard wrapper's always-empty file."""
+    a = _run_dir(tmp_path, "20261004_120000_done", owner=DEAD)
+    h = a / "shadow.data" / "hosts" / "relay-001"
+    h.mkdir(parents=True)
+    (h / "monerod-quiet.1000.stdout").write_text("")
+    r = _run([str(a)])
+    assert r.returncode == 0, r.stderr
+    assert (h / "monerod-quiet.1000.stdout").exists()
+    assert not (h / "monerod-quiet.1000.stdout.gz").exists()

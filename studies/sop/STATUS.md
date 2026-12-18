@@ -1927,6 +1927,20 @@ historical. [`studies/sop/docs/20261118_mrl_status.md`](docs/20261118_mrl_status
   ([`studies/sop/patches/monero-sim-pop.patch`](patches/monero-sim-pop.patch), sha256 `3f321bde...`, the 10-30 build with
   `--sim-sop-seen-at-notify` and `--sim-no-drop-score`) is the fifth.
   [`SWITCHOVER.md`](SWITCHOVER.md) says which boxes need a rebuild.
+- *2026-11-09:* core discards daemon stdout by default (`general.daemon_stdout`).
+  The study reads daemon lines from `daemon_logs/monero-<host>/bitmonero.log`
+  through [`scripts/daemon_output.py`](../../scripts/daemon_output.py), which also reads a live run's data dir
+  and older archives' `monerod*.stdout`. The `dot-claude/` driver snapshots
+  that read `monerod*.stdout` are ported; on archived 2026-10 runs they give
+  the originals' output. The configs carry no `daemon_stdout` pin. Live copies
+  of those drivers outside git need the same port ([`SWITCHOVER.md`](SWITCHOVER.md)).
+  Checked with `sop_knob_smoke` on the build box, both cells per mode: under
+  discard (runs `20261109_122558`, `20261109_124507`) the daemons wrote 0 bytes
+  of stdout, all 12 logged the armed line, the notify cell logged notify lines,
+  the health check passed and every in-git reader ran. A keep pair
+  (`20261109_130424`, `20261109_132315`) gave 84 and 77 blocks against discard's
+  75 and 75, within the spread of keep's own two cells; the ported `knob_gate.sh`
+  matched the original on it.
 - *2026-12-01:* [`patches/series`](../../patches/series) has 17 patches. The #146 scoring patch
   ([`studies/sop/patches/monero-sim-sop146-scoring.patch`](patches/monero-sim-sop146-scoring.patch), sha256
   `fde6c2c1...` since [5f9532b3](https://github.com/Fountain5405/monerosim/commit/5f9532b3d10a3f64991dd2c26980f883d7c97020)) adds `--sim-sop-v9-ties`,

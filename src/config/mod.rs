@@ -26,7 +26,7 @@ pub use agent_config::{AgentConfig, OptionValue};
 pub use errors::{PhaseValidationError, ValidationError};
 pub use phases::{DaemonPhase, WalletPhase, MIN_PHASE_GAP_SECONDS};
 pub use types::{
-    AgentDefinitions, Config, DaemonConfig, DaemonSelectionStrategy, Distribution,
+    AgentDefinitions, Config, DaemonConfig, DaemonStdout, DaemonSelectionStrategy, Distribution,
     DistributionStrategy, EmissionConfig, EmissionHeight, EmissionMode, FallbackSeedsMode,
     GeneralConfig, MiningConfig, MiningMode, Network, PeerMode, PerformanceConfig,
     PrefixSharingConfig, RegionWeights, Topology, TurnoverConfig,

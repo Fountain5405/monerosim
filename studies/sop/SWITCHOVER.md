@@ -82,7 +82,18 @@ campaign scripts into `studies/sop/drivers/`, in git:
 - `remote_test.sh` rsyncs a fixed list: add `studies`, change `data/sop_rl` to
   `studies/sop/data/sop_rl`, and drop `pytest.ini`, which does not exist;
 - `sync_tree.sh` copies `agents/ scripts/ test_configs/ gml_processing/`: add
-  `studies/`, which now holds SoP's configs, scripts, data and the slow-links GML.
+  `studies/`, which now holds SoP's configs, scripts, data and the slow-links GML;
+- daemon output (2026-11-09): core discards daemon stdout by default, so a new
+  run's `monerod*.stdout` files are gone and `<binary>-quiet.<id>.stdout` is
+  empty. Read daemon lines through `scripts/daemon_output.py`: in Python,
+  `daemon_hosts` and `daemon_log_files`; in shell, `venv/bin/python -m
+  scripts.daemon_output hosts RUN_DIR` and `... cat RUN_DIR HOST`. It reads an
+  archived run's `daemon_logs/`, a live run's daemon data dir and an older
+  archive's `monerod*.stdout`. The `dot-claude/` snapshots of `check_run.py`,
+  `tail_check.py`, `tie_steer.py`, `check_paths.sh`, `knob_gate.sh` and the
+  `check_*.sh` monitors are ported this way; port the live originals the same
+  way, or replace them with the snapshots. The agents' own logs
+  (`bash.*.stdout`) are unchanged.
 
 Unchanged: `scripts/selfish_matrix.py`, `scripts/sop_policy.py`,
 `scripts/sop_health_check.py`, the agents, `matrix_runs/` and `archived_runs/`

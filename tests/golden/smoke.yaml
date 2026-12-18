@@ -15,8 +15,9 @@ hosts:
     network_node_id: 0
     ip_addr: 210.166.233.13
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-miner-001
       - --log-file=TMPDIR/bitmonero.log
       - --regtest
@@ -151,8 +152,9 @@ hosts:
     network_node_id: 0
     ip_addr: 91.0.1.10
     processes:
-    - path: HOME/.monerosim/bin/monerod
+    - path: TMPDIR/scripts/monerod-quiet
       args:
+      - HOME/.monerosim/bin/monerod
       - --data-dir=/tmp/monero-user-001
       - --log-file=TMPDIR/bitmonero.log
       - --regtest

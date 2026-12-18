@@ -135,6 +135,36 @@ def test_dead_daemons_is_empty_for_a_healthy_run_and_a_run_with_no_daemon_logs(t
     assert cr.dead_daemons(tmp_path / "nothing") == []
 
 
+def _bitmonero_log(root, host, last_ts, gz=False):
+    """A run made after 2026-11-09: the daemon log, and the discard wrapper's empty stdout."""
+    import gzip
+    d = root / "daemon_logs" / f"monero-{host}"
+    d.mkdir(parents=True)
+    text = ("2000-01-01 00:00:01.000\tI starting\n"
+            f"{last_ts}\tI HEIGHT 997, difficulty:\t1224\n")
+    if gz:
+        with gzip.open(d / "bitmonero.log.gz", "wt") as fh:
+            fh.write(text)
+    else:
+        (d / "bitmonero.log").write_text(text)
+    h = root / "shadow.data" / "hosts" / host
+    h.mkdir(parents=True)
+    (h / "monerod-sim-quiet.1000.stdout").write_text("")
+
+
+def test_dead_daemons_reads_the_daemon_logs_when_stdout_is_discarded(tmp_path):
+    _bitmonero_log(tmp_path, "honest-001", "2000-01-01 00:04:50.004")
+    _bitmonero_log(tmp_path, "honest-002", "2000-01-03 23:58:10.000")
+    _bitmonero_log(tmp_path, "relay-001", "2000-01-03 23:59:47.454", gz=True)
+    assert cr.dead_daemons(tmp_path) == ["honest-001"]
+
+
+def test_dead_daemons_reads_a_compressed_log(tmp_path):
+    _bitmonero_log(tmp_path, "honest-001", "2000-01-03 23:58:10.000")
+    _bitmonero_log(tmp_path, "relay-001", "2000-01-01 00:04:50.004", gz=True)
+    assert cr.dead_daemons(tmp_path) == ["relay-001"]
+
+
 def test_gate_fails_a_run_with_a_dead_daemon():
     assert cr.gate(12, 0, False, True, 5, reveals=5, dead=["honest-001"]) is True
     assert cr.gate(12, 0, False, True, 5, reveals=5, dead=[]) is False

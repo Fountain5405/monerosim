@@ -120,6 +120,69 @@ def cmd_rewrite_daemon_data_dir(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_rewrite_general_key(args: argparse.Namespace) -> int:
+    """Read a config YAML, set general.<key> = <value>, write to dest."""
+    import yaml
+    with open(args.config) as f:
+        cfg = yaml.safe_load(f)
+    cfg.setdefault('general', {})[args.key] = args.value
+    with open(args.dest, 'w') as f:
+        yaml.dump(cfg, f, default_flow_style=False, sort_keys=False)
+    return 0
+
+
+def cmd_general_key(args: argparse.Namespace) -> int:
+    """Print general.<key> from a config YAML, else --default, else empty."""
+    import yaml
+    with open(args.config) as f:
+        cfg = yaml.safe_load(f)
+    value = (cfg.get('general') or {}).get(args.key)
+    print(args.default if value is None else value)
+    return 0
+
+
+_ROTATION_WARNING = (
+    'general.daemon_defaults.max-log-file-size is not 0: monerod rotates bitmonero.log '
+    'at 100 MB and deletes old pieces, and only bitmonero.log is archived, so with '
+    'daemon stdout discarded early log lines are lost. Set max-log-file-size: 0, or '
+    'run with --daemon-stdout keep.')
+
+
+def cmd_check_log_rotation(args: argparse.Namespace) -> int:
+    """Print one warning line unless general.daemon_defaults max-log-file-size is 0."""
+    import yaml
+    with open(args.config) as f:
+        cfg = yaml.safe_load(f) or {}
+    defaults = (cfg.get('general') or {}).get('daemon_defaults') or {}
+    if str(defaults.get('max-log-file-size')) != '0':
+        print(_ROTATION_WARNING)
+    return 0
+
+
+def cmd_check_wrapped_binaries(args: argparse.Namespace) -> int:
+    """Check the binary behind every `-quiet` wrapper process exists and is
+    executable (Shadow only validates the wrapper). Exit 1 if any is not."""
+    import shlex
+    import yaml
+    with open(args.shadow_config) as f:
+        cfg = yaml.safe_load(f) or {}
+    bad: dict[str, str] = {}
+    for host, h in (cfg.get('hosts') or {}).items():
+        for p in h.get('processes') or []:
+            if not str(p.get('path', '')).endswith('-quiet'):
+                continue
+            argv = p.get('args')
+            if isinstance(argv, str):
+                argv = shlex.split(argv)
+            binary = str(argv[0]) if argv else ''
+            if binary not in bad and not (os.path.isfile(binary)
+                                          and os.access(binary, os.X_OK)):
+                bad[binary] = host
+    for binary, host in bad.items():
+        print(f'daemon binary not found or not executable: {binary} (host {host})')
+    return 1 if bad else 0
+
+
 def cmd_extract_stop_time(args: argparse.Namespace) -> int:
     """Print the raw `general.stop_time` value from a config YAML.
 
@@ -1501,6 +1564,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_rd.add_argument('--daemon-data-dir', required=True)
     p_rd.add_argument('--dest', required=True)
     p_rd.set_defaults(func=cmd_rewrite_daemon_data_dir)
+
+    # rewrite-general-key
+    p_rk = sub.add_parser(
+        'rewrite-general-key',
+        help='Read config YAML, set general.<key> = <value>, write to dest.',
+    )
+    p_rk.add_argument('--config', required=True)
+    p_rk.add_argument('--key', required=True)
+    p_rk.add_argument('--value', required=True)
+    p_rk.add_argument('--dest', required=True)
+    p_rk.set_defaults(func=cmd_rewrite_general_key)
+
+    # general-key
+    p_gk = sub.add_parser(
+        'general-key',
+        help='Print general.<key> from a config YAML (else --default, else empty).',
+    )
+    p_gk.add_argument('--config', required=True)
+    p_gk.add_argument('--key', required=True)
+    p_gk.add_argument('--default', default='')
+    p_gk.set_defaults(func=cmd_general_key)
+
+    # check-log-rotation
+    p_cl = sub.add_parser(
+        'check-log-rotation',
+        help='Print a warning line unless general.daemon_defaults.max-log-file-size is 0.',
+    )
+    p_cl.add_argument('--config', required=True)
+    p_cl.set_defaults(func=cmd_check_log_rotation)
+
+    # check-wrapped-binaries
+    p_cw = sub.add_parser(
+        'check-wrapped-binaries',
+        help='Exit 1 and list daemon binaries behind -quiet wrappers that are missing or not executable.',
+    )
+    p_cw.add_argument('--shadow-config', required=True)
+    p_cw.set_defaults(func=cmd_check_wrapped_binaries)
 
     # extract-stop-time
     p_st = sub.add_parser(

@@ -1,0 +1,35 @@
+general:
+  stop_time: 6h
+  simulation_seed: 12345
+  bootstrap_end_time: 4h
+  enable_dns_server: true
+  shadow_log_level: warning
+  runahead: 100ms
+  native_preemption: true
+  daemon_defaults:
+    log-level: 1
+    max-log-file-size: 0
+    db-sync-mode: fastest
+    no-zmq: true
+    non-interactive: true
+network:
+  path: gml_processing/1200_nodes_caida_with_loops.gml
+  peer_mode: Dynamic
+agents:
+  miner-001:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.autonomous_miner
+    start_time: 0s
+    hashrate: 20
+    can_receive_distributions: true
+  relay-001:
+    start_time: 5m
+    daemon_0: monerod
+    daemon_0_start: 5m
+    daemon_0_stop: 2h
+    daemon_1: monerod
+    daemon_1_start: 125m
+    daemon_1_stop: 4h
+    daemon_2: monerod
+    daemon_2_start: 245m
