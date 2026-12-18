@@ -39,6 +39,15 @@ _HEIGHT_LOOKAHEAD = 10
 _LOCAL_THREAD = re.compile(r'^(RPC\d*|miner \d+)$')
 
 
+def is_local_block_thread(thread: str) -> bool:
+    """True when the thread tag of a "BLOCK SUCCESSFULLY ADDED" line (without
+    its brackets) means the node produced the block itself: a generateblocks or
+    submit_block RPC ("RPC0") or the daemon's own miner thread ("miner 0",
+    native mining). A "P2P<n>" tag means the block was received. One rule for
+    every tool that credits blocks to miners."""
+    return bool(_LOCAL_THREAD.match(thread))
+
+
 def parse_mining_events(content: str) -> List[int]:
     """
     Scan a chunk of monerod log content and return the heights of all

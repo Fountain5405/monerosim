@@ -13,6 +13,7 @@ import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agents.shared_records import iter_records
+from agents.simulation_monitor.log_parser import is_local_block_thread
 from scripts.daemon_output import _LOG_PATTERNS, _oldest_first, daemon_hosts, daemon_log_files, open_text
 from scripts.monero_verification import log_info
 from scripts.run_dirs import RunDirNotFound, announce, daemon_log_dir, resolve_run_dir
@@ -34,7 +35,8 @@ def parse_log_file(file_paths) -> Dict[str, List]:
     Each value is a list of relevant tuples or dicts.
 
     A block the node produced itself is added on an [RPC...] thread (generateblocks,
-    submit_block); one it received is added on a [P2P...] thread. Genesis (height 0,
+    submit_block) or, in native mining, on its [miner N] thread; one it received is
+    added on a [P2P...] thread (agents.simulation_monitor.log_parser.is_local_block_thread). Genesis (height 0,
     added on the main thread) is nobody's.
     """
     events = defaultdict(list)
@@ -102,7 +104,9 @@ def parse_log_file(file_paths) -> Dict[str, List]:
                             height = int(height_match.group(1))
                             break
                     if height > 0:
-                        kind = 'blocks_mined' if line.startswith('[RPC') else 'blocks_received'
+                        tag = re.match(r'\[([^\]]+)\]', line)
+                        local = bool(tag) and is_local_block_thread(tag.group(1))
+                        kind = 'blocks_mined' if local else 'blocks_received'
                         events[kind].append((height, block_hash))
                     last_height = height
             continue

@@ -160,3 +160,15 @@ def test_post_run_analysis_fails_when_an_analysis_fails(tmp_path):
     shutil.rmtree(run / "daemon_logs")
     r = _post_run(run, cwd=tmp_path)
     assert r.returncode != 0 and "FAILED" in r.stdout
+
+
+def test_native_mining_blocks_count_as_mined():
+    """A natively mined block is added on the daemon's own [miner N] thread
+    (real lines from a native-mining run); like an [RPC N] generateblocks
+    block, it is the node's own, not a received one."""
+    fixture = Path(__file__).resolve().parent.parent / "tests/fixtures/C/mainnet_smoke_miner-001.native_added.log"
+    added = [l for l in fixture.read_text().splitlines() if "BLOCK SUCCESSFULLY ADDED" in l]
+    from scripts.analyze_success_criteria import parse_log_file
+    events = parse_log_file(fixture)
+    assert len(events["blocks_mined"]) == len(added) > 0, events
+    assert events.get("blocks_received", []) == []
