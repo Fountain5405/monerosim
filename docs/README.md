@@ -64,6 +64,7 @@ Current research findings are not here: each study's `STATUS.md` states them.
 - [`20261020_storage_dedup_zfs.md`](20261020_storage_dedup_zfs.md): Per-node chain and log storage: share the blobs; dedup doesn't pay
 - [`20261101_repo_reorganization.md`](20261101_repo_reorganization.md): Repository reorganization: research branches merged, studies moved to `studies/`, one patch list
 - [`20261103_sim_patch_inertness_audit.md`](20261103_sim_patch_inertness_audit.md): Are the monerod-sim patches inert without their flags? Audit of the 15 patches and the stock-equivalence test
+- [`20261218_code_review.md`](20261218_code_review.md): Code review of 2026-12-18: findings, fix batches and status (full reports in `20261218_code_review/`)
 
 Undated plans and investigations, also history:
 
