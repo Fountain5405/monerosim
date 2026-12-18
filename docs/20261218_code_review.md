@@ -53,11 +53,14 @@ defect, one ID carries it and the other is noted.
 
 | ID | Finding | Sev | Status |
 |---|---|---|---|
-| GEN-2 | `--output x.yaml` deletes the parent directory; an existing output dir and `shared_dir` are deleted unchecked | P0 | in progress |
-| RUN-2 | Archive steps ignore failed moves, report success, then cleanup deletes the sources | P0 | in progress |
-| RUN-9 | Unscoped kill-by-name and `/tmp` deletion in scaling_sweep.sh | P2 | in progress |
-| TD-4 | RUNNING_SIMULATIONS.md describes the pre-run-dir layout, including `pkill shadow` (also RUN-9's doc lines) | P1 | in progress |
-| TD-7 | test_sop_does_not_score_a_peers_height_drop is stale since df22d181, not a regression | P2 | in progress |
+| GEN-2 | `--output x.yaml` deletes the parent directory; an existing output dir and `shared_dir` are deleted unchecked | P0 | fixed 69c16c7b, 38d6981e |
+| RUN-2 | Archive steps ignore failed moves, report success, then cleanup deletes the sources | P0 | fixed 1b9a0cbd, d3e29d6e |
+| RUN-9 | Unscoped kill-by-name and `/tmp` deletion in scaling_sweep.sh | P2 | fixed 36a9ca2a |
+| TD-4 | RUNNING_SIMULATIONS.md describes the pre-run-dir layout, including `pkill shadow` (also RUN-9's doc lines) | P1 | fixed 7efc520d |
+| TD-7 | test_sop_does_not_score_a_peers_height_drop is stale since df22d181, not a regression | P2 | fixed 0c301cfe |
+
+Batch 1 merged to main on 2026-12-18 after cargo test (218 passed), pytest (1249 passed), the 11 hermetic
+shell tests and a quickstart smoke run (19/19, run 20261218_214721_quickstart).
 
 ### Batch 2: wrong numbers (changes reports and verdicts, not simulations)
 
