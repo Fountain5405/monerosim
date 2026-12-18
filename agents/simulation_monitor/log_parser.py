@@ -1,121 +1,87 @@
 """
 Mining-event detection from raw monerod log content.
 
-Factored out of agents/simulation_monitor.py: the regex patterns and the
-line-walking logic for "what blocks were locally mined in this chunk of
-log" are completely free of agent state. The agent still owns the per-file
-position tracking and the de-duplication / accounting (those touch many
-self.* attributes), but the lexical pattern matching lives here.
+Factored out of agents/simulation_monitor.py: the line-walking logic for
+"what blocks were produced by this daemon in this chunk of log" is
+completely free of agent state. The agent still owns the per-file position
+tracking and the de-duplication / accounting (those touch many self.*
+attributes), but the lexical pattern matching lives here.
+
+Attribution rule: the thread tag of the "BLOCK SUCCESSFULLY ADDED" line.
+  [RPC<n>]    a generateblocks RPC added it (produced locally)
+  [miner <n>] the daemon's own miner thread added it (native mining)
+  [P2P<n>]    received from a peer
+This holds at every log level. The previous rule (a "generateblocks" call
+within 5 lines before the ADDED line) never matched at log-level 1, where
+PERF lines put the call 7-8 lines earlier.
 """
 
 import re
 from typing import List
 
 
-# Pattern 1: "mined new block" with height
-_MINED_PATTERN = re.compile(
-    r'mined new block.*height[=:\s]*(\d+)',
-    re.IGNORECASE
-)
-
-# Pattern 2: "BLOCK SUCCESSFULLY ADDED" followed by block details
+# The thread tag is the second tab-separated field of a monerod log line:
+#   2000-01-01 00:16:38.877\t[RPC0]\tINFO\tblockchain\t...\t+++++ BLOCK SUCCESSFULLY ADDED
 _BLOCK_ADDED_PATTERN = re.compile(
-    r'\+{5,}\s*BLOCK SUCCESSFULLY ADDED',
+    r'^\S+ \S+\s+\[([^\]]*)\]\s.*\+{5,}\s*BLOCK SUCCESSFULLY ADDED',
     re.IGNORECASE
 )
 
-# Pattern 3: Height from block info
+# "HEIGHT 7, difficulty:\t5" follows the ADDED line (id, PoW, then HEIGHT).
 _HEIGHT_PATTERN = re.compile(
     r'HEIGHT\s+(\d+)',
     re.IGNORECASE
 )
 
-# Pattern 4: Received block from network (means NOT locally mined)
-_RECEIVED_BLOCK_PATTERN = re.compile(
-    r'Received NOTIFY_NEW_FLUFFY_BLOCK|NOTIFY_NEW_BLOCK',
-    re.IGNORECASE
-)
+# How many lines after ADDED the HEIGHT line may be.
+_HEIGHT_LOOKAHEAD = 10
 
-# Pattern 5: generateblocks RPC call (means locally mined via RPC)
-_GENERATEBLOCKS_PATTERN = re.compile(
-    r'generateblocks',
-    re.IGNORECASE
-)
+_LOCAL_THREAD = re.compile(r'^(RPC\d*|miner \d+)$')
 
 
 def parse_mining_events(content: str) -> List[int]:
     """
     Scan a chunk of monerod log content and return the heights of all
-    locally-mined blocks observed in it.
+    blocks added by a local producer thread (see module docstring), in the
+    order encountered. Genesis (height 0) is excluded.
 
-    Two detection paths, matching the original agent logic:
-      1. A single line matching "mined new block ... height=N" yields N.
-      2. A "BLOCK SUCCESSFULLY ADDED" marker preceded (within the prior
-         5 lines) by a "generateblocks" RPC call and not preceded by an
-         inbound NOTIFY_NEW_(FLUFFY_)BLOCK -- with a "HEIGHT N" line
-         within the next 10 lines -- yields N (for N > 0; genesis is
-         excluded).
-
-    The function does NOT deduplicate against previous calls or across
-    agents -- the caller (SimulationMonitorAgent._record_block_mined)
-    handles that.
-
-    Args:
-        content: Raw log text to scan.
-
-    Returns:
-        List of locally-mined block heights, in the order encountered.
+    Does NOT deduplicate against previous calls or across agents -- the
+    caller (SimulationMonitorAgent._record_block_mined) handles that.
     """
     heights: List[int] = []
-
     lines = content.split('\n')
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-
-        # Check for "mined new block" pattern
-        mined_match = _MINED_PATTERN.search(line)
-        if mined_match:
-            heights.append(int(mined_match.group(1)))
-            i += 1
+    for i, line in enumerate(lines):
+        m = _BLOCK_ADDED_PATTERN.search(line)
+        if not m or not _LOCAL_THREAD.match(m.group(1)):
             continue
-
-        # Check for "BLOCK SUCCESSFULLY ADDED" pattern
-        if _BLOCK_ADDED_PATTERN.search(line):
-            # Look BACK to check if this was locally mined vs received from network
-            # Received blocks have "NOTIFY_NEW_FLUFFY_BLOCK" before them
-            # Mined blocks have "generateblocks" RPC call before them
-            is_received_from_network = False
-            is_locally_mined = False
-
-            # Look back up to 5 lines for context
-            for j in range(max(0, i - 5), i):
-                check_line = lines[j]
-                if _RECEIVED_BLOCK_PATTERN.search(check_line):
-                    is_received_from_network = True
-                    break
-                if _GENERATEBLOCKS_PATTERN.search(check_line):
-                    is_locally_mined = True
-
-            # Skip if this block was received from network (not locally mined)
-            if is_received_from_network:
-                i += 1
-                continue
-
-            # Look ahead for height info
-            block_height = None
-            for j in range(i, min(i + 10, len(lines))):
-                check_line = lines[j]
-                height_match = _HEIGHT_PATTERN.search(check_line)
-                if height_match:
-                    block_height = int(height_match.group(1))
-                    break
-
-            # Record if we have height, it was locally mined, and it's not genesis block
-            # Genesis block (height 0) is generated by all nodes, not "mined"
-            if block_height is not None and block_height > 0 and is_locally_mined:
-                heights.append(block_height)
-
-        i += 1
-
+        for check_line in lines[i:i + _HEIGHT_LOOKAHEAD]:
+            hm = _HEIGHT_PATTERN.search(check_line)
+            if hm:
+                if int(hm.group(1)) > 0:
+                    heights.append(int(hm.group(1)))
+                break
     return heights
+
+
+def consumable_length(data: bytes) -> int:
+    """
+    How many leading bytes of a freshly read log chunk are safe to consume.
+
+    A poll can land mid-line, or between a "BLOCK SUCCESSFULLY ADDED" line and
+    its "HEIGHT" line (3 lines later). Stop at the last newline, and back up to
+    the start of any trailing ADDED line whose HEIGHT line has not arrived, so
+    the next poll re-reads it whole.
+    """
+    end = data.rfind(b'\n') + 1
+    if end == 0:
+        return 0
+    raw = data[:end].split(b'\n')[:-1]
+    lines = [r.decode('latin-1') for r in raw]
+    # Only the trailing lines can hold an unfinished block record.
+    for back in range(1, min(_HEIGHT_LOOKAHEAD, len(lines)) + 1):
+        idx = len(lines) - back
+        if _BLOCK_ADDED_PATTERN.search(lines[idx]):
+            if not any(_HEIGHT_PATTERN.search(l) for l in lines[idx:]):
+                return sum(len(r) + 1 for r in raw[:idx])
+            break
+    return end

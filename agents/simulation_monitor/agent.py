@@ -23,7 +23,7 @@ from ..monero_rpc import MoneroRPC, WalletRPC, RPCError
 from ..shared_records import load_records, records_dir
 
 from .alerts import check_alerts, write_alerts
-from .log_parser import parse_mining_events
+from .log_parser import consumable_length, parse_mining_events
 from .metadata import get_git_commit_hash, get_config_metadata
 from .status_paths import find_shadow_data_hosts
 
@@ -143,8 +143,11 @@ class SimulationMonitorAgent(BaseAgent):
         self.blocks_with_tx_file = self.shared_dir / "blocks_with_transactions.json"
         self.tx_tracking_file = self.shared_dir / "transaction_tracking.json"
 
-        # Reference daemon for block queries (will be set to first available daemon)
+        # Reference daemon for block queries: the tallest synced node, re-picked
+        # whenever it stops answering or fails a block query.
         self.reference_daemon = None
+        self.reference_agent_id = None
+        self.reference_height = 0
 
         # Mining tracking
         self.miner_registry = {}  # agent_id -> miner info (weight, ip_addr, etc.)
@@ -292,7 +295,7 @@ class SimulationMonitorAgent(BaseAgent):
 
     def _parse_daemon_logs_for_mining(self):
         """
-        Parse daemon logs for mining events (blocks mined).
+        Parse daemon logs for mining events (blocks produced locally).
         This reads new content since last check (like tail -f).
         """
         for agent_id, log_file in self.daemon_log_files.items():
@@ -303,20 +306,34 @@ class SimulationMonitorAgent(BaseAgent):
                 current_size = os.path.getsize(log_file)
                 last_position = self.log_file_positions.get(log_file, 0)
 
+                # A file smaller than our offset was rotated or truncated:
+                # start again from the top of the new file.
+                if current_size < last_position:
+                    self.logger.info(f"Log {log_file} shrank ({last_position} -> "
+                                     f"{current_size} bytes); re-reading from the start")
+                    last_position = 0
+                    self.log_file_positions[log_file] = 0
+
                 # Skip if no new content
-                if current_size <= last_position:
+                if current_size == last_position:
                     continue
 
-                # Read new content
-                with open(log_file, 'r', errors='ignore') as f:
+                # Read new content as bytes (offsets are byte offsets) and
+                # consume only whole lines / whole block records; a partial
+                # tail is re-read on the next poll.
+                with open(log_file, 'rb') as f:
                     f.seek(last_position)
-                    new_content = f.read()
+                    raw = f.read(current_size - last_position)
+                n = consumable_length(raw)
+                if n == 0:
+                    continue
+                new_content = raw[:n].decode('utf-8', errors='ignore')
 
                 # Update position
-                self.log_file_positions[log_file] = current_size
+                self.log_file_positions[log_file] = last_position + n
 
-                # Parse for mining events (returns heights of locally-mined
-                # blocks observed in this chunk).
+                # Parse for mining events (returns heights of blocks added by
+                # a local producer thread in this chunk).
                 for height in parse_mining_events(new_content):
                     self._record_block_mined(agent_id, height)
 
@@ -394,7 +411,7 @@ class SimulationMonitorAgent(BaseAgent):
 
                 # Git commit info
                 f.write(f"Monerosim Version: git commit {git_commit}\n")
-                f.write(f"Started: {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}\n")
+                f.write(f"Started: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} (simulated time)\n")
                 f.write(f"Poll Interval: {self.poll_interval} seconds\n\n")
 
                 # Config metadata if available
@@ -524,7 +541,10 @@ class SimulationMonitorAgent(BaseAgent):
                 # Check if this agent has a daemon log file
                 if agent_id in self.daemon_log_files:
                     online_agents.append(agent)
-                else:
+                elif self._has_daemon(agent):
+                    # Waiting for its monerod to start. Script-only agents
+                    # (distributor, monitor, ...) never get a daemon log and
+                    # are not "pending".
                     pending_count += 1
 
             if pending_count > 0:
@@ -575,6 +595,12 @@ class SimulationMonitorAgent(BaseAgent):
         except Exception as e:
             self.logger.error(f"Failed to collect node data: {e}")
             return {}
+
+    def _has_daemon(self, agent: Dict[str, Any]) -> bool:
+        """True if the registry entry describes an agent that runs a monerod."""
+        if "daemon" in agent:
+            return self.parse_bool(agent["daemon"])
+        return bool(agent.get("daemon_rpc_port") or agent.get("rpc_port"))
 
     def _get_agent_rpc_info(self, agent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """
@@ -633,13 +659,16 @@ class SimulationMonitorAgent(BaseAgent):
 
                 data.update({
                     "height": current_height,
-                    "connections": daemon_rpc.get_connection_count(),
+                    "connections": (info.get("incoming_connections_count", 0)
+                                    + info.get("outgoing_connections_count", 0)),
                     "synced": info.get("synchronized", False),
                     "difficulty": difficulty,
                     "target_height": info.get("target_height", 0),
                     "incoming_connections": info.get("incoming_connections_count", 0),
                     "outgoing_connections": info.get("outgoing_connections_count", 0),
-                    "network_height": info.get("height_without_bootstrap", 0)
+                    "network_height": info.get("height_without_bootstrap", 0),
+                    # This daemon's own mempool size (the pool is per node).
+                    "tx_pool_size": info.get("tx_pool_size", 0)
                 })
 
                 # Update network difficulty
@@ -721,14 +750,6 @@ class SimulationMonitorAgent(BaseAgent):
             except Exception as e:
                 data["balance_error"] = str(e)
 
-            try:
-                # Get transaction pool information
-                transfers = wallet_rpc.get_transfers(pool=True)
-                pool_txs = transfers.get("pool", [])
-                data["pool_size"] = len(pool_txs)
-            except Exception as e:
-                data["pool_error"] = str(e)
-
             return data
 
         except Exception as e:
@@ -803,7 +824,12 @@ class SimulationMonitorAgent(BaseAgent):
         actively_mining_count = sum(1 for blocks in self.recent_blocks_mined.values() if len(blocks) > 0)
 
         metrics = {
+            # Nodes polled this cycle (registered agents whose monerod has
+            # started). Not all of them necessarily answered:
+            # responding_nodes / non_responding_nodes say which did.
             "total_nodes": len(node_data),
+            "responding_nodes": 0,
+            "non_responding_nodes": [],
             "synced_nodes": 0,
             "active_miners": 0,
             "actively_mining": actively_mining_count,  # From log parsing
@@ -817,13 +843,22 @@ class SimulationMonitorAgent(BaseAgent):
             "total_blocks_mined": total_blocks_from_logs,  # From log parsing
             "total_balance": 0,
             "total_unlocked_balance": 0,
-            "total_pool_size": 0,
+            # Largest single-node mempool (get_info tx_pool_size). Every node
+            # holds roughly the same pool, so summing across nodes would count
+            # each transaction once per node.
+            "max_pool_size": 0,
             "errors": []
         }
 
         for node_id, data in node_data.items():
             daemon = data.get("daemon", {})
             wallet = data.get("wallet", {})
+
+            # A node responded if its get_info call succeeded (it has a height).
+            if "height" in daemon:
+                metrics["responding_nodes"] += 1
+            else:
+                metrics["non_responding_nodes"].append(node_id)
 
             # Check synchronization status
             if daemon.get("synced", False):
@@ -858,15 +893,14 @@ class SimulationMonitorAgent(BaseAgent):
                 metrics["total_unlocked_balance"] += unlocked_balance
 
             # Collect pool size
-            pool_size = wallet.get("pool_size", 0)
-            if pool_size > 0:
-                metrics["total_pool_size"] += pool_size
+            metrics["max_pool_size"] = max(metrics["max_pool_size"], daemon.get("tx_pool_size", 0))
 
-            # Collect errors
-            if "error" in daemon:
-                metrics["errors"].append(f"{node_id} daemon: {daemon['error']}")
-            if "error" in wallet:
-                metrics["errors"].append(f"{node_id} wallet: {wallet['error']}")
+            # Collect errors: whole-call failures ("error") and per-call
+            # failures (info_error, balance_error, ...).
+            for kind, part in (("daemon", daemon), ("wallet", wallet)):
+                for key, value in part.items():
+                    if key == "error" or key.endswith("_error"):
+                        metrics["errors"].append(f"{node_id} {kind} {key}: {value}")
 
         # Calculate derived metrics
         if metrics["heights"]:
@@ -949,8 +983,16 @@ class SimulationMonitorAgent(BaseAgent):
             # Read transaction data from shared state file
             self._read_transaction_data()
 
-            # Find current max height and set up reference daemon
+            # Find current max height
             current_max_height = 0
+
+            # Drop the reference daemon if it did not answer this cycle.
+            if (self.reference_daemon is not None
+                    and "height" not in node_data.get(self.reference_agent_id, {}).get("daemon", {})):
+                self.logger.warning(f"Reference daemon {self.reference_agent_id} not responding; re-picking")
+                self.reference_daemon = None
+            self._pick_reference_daemon(node_data)
+            self.reference_height = node_data.get(self.reference_agent_id, {}).get("daemon", {}).get("height", 0)
 
             for node_id, data in node_data.items():
                 daemon = data.get("daemon", {})
@@ -960,13 +1002,6 @@ class SimulationMonitorAgent(BaseAgent):
                 height = daemon.get("height", 0)
                 if height > current_max_height:
                     current_max_height = height
-
-                    # Set reference daemon if not already set or if this is a better candidate
-                    if self.reference_daemon is None:
-                        agent_info = data.get("agent_info", {})
-                        rpc_info = self._get_agent_rpc_info(agent_info)
-                        if rpc_info:
-                            self.reference_daemon = self._get_daemon_rpc(rpc_info)
 
                 # Record which nodes have a positive balance (received funds).
                 # Only the KEY SET is meaningful downstream (len() = distinct
@@ -982,7 +1017,9 @@ class SimulationMonitorAgent(BaseAgent):
             self.transaction_stats["blocks_mined"] = max(0, current_max_height - 1)  # Subtract genesis block
 
             # Query new blocks for transaction data via RPC
-            self._extract_transactions_from_blocks(current_max_height)
+            # Query the reference daemon only up to its own tip: another node
+            # may be one block taller.
+            self._extract_transactions_from_blocks(self.reference_height or current_max_height)
 
             # Save enhanced tracking data
             self._save_transaction_tracking_data()
@@ -990,12 +1027,30 @@ class SimulationMonitorAgent(BaseAgent):
         except Exception as e:
             self.logger.error(f"Error tracking transactions and blocks: {e}")
 
+    def _pick_reference_daemon(self, node_data: Dict[str, Any]):
+        """If there is no reference daemon, pick the tallest synced responding
+        node (tallest responding node if none is synced)."""
+        if self.reference_daemon is not None:
+            return
+        candidates = [(n, d) for n, d in node_data.items() if "height" in d.get("daemon", {})]
+        synced = [c for c in candidates if c[1]["daemon"].get("synced", False)]
+        for node_id, data in sorted(synced or candidates,
+                                    key=lambda c: c[1]["daemon"]["height"], reverse=True):
+            rpc_info = self._get_agent_rpc_info(data.get("agent_info", {}))
+            rpc = self._get_daemon_rpc(rpc_info) if rpc_info else None
+            if rpc:
+                self.reference_daemon = rpc
+                self.reference_agent_id = node_id
+                self.logger.info(f"Reference daemon for block queries: {node_id}")
+                return
+
     def _extract_transactions_from_blocks(self, current_height: int):
         """
         Extract transaction hashes from blocks via daemon RPC.
 
         Args:
-            current_height: Current blockchain height
+            current_height: get_info "height" = number of blocks in the chain,
+                so the tip is block current_height - 1
         """
         if not self.reference_daemon:
             self.logger.debug("No reference daemon available for block queries")
@@ -1007,12 +1062,13 @@ class SimulationMonitorAgent(BaseAgent):
         # Start from height 2 (skip genesis block) or last processed + 1
         start_height = max(2, last_processed + 1)
 
-        if start_height > current_height:
+        tip = current_height - 1
+        if start_height > tip:
             return  # No new blocks to process
 
-        self.logger.debug(f"Processing blocks {start_height} to {current_height}")
+        self.logger.debug(f"Processing blocks {start_height} to {tip}")
 
-        for height in range(start_height, current_height + 1):
+        for height in range(start_height, tip + 1):
             try:
                 block_info = self.reference_daemon.get_block(height=height)
 
@@ -1027,8 +1083,10 @@ class SimulationMonitorAgent(BaseAgent):
                 self.transaction_stats["last_processed_height"] = height
 
             except Exception as e:
-                self.logger.warning(f"Failed to get block {height}: {e}")
-                # Don't update last_processed_height so we retry this block next time
+                self.logger.warning(f"Failed to get block {height} from {self.reference_agent_id}: {e}")
+                # Don't update last_processed_height so we retry this block
+                # next time, from a freshly picked reference daemon.
+                self.reference_daemon = None
                 break
 
         # Update total transactions in blocks count
@@ -1126,11 +1184,15 @@ class SimulationMonitorAgent(BaseAgent):
                 f.write("NETWORK STATUS:\n")
                 pending = getattr(self, '_pending_agents_count', 0)
                 total_registered = network_metrics['total_nodes'] + pending
-                f.write(f"- Online Nodes: {network_metrics['total_nodes']}/{total_registered}")
+                responding = network_metrics.get('responding_nodes', network_metrics['total_nodes'])
+                f.write(f"- Online Nodes: {responding}/{total_registered}")
                 if pending > 0:
                     f.write(f" ({pending} pending startup)\n")
                 else:
                     f.write("\n")
+                silent = network_metrics.get('non_responding_nodes', [])
+                if silent:
+                    f.write(f"- NOT RESPONDING: {len(silent)} ({', '.join(silent)})\n")
                 f.write(f"- Synchronized: {network_metrics['synced_nodes']}/{network_metrics['total_nodes']} "
                        f"({network_metrics['sync_percentage']:.1f}%)\n")
                 f.write(f"- Average Height: {network_metrics['avg_height']:.0f}\n")
@@ -1233,27 +1295,13 @@ class SimulationMonitorAgent(BaseAgent):
     def _write_transaction_status(self, f, network_metrics: Dict[str, Any]):
         """Write transaction status information."""
         f.write("TRANSACTION STATUS:\n")
-        f.write(f"- Total Pool Size: {network_metrics['total_pool_size']}\n")
+        f.write(f"- Largest Node Pool Size: {network_metrics['max_pool_size']}\n")
 
         # Write comprehensive transaction statistics
         f.write(f"- Total Transactions Created: {self.transaction_stats['total_created']}\n")
         f.write(f"- Total Transactions in Blocks: {self.transaction_stats['total_in_blocks']}\n")
         f.write(f"- Blockchain Height: {self.transaction_stats['blocks_mined']} (excluding genesis)\n")
-        f.write(f"- Nodes with Transactions: {len(self.transaction_stats['nodes_with_balance'])}\n")
-
-        # Calculate transaction metrics if we have historical data
-        if len(self.historical_data) > 1:
-            prev_data = self.historical_data[-2]
-            curr_data = self.historical_data[-1] if self.historical_data else network_metrics
-
-            prev_pool = prev_data.get("network_metrics", {}).get("total_pool_size", 0)
-            curr_pool = curr_data.get("network_metrics", {}).get("total_pool_size", 0)
-
-            # Simple transaction rate calculation
-            if prev_pool > curr_pool:
-                tx_processed = prev_pool - curr_pool
-                f.write(f"- Transactions Processed: {tx_processed}\n")
-
+        f.write(f"- Wallets with Balance: {len(self.transaction_stats['nodes_with_balance'])}\n")
         f.write(f"- Total Balance: {network_metrics['total_balance']/1e12:.6f} XMR\n")
         f.write(f"- Unlocked Balance: {network_metrics['total_unlocked_balance']/1e12:.6f} XMR\n\n")
 
@@ -1421,7 +1469,7 @@ class SimulationMonitorAgent(BaseAgent):
             # Write shutdown message to status file
             with open(self.status_file, 'a') as f:
                 f.write(f"\n=== MoneroSim Simulation Monitor Stopped ===\n")
-                f.write(f"Stopped: {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}\n")
+                f.write(f"Stopped: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} (simulated time)\n")
                 f.write(f"Total Cycles: {self.cycle_count}\n")
                 f.write("=== End Monitor Session ===\n")
                 f.flush()
@@ -1473,13 +1521,12 @@ class SimulationMonitorAgent(BaseAgent):
             "total_nodes": 0,
             "avg_sync_percentage": 0,
             "max_height": 0,
-            "total_transactions_processed": 0,
             "alert_count": 0,
             # Add comprehensive transaction statistics
             "total_blocks_mined": self.transaction_stats["blocks_mined"],
             "total_transactions_created": self.transaction_stats["total_created"],
             "total_transactions_in_blocks": self.transaction_stats["total_in_blocks"],
-            "nodes_with_transactions": len(self.transaction_stats["nodes_with_balance"]),
+            "wallets_with_balance": len(self.transaction_stats["nodes_with_balance"]),
             # Criteria are TRI-STATE: True / False / "n/a".
             # "n/a" means the criterion cannot apply to this run (e.g. transaction
             # checks on a config with no transaction workload). It is NOT a pass:
@@ -1522,9 +1569,19 @@ class SimulationMonitorAgent(BaseAgent):
                 alert_count += 1
             if metrics.get("active_miners", 0) == 0:
                 alert_count += 1
+            if metrics.get("non_responding_nodes"):
+                alert_count += 1
 
         if self.historical_data:
-            summary["total_nodes"] = self.historical_data[-1].get("network_metrics", {}).get("total_nodes", 0)
+            last = self.historical_data[-1]
+            last_metrics = last.get("network_metrics", {})
+            summary["total_nodes"] = last_metrics.get("total_nodes", 0)
+            summary["responding_nodes"] = last_metrics.get("responding_nodes", summary["total_nodes"])
+            summary["non_responding_nodes"] = last_metrics.get("non_responding_nodes", [])
+            # Every figure here is as of the last completed poll, not of the
+            # end of the run; say when that was (simulated time).
+            summary["last_poll_sim_time"] = last.get("simulation_time")
+            summary["last_poll_cycle"] = last.get("cycle")
             summary["avg_sync_percentage"] = sum(sync_percentages) / len(sync_percentages)
             summary["max_height"] = max(heights) if heights else 0
             summary["alert_count"] = alert_count

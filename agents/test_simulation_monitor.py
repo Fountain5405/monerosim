@@ -105,10 +105,10 @@ def test_constructor_records_status_file_path(shared_dir):
     assert agent.status_file == "/tmp/custom-monitor.log"
 
 
-def test_transaction_status_pool_delta_reads_nested_key(shared_dir):
-    """Pin the bug-A key path: the pool delta must read total_pool_size from
-    each historical entry's nested ``network_metrics`` block, not the entry
-    top level (which never carries it, so curr_pool was always 0)."""
+def test_transaction_status_reports_pool_and_drops_pool_delta_line(shared_dir):
+    """"Transactions Processed" was a difference of summed wallet pool counts,
+    not a processed-transaction count; it is gone. The pool line reports the
+    largest single-node pool from get_info."""
     from io import StringIO
 
     agent = SimulationMonitorAgent(
@@ -116,22 +116,20 @@ def test_transaction_status_pool_delta_reads_nested_key(shared_dir):
         shared_dir=shared_dir,
         attributes=[],
     )
-    # Two prior cycles: pool drained from 10 -> 3, i.e. 7 processed. The value
-    # lives under "network_metrics" exactly as _store_historical_data writes it.
     agent.historical_data = [
-        {"network_metrics": {"total_pool_size": 10}},
-        {"network_metrics": {"total_pool_size": 3}},
+        {"network_metrics": {"max_pool_size": 10}},
+        {"network_metrics": {"max_pool_size": 3}},
     ]
     network_metrics = {
-        "total_pool_size": 3,
+        "max_pool_size": 3,
         "total_balance": 0,
         "total_unlocked_balance": 0,
     }
     buf = StringIO()
     agent._write_transaction_status(buf, network_metrics)
     out = buf.getvalue()
-    # With the bug (top-level lookup -> curr_pool=0) this line read "10".
-    assert "Transactions Processed: 7" in out
+    assert "Transactions Processed" not in out
+    assert "Largest Node Pool Size: 3" in out
 
 
 # ---------------------------------------------------------------------------

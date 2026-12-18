@@ -47,12 +47,23 @@ def check_alerts(network_metrics: Dict[str, Any]) -> List[Dict[str, Any]]:
             "message": "No miners registered or detected"
         })
 
+    # Nodes that did not answer get_info (hung or unreachable daemon)
+    silent = network_metrics.get('non_responding_nodes', [])
+    if silent:
+        shown = ", ".join(silent[:5]) + (", ..." if len(silent) > 5 else "")
+        alerts.append({
+            "type": "node_unresponsive",
+            "severity": "critical",
+            "message": f"{len(silent)} of {network_metrics.get('total_nodes', len(silent))} "
+                       f"nodes not responding: {shown}"
+        })
+
     # Check for large transaction pool
-    if network_metrics['total_pool_size'] > 50:
+    if network_metrics.get('max_pool_size', 0) > 50:
         alerts.append({
             "type": "large_pool",
             "severity": "warning",
-            "message": f"Large transaction pool: {network_metrics['total_pool_size']} transactions"
+            "message": f"Large transaction pool: {network_metrics['max_pool_size']} transactions"
         })
 
     # Check for errors
