@@ -104,6 +104,7 @@ def test_vectorised_stubborn_matches_scalar(own):
             assert sorted(perm[int(x)] for x in nxt_s[i, e] if x >= 0) == sorted(int(x) for x in nxt_v[perm[i], e] if x >= 0)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("own", [False, True])
 def test_compact_solver_matches_dense_on_small_caps(own):
     caps = M.Caps(3, 3, 40, 10, 12)
@@ -122,6 +123,7 @@ def test_compact_solver_matches_dense_on_small_caps(own):
     assert abs(rho_dense - rho_c) < 2e-4, (rho_dense, rho_c)
 
 
+@pytest.mark.slow
 def test_enumeration_grows_with_caps():
     n_small = len(M.enumerate_keys(M.Caps(3, 3, 40, 12, 12), False))
     n_big = len(M.enumerate_keys(M.Caps(3, 3, 60, 16, 16), False))
@@ -161,6 +163,7 @@ def test_stubborn_chain_matches_capped_race_model_monte_carlo(own):
     assert abs(chain - race) < 0.004, (chain, race)
 
 
+@pytest.mark.slow
 def test_value_iteration_matches_chain_monte_carlo():
     """Compact relative VI on the stubborn chain (3/3/40/12/12, count/count)
     against a Monte Carlo of the same chain: 0.1334 vs 0.1343 on 2026-10-25.

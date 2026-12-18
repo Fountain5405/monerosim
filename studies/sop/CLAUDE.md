@@ -37,11 +37,12 @@ control box.
   `enumerate` counts the states first; 4/4 caps are 85 M states, 12.4 GB and 18 h.
 - **Cross-check:** `venv/bin/python -m studies.sop.scripts.sop_mdp_crosscheck sop|btc ...`
   (needs scipy and pymdptoolbox, which the repo venv lacks).
-- **Tests:** `venv/bin/python -m pytest -q studies/sop agents/test_selfish_miner.py agents/test_selfish_strategy.py scripts/test_selfish_matrix.py`,
-  on a lane box: `remote_test.sh <box> -q <test files>` rsyncs to `~/monerosim_rl`
+- **Tests:** `venv/bin/python -m pytest -q -m "" studies/sop agents/test_selfish_miner.py agents/test_selfish_strategy.py scripts/test_selfish_matrix.py`,
+  on a lane box: `remote_test.sh <box> -q -m "" <test files>` rsyncs to `~/monerosim_rl`
   and runs that box's venv (its rsync list predates `studies/`: see
   `studies/sop/SWITCHOVER.md`). The solver cross-check tests need scipy and
-  pymdptoolbox: lithium `~/mdpcheck/venv`.
+  pymdptoolbox: lithium `~/mdpcheck/venv`. `-m ""` keeps the tests marked
+  `slow`, which a plain run skips.
 - **Daemon:** `./setup.sh --sim-binary`, never beside running lanes.
 - **Lane drivers, pool scoring and queues:** `launch_lane.sh`,
   `rerun_cell.sh <box> <spec> <cell>` (using `run_lane.py` and `check_run.py`),

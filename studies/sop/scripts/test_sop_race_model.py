@@ -2,6 +2,8 @@
 import math
 import random
 
+import pytest
+
 from studies.sop.scripts.sop_race_model import (
     K_DEFAULT, W_DEFAULT, RaceResult, SimConfig, a1_race_to_k,
     a2_strategy2_objects, a3_strategy2_formula, binom_sf_ge, objects_per_day,
@@ -586,6 +588,7 @@ def test_simulate_results_are_pinned_across_the_step_api_refactor():
         assert _fields(simulate(_cfg_from(row))) == row[4:], row
 
 
+@pytest.mark.slow
 def test_step_api_with_stubborn_policy_equals_simulate():
     from studies.sop.scripts.sop_race_model import SopEnv, stubborn_policy
     for row in PINNED:
