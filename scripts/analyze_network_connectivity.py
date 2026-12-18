@@ -38,7 +38,7 @@ from networkx.readwrite import graphml
 # Add parent directory to path for imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from scripts.monero_verification import log_error, log_info, log_warning
-from scripts.daemon_output import _LOG_PATTERNS, _oldest_first, daemon_log_files, open_text
+from scripts.daemon_output import LOG_PATTERNS, oldest_first, daemon_log_files, open_text
 from scripts.run_dirs import RunDirNotFound, announce, daemon_log_dir, read_run_env, resolve_run_dir
 
 # Constants
@@ -266,10 +266,10 @@ class NetworkConnectivityAnalyzer:
         """A node's daemon log files, oldest first: logs_dir/monero-<id>/bitmonero.log*
         (.gz and rotated pieces included), else the run's pre-2026-11 monerod*.stdout."""
         d = self.logs_dir / f"monero-{node}"
-        files = [f for pat in _LOG_PATTERNS for f in d.glob(pat)]
+        files = [f for pat in LOG_PATTERNS for f in d.glob(pat)]
         if not files and self.run_dir is not None:
             files = daemon_log_files(self.run_dir, node)
-        return _oldest_first(files)
+        return oldest_first(files)
 
     def analyze_logs(self) -> None:
         """Analyze all log files."""

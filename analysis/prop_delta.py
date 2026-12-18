@@ -27,7 +27,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.daemon_output import _LOG_PATTERNS, _oldest_first, open_text  # noqa: E402
+from scripts.daemon_output import LOG_PATTERNS, oldest_first, open_text  # noqa: E402
 
 _EPOCH_ORDINAL = date(2000, 1, 1).toordinal()    # the simulation's day 0
 
@@ -67,7 +67,7 @@ def parse_ts(line: str):
 def detect_node(node_dir: Path):
     """Return (impl, log_paths) for a daemon_logs subdir, or (None, None).
     monerod: every piece of bitmonero.log, plain or gzipped, oldest first."""
-    pieces = _oldest_first(sorted({p for pat in _LOG_PATTERNS for p in node_dir.glob(pat)}))
+    pieces = oldest_first(sorted({p for pat in LOG_PATTERNS for p in node_dir.glob(pat)}))
     if pieces:
         return "monerod", pieces
     for entry in sorted(node_dir.iterdir()):

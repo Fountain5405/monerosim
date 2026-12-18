@@ -14,7 +14,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agents.shared_records import iter_records
 from agents.simulation_monitor.log_parser import is_local_block_thread
-from scripts.daemon_output import _LOG_PATTERNS, _oldest_first, daemon_hosts, daemon_log_files, open_text
+from scripts.daemon_output import LOG_PATTERNS, oldest_first, daemon_hosts, daemon_log_files, open_text
 from scripts.monero_verification import log_info
 from scripts.run_dirs import RunDirNotFound, announce, daemon_log_dir, resolve_run_dir
 
@@ -205,12 +205,12 @@ def find_host_logs(log_path: Path, run_dir: Path = None) -> Dict[str, List[Path]
     monerod*.stdout files); otherwise log_path/monero-<host>/bitmonero.log*,
     .gz and rotated pieces included."""
     if run_dir is not None:
-        return {h: _oldest_first(daemon_log_files(run_dir, h)) for h in daemon_hosts(run_dir, '*')}
+        return {h: oldest_first(daemon_log_files(run_dir, h)) for h in daemon_hosts(run_dir, '*')}
     found = {}
     for d in sorted(log_path.glob('monero-*')):
-        files = [f for pat in _LOG_PATTERNS for f in d.glob(pat)]
+        files = [f for pat in LOG_PATTERNS for f in d.glob(pat)]
         if files:
-            found[d.name[len('monero-'):]] = _oldest_first(files)
+            found[d.name[len('monero-'):]] = oldest_first(files)
     return found
 
 

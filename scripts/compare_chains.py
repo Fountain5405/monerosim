@@ -30,7 +30,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.daemon_output import _LOG_PATTERNS, _oldest_first, open_text  # noqa: E402
+from scripts.daemon_output import LOG_PATTERNS, oldest_first, open_text  # noqa: E402
 
 ADDED = "+++++ BLOCK SUCCESSFULLY ADDED"
 ID_RE = re.compile(r"\bid:\s*<?([0-9a-f]{64})>?")
@@ -72,7 +72,7 @@ def node_logs(run: Path, node: str) -> list[Path]:
     """Every log piece of <run>/daemon_logs/<node>, oldest first: rotated
     bitmonero.log-* pieces, then bitmonero.log, each plain or .gz."""
     d = run / "daemon_logs" / node
-    return _oldest_first(sorted({p for pat in _LOG_PATTERNS for p in d.glob(pat)}))
+    return oldest_first(sorted({p for pat in LOG_PATTERNS for p in d.glob(pat)}))
 
 
 def daemon_nodes(run: Path) -> list[str]:

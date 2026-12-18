@@ -34,7 +34,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.daemon_output import _oldest_first, daemon_log_files, open_text  # noqa: E402
+from scripts.daemon_output import oldest_first, daemon_log_files, open_text  # noqa: E402
 
 RE_LINE = re.compile(r"^(?P<ts>\S+ \S+)\t\s*(?P<tag>\[[^\]]*\]|\S+)\t")
 RE_ID = re.compile(r"\tid:\t<([0-9a-f]+)>")
@@ -50,7 +50,7 @@ def daemon_log_text(run_dir, node: str):
     if not files:
         return None
     parts = []
-    for f in _oldest_first(files):
+    for f in oldest_first(files):
         with open_text(f) as fh:
             t = fh.read()
         parts.append(t if t.endswith("\n") or not t else t + "\n")

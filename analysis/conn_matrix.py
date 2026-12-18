@@ -33,7 +33,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.daemon_output import _LOG_PATTERNS, _oldest_first  # noqa: E402
+from scripts.daemon_output import LOG_PATTERNS, oldest_first  # noqa: E402
 
 IP = r"[0-9]{1,3}(?:\.[0-9]{1,3}){3}"
 
@@ -115,7 +115,7 @@ def detect_impl_and_logs(node_dir):
     """(impl, log_paths) for one daemon_logs subdir. monerod writes bitmonero.log
     (plain, gzipped, or rotated into bitmonero.log-* pieces): every piece, oldest
     first. cuprate writes a date-named file; mirrors analysis/prop_delta.py:detect_node."""
-    pieces = _oldest_first(sorted({p for pat in _LOG_PATTERNS for p in node_dir.glob(pat)}))
+    pieces = oldest_first(sorted({p for pat in LOG_PATTERNS for p in node_dir.glob(pat)}))
     if pieces:
         return "monerod", pieces
     cands = sorted(e for e in node_dir.iterdir() if e.is_file())

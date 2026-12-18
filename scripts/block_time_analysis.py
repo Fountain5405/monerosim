@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.daemon_output import _oldest_first, daemon_log_files, open_text  # noqa: E402
+from scripts.daemon_output import oldest_first, daemon_log_files, open_text  # noqa: E402
 
 TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+)")
 HEIGHT_RE = re.compile(r"HEIGHT (\d+), difficulty:\s+(\d+)")
@@ -49,7 +49,7 @@ def find_miner_log(archive_dir: Path) -> list[Path] | None:
     candidates = (sorted(daemon_logs.glob("monero-miner-*")) + sorted(daemon_logs.glob("monero-honest-*"))
                   + sorted(daemon_logs.glob("monero-*")))
     for c in candidates:
-        files = _oldest_first(daemon_log_files(archive_dir, c.name[len("monero-"):]))
+        files = oldest_first(daemon_log_files(archive_dir, c.name[len("monero-"):]))
         if any(f.stat().st_size > 0 for f in files):
             return files
     return None

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from scripts.run_dirs import daemon_log_dir
 
-_LOG_PATTERNS = ("bitmonero.log", "bitmonero.log.gz", "bitmonero.log-*")
+LOG_PATTERNS = ("bitmonero.log", "bitmonero.log.gz", "bitmonero.log-*")
 
 
 def _old_stdout(run_dir: Path, host: str) -> set[Path]:
@@ -42,7 +42,7 @@ def daemon_log_files(run_dir: Path, host: str) -> list[Path]:
     log_root = daemon_log_dir(run_dir)
     found = set()
     if log_root is not None:
-        found = {p for pat in _LOG_PATTERNS
+        found = {p for pat in LOG_PATTERNS
                  for p in (log_root / f"monero-{host}").glob(pat)}
     return sorted(found or _old_stdout(run_dir, host))
 
@@ -68,11 +68,16 @@ def open_text(path: Path):
     return open(path, errors="replace")
 
 
-def _oldest_first(files: list[Path]) -> list[Path]:
+def oldest_first(files: list[Path]) -> list[Path]:
     """Rotated logs (bitmonero.log-<time>, which sort by time) before the
     current bitmonero.log; old stdout files in name order."""
     return sorted(files, key=lambda p: (p.name in ("bitmonero.log", "bitmonero.log.gz"), p.name))
 
+
+
+# Old private names, kept for any outside importer.
+_LOG_PATTERNS = LOG_PATTERNS
+_oldest_first = oldest_first
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m scripts.daemon_output",
@@ -96,7 +101,7 @@ def main(argv=None) -> int:
     if not files:
         print(f"no daemon logs for {a.host} under {a.run_dir}", file=sys.stderr)
         return 1
-    for f in _oldest_first(files):
+    for f in oldest_first(files):
         with open_text(f) as fh:
             shutil.copyfileobj(fh, sys.stdout)
     return 0
