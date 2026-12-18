@@ -66,24 +66,28 @@ shell tests and a quickstart smoke run (19/19, run 20261218_214721_quickstart).
 
 | ID | Finding | Sev | Status |
 |---|---|---|---|
-| MEAS-1 | tx-analyzer "time to reach all nodes" measures the last duplicate receipt (36 s mean vs 5 s) | P0 | open |
-| MEAS-2 | tx-analyzer confirmation delay negative: fluffy-block height is one above the block | P0 | open |
-| MEAS-3 | tx-analyzer counts script-only agents as nodes and the distributor as a miner (also TD-5) | P0 | open |
-| RUN-1 | Wizard "Rust analysis" joins the chosen run's logs with the newest run's registry | P0 | open |
-| MEAS-8 | Monitor credits every miner with 0 blocks (also AGT-1) | P0 | open |
-| MEAS-4 | analyze_success_criteria.py prints FAILURE for a clean run (repair) | P1 | open |
-| MEAS-5 | analyze_network_connectivity.py analyses an empty network and exits 0 (repair) | P1 | open |
-| MEAS-6 | smoke_assertions.py passes on missing data | P1 | open |
-| MEAS-7 | Monitor cannot see a daemon that stopped answering (monitor part of AGT-4) | P1 | open |
-| MEAS-9 | tx-analyzer network-graph: false outbound-limit alarm, survivor-biased durations, doubled counts | P2 | open |
-| MEAS-10 | Readers that open only bitmonero.log fail on compressed or rotated logs | P2 | open |
-| MEAS-11 | compare_determinism.py can never report MATCH (repair) | P2 | open |
-| MEAS-12 | analysis/prop_delta.py latencies wrap at simulated midnight | P2 | open |
-| TD-11 | Smoke baselines would pass a 40% regression | P2 | open |
-| AGT-7 | Monitor asks for a block past the tip every cycle; its reference daemon never changes | P2 | open |
-| AGT-10 | Monitor status fields mean something other than their labels | P2 | open |
-| MEAS-13 | summary.txt "final" figures up to one poll interval stale | P3 | open |
-| MEAS-14 | Comparison and check tools succeed on degenerate input | P3 | open |
+| MEAS-1 | tx-analyzer "time to reach all nodes" measures the last duplicate receipt (36 s mean vs 5 s) | P0 | fixed 109e3c63 |
+| MEAS-2 | tx-analyzer confirmation delay negative: fluffy-block height is one above the block | P0 | fixed b238bf27, 8038943e |
+| MEAS-3 | tx-analyzer counts script-only agents as nodes and the distributor as a miner (also TD-5) | P0 | fixed c29860e6 |
+| RUN-1 | Wizard "Rust analysis" joins the chosen run's logs with the newest run's registry | P0 | fixed d11d3da7 |
+| MEAS-8 | Monitor credits every miner with 0 blocks (also AGT-1) | P0 | fixed 71a99f1b, a21b7b53 |
+| MEAS-4 | analyze_success_criteria.py prints FAILURE for a clean run (repair) | P1 | fixed 25c0f74a |
+| MEAS-5 | analyze_network_connectivity.py analyses an empty network and exits 0 (repair) | P1 | fixed 1aebcb04 |
+| MEAS-6 | smoke_assertions.py passes on missing data | P1 | fixed f67009a4 |
+| MEAS-7 | Monitor cannot see a daemon that stopped answering (monitor part of AGT-4) | P1 | fixed 71a99f1b, 21b9ba44 |
+| MEAS-9 | tx-analyzer network-graph: false outbound-limit alarm, survivor-biased durations, doubled counts | P2 | fixed ea69cd3a |
+| MEAS-10 | Readers that open only bitmonero.log fail on compressed or rotated logs | P2 | fixed (7 commits: `git log --grep MEAS-10`) |
+| MEAS-11 | compare_determinism.py can never report MATCH (repair) | P2 | fixed 25c0f74a |
+| MEAS-12 | analysis/prop_delta.py latencies wrap at simulated midnight | P2 | fixed 752fbbab |
+| TD-11 | Smoke baselines would pass a 40% regression | P2 | fixed 514fa32d |
+| AGT-7 | Monitor asks for a block past the tip every cycle; its reference daemon never changes | P2 | fixed 71a99f1b |
+| AGT-10 | Monitor status fields mean something other than their labels | P2 | fixed 71a99f1b, 21b9ba44 |
+| MEAS-13 | summary.txt "final" figures up to one poll interval stale | P3 | labels fixed 21b9ba44; final poll moved to batch 3 (GEN-15) |
+| MEAS-14 | Comparison and check tools succeed on degenerate input | P3 | fixed 16017eb0, d6e271aa |
+
+Batch 2 merged to main on 2026-12-18 after cargo test (247 passed), pytest (1448 passed, now including
+analysis/) and a quickstart smoke run (20/20, run 20261218_234238_quickstart). That run showed per-miner
+block attribution working (178 blocks), 15/15 nodes online and no failed block fetches.
 
 ### Batch 3: generator (changes generated output for affected configs only)
 
@@ -102,7 +106,7 @@ shell tests and a quickstart smoke run (19/19, run 20261218_214721_quickstart).
 | GEN-12 | Agent attributes written unquoted into the bash wrapper scripts | P2 | open |
 | GEN-13 | `native_preemption` auto rule applies only to scenario expansion (also TD-3) | P2 | open |
 | RUN-10 | Python helpers read configs as YAML 1.1, the generator as YAML 1.2 (`off` becomes false) | P2 | open |
-| GEN-15 | Dead plumbing (`--stop-time`, unused parameters, a validation message with no effect) | P3 | open |
+| GEN-15 | Dead plumbing (`--stop-time`, unused parameters, a validation message with no effect); pass the stop time to the monitor so it polls once more before the end (rest of MEAS-13) | P3 | open |
 
 ### Batch 4: runner
 
@@ -134,7 +138,7 @@ shell tests and a quickstart smoke run (19/19, run 20261218_214721_quickstart).
 | AGT-9 | `round_robin` daemon selection always returns the first public node | P2 | open |
 | AGT-11 | Distributor funding cycle starves recipients or stalls on one wallet | P2 | open |
 | TD-6 | Docs give `/tmp/monerosim_shared` and `/tmp/monero-*` as standalone defaults | P2 | open |
-| TD-8 | 99 tests under analysis/ never collected; two files break collection | P2 | open |
+| TD-8 | 99 tests under analysis/ never collected; two files break collection | P2 | fixed fb9bdcb0 (in batch 2) |
 | TD-9 | Nine hermetic shell tests are in no check command | P2 | open |
 | TD-10 | Documented features with no test, reachability firewall first | P2 | open |
 | AGT-12 | Study agents in core use the unseeded global RNG | P3 | open |
@@ -142,6 +146,16 @@ shell tests and a quickstart smoke run (19/19, run 20261218_214721_quickstart).
 | AGT-14 | Dead and drifted agent code | P3 | open |
 | TD-12 | Tests tied to machine state; slow study tests not marked slow | P3 | open |
 | TD-13 | Smaller stale statements in current docs (and GEN-15's doc items) | P3 | open |
+
+### Found while fixing batch 2
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| AGT-15 | The monitor credits each height to the first miner it polls; forks and fast native mining undercount per-miner blocks | P2 | open |
+| MEAS-15 | analysis/topology_metrics.py still opens a single log path (no rotated or .gz pieces) | P3 | open |
+| MEAS-16 | A log rotation between an ADDED line and its HEIGHT line loses that block in tx-analyzer's parser | P3 | open |
+| MEAS-17 | analyze_network_connectivity.py's "Topology Comparison" compares the whole GML with the run's nodes, so its counts mean little | P3 | open |
+| TD-14 | CONTRIBUTING.md's "~86 assertions across 9 agent modules" is stale | P3 | open |
 
 ### After batches 3 and 4: structural refactors
 
