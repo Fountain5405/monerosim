@@ -1,0 +1,1 @@
+2000-01-01 23:59:59.900	[P2P1]	INFO	net.p2p.msg	x.inl:621	[1.0.0.1:1 INC] Received NOTIFY_NEW_FLUFFY_BLOCK <abababababababababababababababababababababababababababababababab> (height 5, 0 txes)

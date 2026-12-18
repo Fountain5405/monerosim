@@ -1,0 +1,3 @@
+2000-01-01 00:06:26.386	[P2P8]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:621	[2.0.0.10:18080 OUT] [2.0.0.10:18080 OUT] Received NOTIFY_NEW_FLUFFY_BLOCK <e4e5efffc9af502bdeff18f761849a5380ba8beeb536f0de8db2d2be0b8895d9> (height 2, 0 txes)
+2000-01-01 00:06:26.386	[P2P3]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:621	[192.99.8.110:18080 OUT] [192.99.8.110:18080 OUT] Received NOTIFY_NEW_FLUFFY_BLOCK <e4e5efffc9af502bdeff18f761849a5380ba8beeb536f0de8db2d2be0b8895d9> (height 2, 0 txes)
+2000-01-01 01:25:39.932	[P2P7]	INFO	net.p2p.traffic	contrib/epee/include/net/levin_protocol_handler_async.h:56	[177.0.0.10:10004 INC] 10 bytes received for category command-1003 initiated by peer

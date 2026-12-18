@@ -23,12 +23,18 @@ import argparse
 import csv
 import re
 import sys
+from datetime import date
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.daemon_output import _LOG_PATTERNS, _oldest_first, open_text  # noqa: E402
+
+_EPOCH_ORDINAL = date(2000, 1, 1).toordinal()    # the simulation's day 0
 
 # --- log-line patterns --------------------------------------------------
 
 _HASH = r"[0-9a-f]{64}"
-TS_RE = re.compile(r"(\d{2}):(\d{2}):(\d{2})\.(\d+)")
+TS_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})\.(\d+)")
 
 MONEROD_BLOCK_RE = re.compile(r"Received NOTIFY_NEW_FLUFFY_BLOCK <(" + _HASH + ")>")
 MONEROD_TX_RE = re.compile(r"Including transaction <(" + _HASH + ")>")
@@ -41,35 +47,43 @@ CUPRATE_TX_RE = re.compile(r'tx(?:_id)?="(' + _HASH + ')"')
 
 
 def parse_ts(line: str):
-    """Seconds-of-day from a line's leading timestamp.
+    """Simulated seconds since 2000-01-01 00:00:00 of a line's leading timestamp.
 
     Handles both monerod ("2000-01-01 HH:MM:SS.mmm") and cuprate
-    ("2000-01-01THH:MM:SS.ffffffZ") by regex-extracting HH:MM:SS.frac from
-    the first ~40 chars; frac is normalized by its own digit count so it
-    doesn't matter whether it's milli- or micro-seconds. Returns None if no
-    timestamp is found.
+    ("2000-01-01THH:MM:SS.ffffffZ") by regex-extracting the date and
+    HH:MM:SS.frac from the first ~40 chars; frac is normalized by its own digit
+    count so it doesn't matter whether it's milli- or micro-seconds. The date
+    counts: a run longer than a simulated day must not wrap its latencies at
+    midnight. Returns None if no timestamp is found.
     """
     m = TS_RE.search(line[:40])
     if not m:
         return None
-    hh, mm, ss, frac = m.groups()
-    return int(hh) * 3600 + int(mm) * 60 + int(ss) + int(frac) / 10 ** len(frac)
+    y, mo, d, hh, mm, ss, frac = m.groups()
+    days = date(int(y), int(mo), int(d)).toordinal() - _EPOCH_ORDINAL
+    return days * 86400 + int(hh) * 3600 + int(mm) * 60 + int(ss) + int(frac) / 10 ** len(frac)
 
 
 def detect_node(node_dir: Path):
-    """Return (impl, log_path) for a daemon_logs subdir, or (None, None)."""
-    bitmonero = node_dir / "bitmonero.log"
-    if bitmonero.is_file():
-        return "monerod", bitmonero
+    """Return (impl, log_paths) for a daemon_logs subdir, or (None, None).
+    monerod: every piece of bitmonero.log, plain or gzipped, oldest first."""
+    pieces = _oldest_first(sorted({p for pat in _LOG_PATTERNS for p in node_dir.glob(pat)}))
+    if pieces:
+        return "monerod", pieces
     for entry in sorted(node_dir.iterdir()):
         if entry.is_file():
-            return "cuprate", entry
+            return "cuprate", [entry]
     return None, None
 
 
-def iter_events(impl: str, log_path: Path):
-    """Yield (event, hash, ts) for one node's log file."""
-    with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+def iter_events(impl: str, log_paths: list[Path]):
+    """Yield (event, hash, ts) for one node's log files, oldest first."""
+    for log_path in log_paths:
+        yield from _iter_file_events(impl, log_path)
+
+
+def _iter_file_events(impl: str, log_path: Path):
+    with open_text(log_path) as f:
         if impl == "monerod":
             for line in f:
                 if "NOTIFY_NEW_FLUFFY_BLOCK" in line:
@@ -169,14 +183,14 @@ def analyze_run(daemon_logs_dir) -> dict:
     for node_dir in sorted(root.iterdir()):
         if not node_dir.is_dir():
             continue
-        impl, log_path = detect_node(node_dir)
+        impl, log_paths = detect_node(node_dir)
         if impl is None:
             skipped.append(node_dir.name)
             continue
         node = node_dir.name
         node_impl[node] = impl
         node_counts[impl] += 1
-        for event, h, ts in iter_events(impl, log_path):
+        for event, h, ts in iter_events(impl, log_paths):
             slot = observations[event].setdefault(h, {})
             prev = slot.get(node)
             if prev is None or ts < prev:
