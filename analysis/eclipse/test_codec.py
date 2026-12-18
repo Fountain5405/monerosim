@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
+import os
 import struct
 import sys
-sys.path.insert(0, "/home/lever65/monerosim_work/monerosim/.claude/worktrees/v0.3.1")
+# Repository root (analysis/eclipse/ -> ../..), so `agents` imports from this checkout.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from agents import levin_lib as L
 
 

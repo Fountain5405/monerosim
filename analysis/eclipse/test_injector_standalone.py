@@ -7,16 +7,18 @@ graylist. Run from the worktree root with ./venv/bin/python.
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
-WORKTREE = "/home/lever65/monerosim_work/monerosim/.claude/worktrees/v0.3.1"
+# Repository root (analysis/eclipse/ -> ../..).
+WORKTREE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, WORKTREE)
 from agents import levin_lib as L  # noqa: E402
 from agents import eclipse_injector as EI  # noqa: E402
 
-MONEROD = "/home/lever65/.monerosim/bin/monerod-sim"
-SCRATCH = "/tmp/claude-1006/-home-lever65-monerosim-work-monerosim/e9d9c24f-f881-46d0-9095-c61aabf017f3/scratchpad/inj_test"
+MONEROD = os.path.expanduser("~/.monerosim/bin/monerod-sim")
+SCRATCH = os.environ.get("INJ_TEST_SCRATCH", os.path.join(tempfile.gettempdir(), "monerosim_inj_test"))
 P2P, RPC, INJ = 48080, 48081, 49080
 INJECT = [("181.0.0.10", 18080), ("105.0.0.10", 18080), ("121.0.0.10", 18080),
           ("7.0.0.10", 18080), ("31.0.0.10", 18080), ("36.0.0.10", 18080)]
