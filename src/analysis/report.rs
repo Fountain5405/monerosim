@@ -45,7 +45,10 @@ pub fn generate_text_report(report: &FullAnalysisReport, output_path: &Path) -> 
         "Transactions: {}",
         report.metadata.total_transactions
     ));
-    lines.push(format!("Blocks: {}", report.metadata.total_blocks));
+    lines.push(format!(
+        "Blocks with transactions: {}",
+        report.metadata.total_blocks
+    ));
     lines.push(String::new());
 
     // Spy Node Analysis
@@ -175,6 +178,12 @@ pub fn generate_text_report(report: &FullAnalysisReport, output_path: &Path) -> 
                 res.connectivity.isolated_nodes.join(", ")
             ));
         }
+        if !res.connectivity.nodes_without_log.is_empty() {
+            lines.push(format!(
+                "  No log (not analysed): {}",
+                res.connectivity.nodes_without_log.join(", ")
+            ));
+        }
         lines.push(String::new());
 
         lines.push("Centralization Metrics:".to_string());
@@ -238,7 +247,7 @@ pub fn print_summary(report: &FullAnalysisReport) {
     println!("\n=== TRANSACTION ROUTING ANALYSIS SUMMARY ===\n");
     println!("Nodes: {}", report.metadata.total_nodes);
     println!("Transactions: {}", report.metadata.total_transactions);
-    println!("Blocks: {}", report.metadata.total_blocks);
+    println!("Blocks with transactions: {}", report.metadata.total_blocks);
 
     if let Some(ref spy) = report.spy_node_analysis {
         println!("\nSpy Node Vulnerability:");
@@ -257,6 +266,21 @@ pub fn print_summary(report: &FullAnalysisReport) {
         println!("  Average: {:.1}ms", prop.average_propagation_ms);
         println!("  Median: {:.1}ms", prop.median_propagation_ms);
         println!("  P95: {:.1}ms", prop.p95_propagation_ms);
+        println!(
+            "  Avg confirmation delay: {:.1}s",
+            prop.average_confirmation_delay_sec
+        );
+        let coverage: Vec<f64> = prop
+            .per_tx_analysis
+            .iter()
+            .map(|a| a.propagation_coverage)
+            .collect();
+        if !coverage.is_empty() {
+            println!(
+                "  Avg coverage: {:.3}",
+                coverage.iter().sum::<f64>() / coverage.len() as f64
+            );
+        }
     }
 
     if let Some(ref res) = report.resilience_analysis {

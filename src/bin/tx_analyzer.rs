@@ -219,12 +219,20 @@ fn main() -> Result<()> {
 
     // Load data sources
     log::info!("Loading data from {}...", shared_dir.display());
-    let agents = load_agent_registry(&shared_dir)?;
+    let all_agents = load_agent_registry(&shared_dir)?;
+    // The network's nodes are the agents that run a daemon; script-only agents
+    // (miner-distributor, simulation-monitor) are not nodes.
+    let agents: Vec<AnalysisAgentInfo> = all_agents
+        .iter()
+        .filter(|a| a.has_daemon)
+        .cloned()
+        .collect();
     let transactions = load_transactions(&shared_dir)?;
     let blocks = load_blocks(&shared_dir)?;
 
     log::info!(
-        "Loaded {} agents, {} transactions, {} blocks",
+        "Loaded {} agents ({} with a daemon), {} transactions, {} blocks",
+        all_agents.len(),
         agents.len(),
         transactions.len(),
         blocks.len()
@@ -358,8 +366,12 @@ fn main() -> Result<()> {
             analysis::report::print_summary(&report);
         }
         Commands::Propagation { detailed } => {
-            let mut prop_report =
-                analysis::analyze_propagation(&transactions, &blocks, &log_data, agents.len());
+            let mut prop_report = analysis::analyze_propagation(
+                &transactions,
+                &blocks,
+                &log_data,
+                nodes_with_logs(&agents, &log_data),
+            );
 
             if !detailed {
                 prop_report.per_tx_analysis.clear();
@@ -417,24 +429,25 @@ fn main() -> Result<()> {
             println!("Data directory: {}", cli.data_dir.display());
             println!("Shared directory: {}", shared_dir.display());
             println!();
-            println!("Agents: {}", agents.len());
+            println!("Agents: {}", all_agents.len());
+            println!("  Daemon nodes: {}", agents.len());
             println!(
                 "  Miners: {}",
-                agents
-                    .iter()
-                    .filter(|a| a.script_type.contains("miner"))
-                    .count()
+                all_agents.iter().filter(|a| a.is_miner).count()
             );
             println!(
                 "  Users: {}",
-                agents
+                all_agents
                     .iter()
                     .filter(|a| a.script_type.contains("user"))
                     .count()
             );
             println!();
             println!("Transactions: {}", transactions.len());
-            println!("Blocks: {}", blocks.len());
+            println!("Blocks with transactions: {}", blocks.len());
+            if let Some(height) = chain_height(&log_data) {
+                println!("Chain height: {}", height);
+            }
             println!();
             println!("Log data parsed: {} nodes", log_data.len());
             let total_tx_obs: usize = log_data.values().map(|d| d.tx_observations.len()).sum();
@@ -1767,7 +1780,7 @@ fn run_full_analysis(
             transactions,
             blocks,
             log_data,
-            agents.len(),
+            nodes_with_logs(agents, log_data),
         ))
     } else {
         None
@@ -1802,6 +1815,30 @@ fn run_full_analysis(
     Ok(())
 }
 
+/// Number of daemon nodes whose log was parsed. Propagation coverage is
+/// measured against these: a node without a parsed log (cuprated, an
+/// unarchived log) cannot contribute an observation.
+fn nodes_with_logs(
+    agents: &[AnalysisAgentInfo],
+    log_data: &std::collections::HashMap<String, NodeLogData>,
+) -> usize {
+    agents
+        .iter()
+        .filter(|a| log_data.contains_key(&a.id))
+        .count()
+}
+
+/// Highest block height any daemon logged as added ("HEIGHT N, difficulty"),
+/// if any log shows one.
+fn chain_height(log_data: &std::collections::HashMap<String, NodeLogData>) -> Option<u64> {
+    log_data
+        .values()
+        .flat_map(|d| d.block_observations.iter())
+        .filter(|o| o.is_local)
+        .map(|o| o.height)
+        .max()
+}
+
 fn create_metadata(
     data_dir: &PathBuf,
     agents: &[AnalysisAgentInfo],
@@ -1817,6 +1854,42 @@ fn create_metadata(
     }
 }
 
+/// One registry entry -> `AnalysisAgentInfo`. A daemon is what makes an agent
+/// a network node: the registry's `daemon` flag, else the presence of a
+/// `daemon_rpc_port`/`rpc_port`, else (legacy registries that record neither)
+/// assumed. Miners are the registry's `is_miner` attribute (a string or a
+/// bool); only a registry with no attributes at all falls back to the script
+/// name, never matching `miner_distributor`.
+fn agent_from_registry(id: &str, value: &serde_json::Value) -> AnalysisAgentInfo {
+    let text = |key: &str| value.get(key).and_then(|v| v.as_str());
+    let port = value
+        .get("daemon_rpc_port")
+        .or_else(|| value.get("rpc_port"))
+        .and_then(|v| v.as_u64());
+    let script_type = text("user_script")
+        .or_else(|| text("script_type"))
+        .unwrap_or("")
+        .to_string();
+    let has_daemon = value
+        .get("daemon")
+        .and_then(|v| v.as_bool())
+        .unwrap_or_else(|| port.is_some() || value.get("daemon").is_none());
+    let is_miner = match value.get("attributes").and_then(|a| a.get("is_miner")) {
+        Some(serde_json::Value::Bool(b)) => *b,
+        Some(v) => v.as_str() == Some("true"),
+        None => script_type.contains("miner") && !script_type.contains("distributor"),
+    };
+    AnalysisAgentInfo {
+        id: id.to_string(),
+        ip_addr: text("ip_addr").unwrap_or("").to_string(),
+        rpc_port: port.unwrap_or(18081) as u16,
+        script_type,
+        wallet_address: text("wallet_address").map(|s| s.to_string()),
+        has_daemon,
+        is_miner,
+    }
+}
+
 fn load_agent_registry(shared_dir: &PathBuf) -> Result<Vec<AnalysisAgentInfo>> {
     let path = shared_dir.join("agent_registry.json");
     let content = fs::read_to_string(&path)
@@ -1826,81 +1899,20 @@ fn load_agent_registry(shared_dir: &PathBuf) -> Result<Vec<AnalysisAgentInfo>> {
     let json: serde_json::Value =
         serde_json::from_str(&content).context("Failed to parse agent registry JSON")?;
 
-    let mut agents = Vec::new();
-
-    // Handle format with "agents" array
+    // Format with an "agents" array, else a map of agent_id -> agent_info
     if let Some(agents_array) = json.get("agents").and_then(|v| v.as_array()) {
-        for value in agents_array {
-            let id = value
-                .get("id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let ip_addr = value
-                .get("ip_addr")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let rpc_port = value
-                .get("daemon_rpc_port")
-                .or_else(|| value.get("rpc_port"))
-                .and_then(|v| v.as_u64())
-                .unwrap_or(18081) as u16;
-            let script_type = value
-                .get("user_script")
-                .or_else(|| value.get("script_type"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let wallet_address = value
-                .get("wallet_address")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-
-            agents.push(AnalysisAgentInfo {
-                id,
-                ip_addr,
-                rpc_port,
-                script_type,
-                wallet_address,
-            });
-        }
+        Ok(agents_array
+            .iter()
+            .map(|v| agent_from_registry(v.get("id").and_then(|v| v.as_str()).unwrap_or(""), v))
+            .collect())
+    } else if let Some(obj) = json.as_object() {
+        Ok(obj
+            .iter()
+            .map(|(id, v)| agent_from_registry(id, v))
+            .collect())
+    } else {
+        Ok(Vec::new())
     }
-    // Handle format as map of agent_id -> agent_info
-    else if let Some(obj) = json.as_object() {
-        for (id, value) in obj {
-            let ip_addr = value
-                .get("ip_addr")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let rpc_port = value
-                .get("daemon_rpc_port")
-                .or_else(|| value.get("rpc_port"))
-                .and_then(|v| v.as_u64())
-                .unwrap_or(18081) as u16;
-            let script_type = value
-                .get("user_script")
-                .or_else(|| value.get("script_type"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let wallet_address = value
-                .get("wallet_address")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-
-            agents.push(AnalysisAgentInfo {
-                id: id.clone(),
-                ip_addr,
-                rpc_port,
-                script_type,
-                wallet_address,
-            });
-        }
-    }
-
-    Ok(agents)
 }
 
 /// Sort key `(timestamp, writer_id, seq)` for per-writer JSONL records, so
@@ -1908,7 +1920,10 @@ fn load_agent_registry(shared_dir: &PathBuf) -> Result<Vec<AnalysisAgentInfo>> {
 /// global order (see the per-writer JSONL transaction log design doc).
 fn transaction_sort_key(value: &serde_json::Value) -> (f64, String, u64) {
     (
-        value.get("timestamp").and_then(|v| v.as_f64()).unwrap_or(0.0),
+        value
+            .get("timestamp")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0),
         value
             .get("writer_id")
             .and_then(|v| v.as_str())
@@ -2228,5 +2243,36 @@ mod load_transactions_tests {
 
         let hashes: Vec<&str> = transactions.iter().map(|t| t.tx_hash.as_str()).collect();
         assert_eq!(hashes, vec!["h1", "h0"]);
+    }
+
+    /// MEAS-3: only agents that run a daemon are nodes; miners come from the
+    /// registry's `is_miner` attribute (the distributor's script name contains
+    /// "miner" but it is not one). Real registry entries from the quickstart run.
+    #[test]
+    fn registry_marks_daemon_nodes_and_miners() {
+        let shared =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/A/run/transaction_registry");
+        let agents = load_agent_registry(&shared).unwrap();
+        let by_id = |id: &str| agents.iter().find(|a| a.id == id).unwrap();
+
+        assert!(by_id("miner-001").has_daemon && by_id("miner-001").is_miner);
+        assert!(by_id("user-01").has_daemon && !by_id("user-01").is_miner);
+        // a daemon-only host with no user script
+        assert!(by_id("relay-001").has_daemon && !by_id("relay-001").is_miner);
+        let distributor = by_id("miner-distributor");
+        assert!(!distributor.has_daemon && !distributor.is_miner);
+        assert_eq!(agents.iter().filter(|a| a.has_daemon).count(), 4);
+    }
+
+    #[test]
+    fn registry_daemon_port_marks_daemon_when_no_daemon_flag() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"{"id":"x","ip_addr":"1.2.3.4","daemon_rpc_port":18081,"user_script":"agents.autonomous_miner"}"#,
+        )
+        .unwrap();
+        let a = agent_from_registry("x", &v);
+        assert!(a.has_daemon);
+        // no attributes at all: fall back to the script name
+        assert!(a.is_miner);
     }
 }

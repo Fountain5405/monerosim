@@ -1,0 +1,89 @@
+//! End-to-end test: run the `tx-analyzer` binary on a small committed run
+//! (tests/fixtures/A/run: real log excerpts of miner-001, user-01 and user-02,
+//! a registry with a fourth daemon that has no log and a script-only agent)
+//! and pin the headline numbers.
+//!
+//! Hand values for the fixture's one transaction (aed06186..., created at
+//! 02:33:07.886): first receipts at 02:33:08.086 (miner-001), 02:33:10.316
+//! (user-01) and 02:33:12.276 (user-02), so it reached all three nodes
+//! 4190 ms after the first one (the last duplicate relay, 02:33:13.536, would
+//! make it 5450 ms); block 76 including it was first added at 02:34:51.964,
+//! 104.078 s after creation.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn fixture_run() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/A/run")
+}
+
+fn run(out_dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_tx-analyzer"))
+        .current_dir(out_dir)
+        .env_remove("MONEROSIM_RUN_DIR")
+        .env_remove("MONEROSIM_SHARED_DIR")
+        .env_remove("MONEROSIM_DAEMON_DATA_DIR")
+        .env_remove("MONEROSIM_ARCHIVE_BASE")
+        .arg("--no-cache")
+        .arg("--run-dir")
+        .arg(fixture_run())
+        .arg("-o")
+        .arg(out_dir.join("out"))
+        .args(args)
+        .output()
+        .expect("run tx-analyzer")
+}
+
+fn stdout(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+#[test]
+fn full_pins_propagation_confirmation_and_node_set() {
+    let tmp = tempfile::tempdir().unwrap();
+    let o = run(tmp.path(), &["full"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(tmp.path().join("out/full_report.json")).unwrap())
+            .unwrap();
+    let prop = &report["propagation_analysis"];
+    let tx = &prop["per_tx_analysis"][0];
+
+    // MEAS-1: first receipt per node, not the last duplicate relay
+    assert!((prop["average_propagation_ms"].as_f64().unwrap() - 4190.0).abs() < 0.5);
+    assert!((prop["median_propagation_ms"].as_f64().unwrap() - 4190.0).abs() < 0.5);
+    assert!((tx["median_propagation_ms"].as_f64().unwrap() - 2230.0).abs() < 0.5);
+    // MEAS-2: delay to the block that includes the tx, positive
+    let delay = tx["confirmation_delay_sec"].as_f64().unwrap();
+    assert!((delay - 104.078).abs() < 0.01, "delay {delay}");
+    // MEAS-3: coverage over the nodes that have a log; relay-001 has none and
+    // miner-distributor runs no daemon
+    assert_eq!(tx["nodes_observed"], 3);
+    assert_eq!(tx["total_nodes"], 3);
+    assert!((tx["propagation_coverage"].as_f64().unwrap() - 1.0).abs() < 1e-9);
+
+    let conn = &report["resilience_analysis"]["connectivity"];
+    assert_eq!(conn["total_nodes"], 4);
+    assert_eq!(conn["nodes_without_log"], serde_json::json!(["relay-001"]));
+    assert_eq!(conn["isolated_nodes"], serde_json::json!([]));
+    assert_eq!(
+        report["resilience_analysis"]["partition_risk"]["connected_components"],
+        1
+    );
+    assert_eq!(report["metadata"]["total_nodes"], 4);
+}
+
+#[test]
+fn summary_counts_daemons_miners_and_labels_blocks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let o = run(tmp.path(), &["summary"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let s = stdout(&o);
+    assert!(s.contains("Agents: 5"), "{s}");
+    assert!(s.contains("Daemon nodes: 4"), "{s}");
+    assert!(s.contains("Miners: 1"), "{s}"); // miner-distributor is not a miner
+    assert!(s.contains("Blocks with transactions: 1"), "{s}");
+    assert!(s.contains("Chain height: 76"), "{s}");
+    assert!(s.contains("Log data parsed: 3 nodes"), "{s}");
+}

@@ -22,7 +22,11 @@ pub struct ConnectivityMetrics {
     pub average_peer_count: f64,
     pub min_peer_count: usize,
     pub max_peer_count: usize,
+    /// Nodes whose log was parsed and that have no connection at the end
     pub isolated_nodes: Vec<String>,
+    /// Daemon nodes with no parsed log: not analysed, not "isolated"
+    #[serde(default)]
+    pub nodes_without_log: Vec<String>,
     pub peer_count_distribution: HashMap<String, usize>,
 }
 

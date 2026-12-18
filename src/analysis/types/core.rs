@@ -32,6 +32,13 @@ pub struct AnalysisAgentInfo {
     pub script_type: String,
     #[serde(default)]
     pub wallet_address: Option<String>,
+    /// The agent runs a daemon (registry `daemon: true`, or a `daemon_rpc_port`).
+    /// Script-only agents (miner-distributor, simulation-monitor) are not network nodes.
+    #[serde(default)]
+    pub has_daemon: bool,
+    /// The registry's `is_miner` attribute.
+    #[serde(default)]
+    pub is_miner: bool,
 }
 
 /// Connection direction from log entries
