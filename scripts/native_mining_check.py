@@ -3,7 +3,8 @@
 
 Reads every miner's daemon log, <run_dir>/daemon_logs/monero-<miner>/bitmonero.log
 (older archives: <run_dir>/shadow.data/hosts/<miner>/monerod*.stdout),
-and asserts: cadence, difficulty, block share, zero PoW rejections on relays.
+and asserts: cadence, difficulty, block share, zero PoW rejections on relays
+("n/a (no relay logs)", not PASS, when no relay-* daemon log exists).
 Tolerances for the cadence and per-miner share checks are statistical, not
 fixed: each is max(fixed floor, 2.5 sigma) where sigma is the sampling
 standard deviation implied by the number of blocks/intervals actually
@@ -86,13 +87,17 @@ def main():
             sigma_share = 100.0 * math.sqrt(p * (1 - p) / n)
             share_tol = max(a.share_tol, 2.5 * sigma_share)
             check(f"share {mid} (%)", share, 100.0 * hs / total_hs, share_tol)
-    rejects = 0
-    for host in daemon_hosts(Path(a.run_dir), "relay-*"):
-        for f in daemon_log_files(Path(a.run_dir), host):
-            with open_text(f) as fh:
-                rejects += sum(1 for line in fh if REJECT.search(line))
-    rows.append(("PoW rejections on relays", str(rejects), "0", "", "PASS" if rejects == 0 else "FAIL"))
-    ok &= rejects == 0
+    relays = daemon_hosts(Path(a.run_dir), "relay-*")
+    if not relays:       # nothing was read: a zero count would be a vacuous PASS
+        rows.append(("PoW rejections on relays", "n/a", "0", "", "n/a (no relay logs)"))
+    else:
+        rejects = 0
+        for host in relays:
+            for f in daemon_log_files(Path(a.run_dir), host):
+                with open_text(f) as fh:
+                    rejects += sum(1 for line in fh if REJECT.search(line))
+        rows.append(("PoW rejections on relays", str(rejects), "0", "", "PASS" if rejects == 0 else "FAIL"))
+        ok &= rejects == 0
 
     wn = max(len(r[0]) for r in rows)
     wt = max(len(r[3]) for r in rows)

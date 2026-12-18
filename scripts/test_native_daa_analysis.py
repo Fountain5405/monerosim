@@ -365,3 +365,27 @@ def test_readers_read_bitmonero_log(tmp_path):
     raw = parse_all_miners(tmp_path, ["miner-001"])
     assert [(e["height"], e["stale"]) for e in raw] == [(5, True), (6, False)]
     assert count_relay_rejections(tmp_path) == 1
+
+
+# ---------------------------------------------------------------------------
+# no relay log read: the rejection check is n/a, not a PASS (MEAS-14)
+# ---------------------------------------------------------------------------
+def test_no_relay_logs_means_no_rejection_count(tmp_path):
+    (tmp_path / "daemon_logs" / "monero-miner-001").mkdir(parents=True)
+    (tmp_path / "daemon_logs" / "monero-miner-001" / "bitmonero.log").write_text("x\n")
+    assert count_relay_rejections(tmp_path) is None
+    (tmp_path / "daemon_logs" / "monero-relay-001").mkdir()
+    (tmp_path / "daemon_logs" / "monero-relay-001" / "bitmonero.log").write_text("clean\n")
+    assert count_relay_rejections(tmp_path) == 0          # read, and clean: a real zero
+
+
+def test_rejection_verdict_is_na_without_relay_logs():
+    accepted, miners = _step_scenario_chain()
+    diffcp = {"checkpoints": {}, "d_pre_eq": 12000.0, "d_post_eq": 36000.0}
+    windows = {"pre_h1_4": [], "first20": None, "last2h": [], "run_end": 0.0}
+    status, detail = _find_verdict(
+        make_verdicts(accepted, miners, None, diffcp, windows, {}, None), "relay PoW rejections")
+    assert status == "N/A" and "no relay logs" in detail
+    status, _ = _find_verdict(
+        make_verdicts(accepted, miners, None, diffcp, windows, {}, 0), "relay PoW rejections")
+    assert status == "PASS"

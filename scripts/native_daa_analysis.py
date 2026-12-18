@@ -238,9 +238,14 @@ def assign_regimes(accepted: list, join_time) -> None:
             r["regime"] = "pre" if r["sim_time_s"] < join_time else "post"
 
 
-def count_relay_rejections(run_dir: Path) -> int:
+def count_relay_rejections(run_dir: Path):
+    """PoW-rejection lines on relay-* daemon logs; None when there is no relay
+    log to read (a count of 0 would then be a vacuous PASS)."""
+    hosts = daemon_hosts(run_dir, "relay-*")
+    if not hosts:
+        return None
     count = 0
-    for host in daemon_hosts(run_dir, "relay-*"):
+    for host in hosts:
         for f in daemon_log_files(run_dir, host):
             try:
                 with open_text(f) as fh:
@@ -619,8 +624,11 @@ def make_verdicts(accepted, miners, join_time, diffcp, windows, regime_table, re
                       "PASS" if ok_all else "FAIL", "; ".join(bits)))
 
     # 7. relay PoW rejections
-    status = "PASS" if reject_count == 0 else "FAIL"
-    v.append(("relay PoW rejections == 0", status, f"count={reject_count}"))
+    if reject_count is None:
+        v.append(("relay PoW rejections == 0", "N/A", "n/a (no relay logs)"))
+    else:
+        status = "PASS" if reject_count == 0 else "FAIL"
+        v.append(("relay PoW rejections == 0", status, f"count={reject_count}"))
 
     return v
 
@@ -761,7 +769,8 @@ def render_report(run_id, cfg, join_time, join_source, hour_rows, regime_table,
 
     # (e) relay PoW rejections
     lines.append("## (e) Relay PoW rejections")
-    lines.append(f"Total 'does not have enough proof of work' / 'verification failed' lines on relay-* daemon logs: {reject_count}")
+    lines.append(f"Total 'does not have enough proof of work' / 'verification failed' lines on relay-* daemon logs: "
+                 f"{'n/a (no relay logs)' if reject_count is None else reject_count}")
     lines.append("")
 
     # (f) summary.txt facts
