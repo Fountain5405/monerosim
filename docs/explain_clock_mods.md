@@ -48,7 +48,7 @@ say otherwise. The other ways of getting exactly the same simulation:
   (the generator itself has no default; `run_sim.sh` adds the flag).
 
 To run without it: `./run_sim.sh --config my.yaml --no-bootfast`. The run's
-`source_state.txt` (`clock_mode:`) and `shadow_output/run_env.sh`
+`source_state.txt` (`clock_mode:`) and `shadow_output/run_env.sh` (both under `archived_runs/<run_id>/`)
 (`MONEROSIM_CLOCK_MODE`) record which clock a run used.
 
 `run_sim.sh` and `monerosim` read only expanded configs; expand a compact

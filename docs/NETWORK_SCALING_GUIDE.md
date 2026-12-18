@@ -116,16 +116,13 @@ Configuration saved to shadow_output/shadow_agents.yaml
 ### Run Simulation
 
 ```bash
-# Clean previous data
-rm -rf shadow.data shadow.log
-
-# Run simulation in background
-nohup shadow shadow_output/shadow_agents.yaml > shadow.log 2>&1 &
+# run_sim.sh gives the run its own archived_runs/<run_id>/ directory
+./run_sim.sh --config config_large_scale.yaml
 ```
 
 Monitor progress:
 ```bash
-tail shadow.log
+tail archived_runs/<run_id>/shadow_run.log
 ```
 
 ## Step-by-Step Tutorial
@@ -231,11 +228,8 @@ Execute the simulation and monitor its progress.
 
 **Running:**
 ```bash
-# Clean environment
-rm -rf shadow.data shadow.log
-
-# Run in background
-nohup shadow shadow_output/shadow_agents.yaml > shadow.log 2>&1 &
+# Each run gets its own archived_runs/<run_id>/ directory
+./run_sim.sh --config config_large_scale.yaml
 ```
 
 **Monitoring:**
@@ -244,7 +238,7 @@ nohup shadow shadow_output/shadow_agents.yaml > shadow.log 2>&1 &
 ps aux | grep shadow
 
 # View recent logs
-tail shadow.log
+tail archived_runs/<run_id>/shadow_run.log
 
 # Monitor resource usage
 top -p $(pgrep shadow)

@@ -1350,7 +1350,7 @@ if [[ $REPLY =~ ^[Yy]$ ]]; then
         log_info "$TEST_SIM_HINT"
     else
         log_err "Test simulation failed (run_sim.sh exited non-zero)."
-        log_info "Check archived_runs/<latest>/ for shadow.log, monerosim.log, and per-host stdout."
+        log_info "Check archived_runs/<latest>/ for shadow_run.log, monerosim.log, and per-host stdout."
         exit 1
     fi
 else
@@ -1373,7 +1373,7 @@ log_info "Large runs (hundreds of nodes): add --ksm for ~10x less RAM per node. 
 "$SCRIPT_DIR/scripts/ksm_check.sh" | sed 's/^/  /'
 echo ""
 log_info "Monitor a running simulation:"
-echo "  tail shadow.log                        # Shadow progress"
+echo "  tail archived_runs/<run_id>/shadow_run.log   # Shadow progress"
 echo "  ./scripts/check_sim.sh                 # Detailed status dashboard"
 echo ""
 log_info "Installed binaries: $MONEROSIM_BIN/"

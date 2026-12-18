@@ -10,7 +10,7 @@ Monerosim includes a Rust analyzer (`tx-analyzer`) for examining transaction rou
 
 Before running analysis, you need:
 1. A completed Shadow simulation with logs in `shadow.data/`
-2. Shared state files — for a live run, at `$MONEROSIM_SHARED_DIR` (`/tmp/monerosim-<runid>/shared/`, breadcrumbed in `shadow_output/run_env.sh`; legacy default `/tmp/monerosim_shared/` when run outside `run_sim.sh`), created automatically during simulation. If the run has already been archived, look under `transaction_registry/` in the archive directory instead.
+2. Shared state files — for a live run, at `$MONEROSIM_SHARED_DIR` (`/tmp/monerosim-<runid>/shared/`, breadcrumbed in `<run_dir>/shadow_output/run_env.sh`, with `<run_dir>` = `archived_runs/<run_id>/`; legacy default `/tmp/monerosim_shared/` when run outside `run_sim.sh`), created automatically during simulation. If the run has already been archived, look under `transaction_registry/` in the archive directory instead.
 
 ## Quick Start
 

@@ -23,7 +23,7 @@ This parses your YAML configuration and generates:
 - `<shared-dir>/agent_registry.json` - agent metadata
 - `<shared-dir>/miners.json` - miner hashrate distribution
 
-`<shared-dir>` defaults to `/tmp/monerosim_shared/` when the generator is run standalone, as above. When invoked through `run_sim.sh` (the recommended workflow, see Step 2), each run instead gets its own namespaced directory, `/tmp/monerosim-<runid>/shared/`, so concurrent runs on one box don't collide. The resolved paths for a given run are breadcrumbed to `shadow_output/run_env.sh` — `source` it to get `$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR`. See [docs/20260721_per_run_tmp_namespacing.md](20260721_per_run_tmp_namespacing.md) for details.
+`<shared-dir>` defaults to `/tmp/monerosim_shared/` when the generator is run standalone, as above. When invoked through `run_sim.sh` (the recommended workflow, see Step 2), each run instead gets its own namespaced directory, `/tmp/monerosim-<runid>/shared/`, so concurrent runs on one box don't collide. The resolved paths for a given run are breadcrumbed to `<run_dir>/shadow_output/run_env.sh` — `source` it to get `$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR`. See [docs/20260721_per_run_tmp_namespacing.md](20260721_per_run_tmp_namespacing.md) for details.
 
 The `--output` flag defaults to `shadow_output` if omitted.
 
@@ -39,27 +39,20 @@ The `--output` flag defaults to `shadow_output` if omitted.
 ### Using the convenience script
 
 ```bash
-./run_sim.sh
+./run_sim.sh --config test_configs/quickstart.yaml
 ```
+
+Each run gets its own directory, `archived_runs/<run_id>/` (the `<run_dir>` below), holding `shadow_output/`, `shadow.data/` and `shadow_run.log`.
 
 ### Manual execution
 
-```bash
-# Kill any existing Shadow processes
-pkill shadow
-
-# Clean previous simulation data
-rm -rf shadow.data shadow.log
-
-# Run Shadow in the background
-nohup ~/.monerosim/bin/shadow shadow_output/shadow_agents.yaml > shadow.log 2>&1 &
-```
+To drive the generator and Shadow yourself, follow the manual procedure in [QUICKSTART.md](../QUICKSTART.md). Use a directory of your own, not the checkout root, and stop only a Shadow you started yourself (`kill <pid>`).
 
 ### Monitoring progress
 
 Check simulation progress periodically:
 ```bash
-tail shadow.log
+tail <run_dir>/shadow_run.log
 ```
 
 Do **not** use `tail -f` as it consumes unnecessary resources.
@@ -76,7 +69,7 @@ A simulation with a typical configuration (8h simulation time, 25 agents) takes 
 
 ```bash
 # Load this run's paths (breadcrumbed by run_sim.sh)
-source shadow_output/run_env.sh
+source <run_dir>/shadow_output/run_env.sh
 
 # Check if daemons started
 grep "RPC server initialized OK" "$MONEROSIM_DAEMON_DATA_DIR"/monero-*/bitmonero.log
@@ -96,13 +89,13 @@ There is an LLM-generated analysis tool (`tx-analyzer`, the Rust binary at `targ
 
 | Log | Path |
 |-----|------|
-| Shadow main log | `shadow.log` |
-| Daemon logs | `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` (archive: `daemon_logs/<node>/bitmonero.log`) |
-| Agent logs (Python) | `shadow.data/hosts/[hostname]/bash.*.stdout` |
-| Daemon console | `shadow.data/hosts/[hostname]/<binary>-quiet.<id>.stdout` is empty by design (stdout is discarded by default); `<binary>-quiet.<id>.stderr` sits beside it. `--daemon-stdout keep` restores `monerod.<id>.stdout`. |
+| Shadow main log | `<run_dir>/shadow_run.log` |
+| Daemon logs | `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` (archive: `<run_dir>/daemon_logs/monero-<node>/bitmonero.log`) |
+| Agent logs (Python) | `<run_dir>/shadow.data/hosts/[hostname]/bash.*.stdout` |
+| Daemon console | `<run_dir>/shadow.data/hosts/[hostname]/<binary>-quiet.<id>.stdout` is empty by design (stdout is discarded by default); `<binary>-quiet.<id>.stderr` sits beside it. `--daemon-stdout keep` restores `monerod.<id>.stdout`. |
 | Shared state | `$MONEROSIM_SHARED_DIR/*.json` |
 
-`$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR` are per-run paths under `/tmp/monerosim-<runid>/`; run `source shadow_output/run_env.sh` to load them (see Step 1). The legacy global defaults (`/tmp/monero-[agent]/`, `/tmp/monerosim_shared/`) only apply when the generator is run standalone, outside `run_sim.sh`.
+`$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR` are per-run paths under `/tmp/monerosim-<runid>/`; run `source <run_dir>/shadow_output/run_env.sh` to load them (see Step 1). The legacy global defaults (`/tmp/monero-[agent]/`, `/tmp/monerosim_shared/`) only apply when the generator is run standalone, outside `run_sim.sh`.
 
 ## Scratch pool (--zfs-scratch)
 
@@ -186,7 +179,7 @@ Shadow emits warnings during normal operation that look alarming but are expecte
 
 ### Expected warnings (safe to ignore)
 
-| Pattern (in `shadow.log`) | What it is |
+| Pattern (in `shadow_run.log`) | What it is |
 |---|---|
 | `[WARN] ... ioctl.c ... ioctl request 21519` | `TIOCGWINSZ` — monerod queries terminal size on stderr at startup. Shadow doesn't fully emulate ttys; the call fails harmlessly. |
 | `[WARN] ... regular_file.c ... /proc/sys/crypto/fips_enabled` | monerod's crypto init reads Linux's FIPS-mode flag. Shadow's regular_file shim falls through to the host's value (always `0` on a normal box), which is what monerod expects. |
@@ -200,20 +193,20 @@ These appear on every Monerosim run. They are not portability issues, not config
 If any of the following appear, the simulation likely has a real problem:
 
 - **Non-zero exit code from `run_sim.sh`** — Shadow itself crashed.
-- **`[ERROR]` lines (not `[WARN]`) in `shadow.log`** — Shadow recorded an error condition. Read surrounding context.
+- **`[ERROR]` lines (not `[WARN]`) in `shadow_run.log`** — Shadow recorded an error condition. Read surrounding context.
 - **`Killed` or signal-related shutdowns of monerod processes mid-sim** — typically OOM, or a crash. Check `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` for the cause.
 - **`daemon_logs/` missing `bitmonero.log` for many nodes** at end of sim — many daemons failed to start or were killed. Daemon console output is discarded by default; use `--daemon-stdout keep` to get it back in `shadow.data/hosts/*/monerod.*.stdout`.
 - **`./scripts/check_sim.sh` reporting 0 P2P connections** after the bootstrap window — peer discovery failed; check `peer_mode` and seed nodes.
 - **Non-zero exit from `./scripts/smoke_test.sh`** — Tier 2 baselines (block-height floor, transaction floors, disallowed log patterns from `tests/baselines/`) failed. Indicates a real regression.
 
-For real errors, start with the relevant per-agent log at `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` — that has the actual failure context, while `shadow.log` aggregates Shadow-level events.
+For real errors, start with the relevant per-agent log at `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` — that has the actual failure context, while `shadow_run.log` aggregates Shadow-level events.
 
 ## Testing Approaches
 
 ### Post-simulation analysis (recommended)
 
 1. Wait for the simulation to complete
-2. Use grep on raw logs (e.g., `"$MONEROSIM_DAEMON_DATA_DIR"/monero-*/bitmonero.log`, after `source shadow_output/run_env.sh`) for detailed investigation
+2. Use grep on raw logs (e.g., `"$MONEROSIM_DAEMON_DATA_DIR"/monero-*/bitmonero.log`, after `source <run_dir>/shadow_output/run_env.sh`) for detailed investigation
 3. Run `./target/release/tx-analyzer` for transaction-flow analysis (see [ANALYSIS_TOOLS.md](ANALYSIS_TOOLS.md))
 
 ### In-simulation monitoring
