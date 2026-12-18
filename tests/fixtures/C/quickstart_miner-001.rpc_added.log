@@ -1,0 +1,15 @@
+2000-01-01 00:16:38.877	[RPC0]	INFO	daemon.rpc	src/rpc/core_rpc_server.h:98	HTTP [3.0.0.11] POST /json_rpc
+2000-01-01 00:16:38.877	[RPC0]	INFO	daemon.rpc	src/rpc/core_rpc_server.h:155	[3.0.0.11:33224 INC] Calling RPC method generateblocks
+2000-01-01 00:16:38.877	[RPC0]	INFO	perf.daemon.rpc	src/common/perf_timer.cpp:120	PERF             ----------
+2000-01-01 00:16:38.877	[RPC0]	INFO	perf.daemon.rpc	src/common/perf_timer.cpp:156	PERF        7      getblocktemplate
+2000-01-01 00:16:38.877	[RPC0]	INFO	perf.blockchain	src/common/perf_timer.cpp:156	PERF        0          get_long_term_block_weights
+2000-01-01 00:16:38.877	[RPC0]	INFO	perf.blockchain	src/common/perf_timer.cpp:156	PERF        2        get_next_long_term_block_weight
+2000-01-01 00:16:38.877	[RPC0]	INFO	perf.blockchain	src/common/perf_timer.cpp:156	PERF        0          get_long_term_block_weights
+2000-01-01 00:16:38.877	[RPC0]	INFO	perf.blockchain	src/common/perf_timer.cpp:156	PERF        2        update_next_cumulative_weight_limit
+2000-01-01 00:16:38.877	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:16:38.877	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<184f79df76a40b6ed8dd5ae15943a665c673b18979b4a2c78590888a0568dd23>
+2000-01-01 00:16:38.877	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<6a8300ca627b623795108be63ab8f5b40a24361844f63a5843f7271d42fd7606>
+2000-01-01 00:16:38.877	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 7, difficulty:	5
+2000-01-01 00:16:38.877	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	block reward: 35.183935883519(35.183935883519 + 0.000000000000), coinbase_weight: 85, cumulative weight: 85, 0(0/0)ms
+2000-01-01 00:16:38.877	[RPC0]	INFO	net.p2p.traffic	contrib/epee/include/net/levin_protocol_handler_async.h:56	[2.0.0.10:62178 INC] 187 bytes sent for category command-2008 initiated by us
+2000-01-01 00:16:38.877	[RPC0]	INFO	net.p2p.traffic	contrib/epee/include/net/levin_protocol_handler_async.h:56	[37.187.74.171:43475 INC] 187 bytes sent for category command-2008 initiated by us

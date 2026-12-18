@@ -1,0 +1,6 @@
+2000-01-01 00:19:45.758	[miner 0]	INFO	global	src/cryptonote_basic/miner.cpp:626	Found block <78e32249a1e70a165d4bde59a0228a05bc0479b0ce50926f4855b4a79a791fe9> at height 7 for difficulty: 4668
+2000-01-01 00:19:45.758	[miner 0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4593	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:19:45.758	[miner 0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4593	id:	<78e32249a1e70a165d4bde59a0228a05bc0479b0ce50926f4855b4a79a791fe9>
+2000-01-01 00:19:45.758	[miner 0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4593	PoW:	<9627fe5dad3c8bf95dc4bb60bd609eb323aea9bbd04c11354c4f1ff8553a0a00>
+2000-01-01 00:19:45.758	[miner 0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4593	HEIGHT 7, difficulty:	4668
+2000-01-01 00:19:45.758	[miner 0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4593	block reward: 35.183935883519(35.183935883519 + 0.000000000000), coinbase_weight: 82, cumulative weight: 82, 0(0/0)ms

@@ -1,0 +1,13 @@
+2000-01-01 00:11:55.871	[P2P4]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:621	[2.0.0.10:18080 OUT] [2.0.0.10:18080 OUT] Received NOTIFY_NEW_FLUFFY_BLOCK <bf000f09b0de947b8ae1bdf23f919b97484df0dabc280e56417024a30200f170> (height 5, 0 txes)
+2000-01-01 00:11:55.871	[P2P9]	INFO	perf.blockchain	src/common/perf_timer.cpp:120	PERF             ----------
+2000-01-01 00:11:55.871	[P2P9]	INFO	perf.blockchain	src/common/perf_timer.cpp:156	PERF        1      get_long_term_block_weights
+2000-01-01 00:11:55.871	[P2P9]	INFO	perf.blockchain	src/common/perf_timer.cpp:156	PERF        5    get_next_long_term_block_weight
+2000-01-01 00:11:55.871	[P2P9]	INFO	perf.blockchain	src/common/perf_timer.cpp:120	PERF             ----------
+2000-01-01 00:11:55.871	[P2P9]	INFO	perf.blockchain	src/common/perf_timer.cpp:156	PERF        1      get_long_term_block_weights
+2000-01-01 00:11:55.871	[P2P9]	INFO	perf.blockchain	src/common/perf_timer.cpp:156	PERF        5    update_next_cumulative_weight_limit
+2000-01-01 00:11:55.871	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:11:55.871	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<bf000f09b0de947b8ae1bdf23f919b97484df0dabc280e56417024a30200f170>
+2000-01-01 00:11:55.871	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<c6d4b9464c3219ee41dcd889f6f10cf7cd5b889d657c2c4e907d8de978955011>
+2000-01-01 00:11:55.871	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 4, difficulty:	7
+2000-01-01 00:11:55.871	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	block reward: 35.184137208383(35.184137208383 + 0.000000000000), coinbase_weight: 85, cumulative weight: 85, 0(0/0)ms
+2000-01-01 00:11:55.871	[P2P9]	INFO	net.p2p.traffic	contrib/epee/include/net/levin_protocol_handler_async.h:56	[37.187.74.171:43475 INC] 187 bytes sent for category command-2008 initiated by us
