@@ -36,7 +36,9 @@ def test_sop_does_not_score_a_peers_height_drop():
     peers' heights drop legitimately: the stubborn_h10_banlog runs replayed
     all 67 bans from such hits. Under SoP, hit_score must return before it
     scores: the code the patch adds right before `context.m_score -= score;`
-    is that guard, and Blockchain gains the public flag getter it reads."""
+    is that guard, and Blockchain gains the public flag getter it reads.
+    Since df22d181 (2026-10-30) the guard also fires under --sim-no-drop-score,
+    a flag that defaults to off, so a node with neither flag still scores."""
     lines = PATCH.read_text().splitlines()
     context = "     context.m_score -= score;"   # one space + the source line
     assert context in lines, "the patch has no hunk at hit_score's `context.m_score -= score;`"
@@ -47,9 +49,13 @@ def test_sop_does_not_score_a_peers_height_drop():
             break
         added.insert(0, line[1:].strip())
     code = [line for line in added if line and not line.startswith("//")]
-    assert code[:1] == ["if (m_core.get_blockchain_storage().sim_sop_enabled())"], added
+    assert code and code[0].startswith("if (m_core.get_blockchain_storage().sim_sop_enabled()"), added
     assert "return;" in code, added
     assert "+    bool sim_sop_enabled() const { return m_sim_sop_enabled; }" in lines
+    # The extra condition must be the opt-in flag and nothing else, and that flag must default to off.
+    assert code[0] in ("if (m_core.get_blockchain_storage().sim_sop_enabled())",
+                       "if (m_core.get_blockchain_storage().sim_sop_enabled() || m_sim_no_drop_score)"), added
+    assert any(l.startswith("+    bool m_sim_no_drop_score = false;") for l in lines)
 
 
 def test_sop_log_v4_and_window_rule():
