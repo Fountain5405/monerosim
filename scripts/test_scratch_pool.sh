@@ -353,7 +353,7 @@ $SRCSTATE_BLK
 BO="$T/blk_out"; mkdir -p "$BO"
 blk_run() {  # blk_run FUNC MOUNT; sets BRC, output files under $BO
     ( set -euo pipefail; RUN_ID=r RUN_DIR="$BO" DATA_DIR="$BO/data" SHADOW_OUTPUT="$BO" ARCHIVE_DIR="$BO"
-      DAEMON_DATA_BASE=/d SHARED_DIR=/s CLOCK_MODE=""; SCRATCH_MOUNT="$2"; "$1" ); BRC=$?
+      DAEMON_DATA_BASE=/d SHARED_DIR=/s CLOCK_MODE="" DAEMON_STDOUT_EFFECTIVE=discard; SCRATCH_MOUNT="$2"; "$1" ); BRC=$?
 }
 rm -f "$BO"/*
 blk_run blk_runenv ""; r1=$BRC; blk_run blk_srcstate ""; r2=$BRC
