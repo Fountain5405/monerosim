@@ -128,6 +128,56 @@ EOF
 EOF
 }
 
+# ---------- leftover cleanup (this run's own processes only) ----------
+# Print the PIDs of the current user's processes whose command line references
+# any of the given paths. Nothing else is ever selected: the match is on the
+# run's own data paths, never on a binary name. A path matches only as a whole
+# path component (so /x/run1 does not match /x/run10).
+sweep_find_leftovers() {
+    local p re
+    for p in "$@"; do
+        [[ -n "$p" && "$p" != "/" ]] || continue
+        re=$(printf '%s' "$p" | sed 's/[][\\.^$*+?(){}|]/\\&/g')
+        pgrep -u "$(id -u)" -f -- "${re}([^A-Za-z0-9_.-]|\$)" || true
+    done | sort -un
+}
+
+# TERM, wait briefly, then KILL whatever of this run's is still alive.
+# Usage: sweep_cleanup_run <run_dir>   (run_dir as written by --run-dir-file)
+sweep_cleanup_run() {
+    local run_dir="$1"
+    [[ -n "$run_dir" && -d "$run_dir" ]] || return 0
+    local paths=() env_file="$run_dir/shadow_output/run_env.sh"
+    if [[ -f "$env_file" ]]; then
+        # shellcheck disable=SC1090
+        mapfile -t paths < <(
+            source "$env_file" 2>/dev/null
+            echo "${MONEROSIM_SHADOW_DATA_DIR:-}"
+            # Only paths inside a per-run /tmp/monerosim-<id>/ namespace: a
+            # config that pins daemon_data_dir to e.g. /tmp must not widen this.
+            for p in "${MONEROSIM_DAEMON_DATA_DIR:-}" "${MONEROSIM_SHARED_DIR:-}"; do
+                [[ "$p" == */monerosim-* ]] && echo "$p"
+            done
+        )
+    else
+        paths=( "$run_dir/shadow.data" )
+    fi
+    local pids
+    pids=$(sweep_find_leftovers "${paths[@]}")
+    [[ -n "$pids" ]] || return 0
+    echo "  cleaning leftover processes of this run: $(echo $pids)"
+    # shellcheck disable=SC2086
+    kill -TERM $pids 2>/dev/null || true
+    local i
+    for (( i = 0; i < 10; i++ )); do
+        sleep 1
+        pids=$(sweep_find_leftovers "${paths[@]}")
+        [[ -n "$pids" ]] || return 0
+    done
+    # shellcheck disable=SC2086
+    kill -KILL $pids 2>/dev/null || true
+}
+
 # ---------- per-run logic ----------
 ensure_header() {
     [[ -f "$CSV" ]] && return
@@ -150,28 +200,26 @@ sweep_one() {
         return
     fi
 
-    # Clean LEGACY global state between runs (pre-namespacing leftovers only —
-    # run_sim.sh now namespaces each run under /tmp/monerosim-<runid>/ and
-    # cleans up after itself, including crashed-run dirs via its stale sweep).
-    rm -rf /tmp/monero-* /tmp/monerosim_shared 2>/dev/null || true
-
     local start=$SECONDS
     local ok=0
     local archive=""
-    if timeout "$TIMEOUT_S" ./run_sim.sh --config "$config" --name "sweep_${tag}" >/dev/null 2>&1; then
+    local run_dir_file
+    run_dir_file=$(mktemp)
+    if timeout "$TIMEOUT_S" ./run_sim.sh --config "$config" --name "sweep_${tag}" \
+            --run-dir-file "$run_dir_file" >/dev/null 2>&1; then
         ok=1
     fi
     local wall=$(( SECONDS - start ))
+    local run_dir
+    run_dir=$(head -1 "$run_dir_file" 2>/dev/null || true)
+    rm -f "$run_dir_file"
 
-    # CRITICAL: run_sim.sh launches `shadow` via `setsid`, so when timeout
-    # SIGTERMs run_sim.sh the shadow child survives in its own session. Left
-    # alone, the orphan keeps running, contaminates the next iteration's
-    # /tmp + shadow.data, and consumes cores. Kill any leftover shadow and
-    # monero processes before the next iteration starts.
-    pkill -KILL -f "${HOME}/.monerosim/bin/shadow .*shadow_agents\.yaml" 2>/dev/null || true
-    pkill -KILL -f "${HOME}/.monerosim/bin/monerod" 2>/dev/null || true
-    pkill -KILL -f "${HOME}/.monerosim/bin/monero-wallet-rpc" 2>/dev/null || true
-    sleep 2
+    # run_sim.sh launches `shadow` via `setsid`, so when timeout SIGTERMs
+    # run_sim.sh the shadow child survives in its own session and would keep
+    # running into the next iteration. Stop what is left of THIS run only: the
+    # current user's processes that reference this run's own shadow.data and
+    # /tmp/monerosim-<id>/ paths. Other runs, other accounts are never touched.
+    sweep_cleanup_run "$run_dir"
 
     # Find the archive dir we just produced
     archive=$(ls -dt archived_runs/*sweep_${tag}* 2>/dev/null | head -1 || true)
@@ -275,21 +323,24 @@ run_default_grid() {
 }
 
 # ---------- main ----------
-ensure_header
+# (skipped when sourced, e.g. by scripts/test_scaling_sweep_cleanup.sh)
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    ensure_header
 
-case "${1:-}" in
-    --grid)
-        run_default_grid
-        ;;
-    --help|-h|"")
-        grep '^# ' "$0" | sed 's/^# \?//'
-        exit 0
-        ;;
-    *)
-        if (( $# < 2 )); then
-            echo "Usage: $0 [--grid | N interval]"
-            exit 1
-        fi
-        sweep_one "$1" "$2"
-        ;;
-esac
+    case "${1:-}" in
+        --grid)
+            run_default_grid
+            ;;
+        --help|-h|"")
+            grep '^# ' "$0" | sed 's/^# \?//'
+            exit 0
+            ;;
+        *)
+            if (( $# < 2 )); then
+                echo "Usage: $0 [--grid | N interval]"
+                exit 1
+            fi
+            sweep_one "$1" "$2"
+            ;;
+    esac
+fi
