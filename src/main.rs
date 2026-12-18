@@ -114,6 +114,70 @@ mod ownership_guard_tests {
     }
 }
 
+/// Marker the generator writes into a `general.shared_dir` it created. Only a
+/// shared dir that is empty or holds this marker is ever cleared.
+const SHARED_DIR_MARKER: &str = ".monerosim_shared_dir";
+
+/// Top-level entries the generator writes into its output directory: the
+/// Shadow config (named `config_name`), the wrapper `scripts/` and the
+/// converted `topology.gml`.
+fn generated_entries(config_name: &std::ffi::OsStr) -> [&std::ffi::OsStr; 3] {
+    [
+        config_name,
+        std::ffi::OsStr::new("scripts"),
+        std::ffi::OsStr::new("topology.gml"),
+    ]
+}
+
+/// Entries to remove from `output_dir` before generating: the ones the
+/// generator itself writes. Errors, touching nothing, if the directory holds
+/// anything else; a missing or empty directory needs no cleanup.
+fn plan_output_cleanup(output_dir: &Path, config_name: &std::ffi::OsStr) -> Result<Vec<PathBuf>> {
+    if !output_dir.exists() {
+        return Ok(Vec::new());
+    }
+    let ours = generated_entries(config_name);
+    let mut names = Vec::new();
+    for entry in fs::read_dir(output_dir)
+        .wrap_err_with(|| format!("Cannot read output directory '{}'", output_dir.display()))?
+    {
+        names.push(entry?.file_name());
+    }
+    names.sort();
+    if let Some(other) = names.iter().find(|n| !ours.contains(&n.as_os_str())) {
+        color_eyre::eyre::bail!(
+            "refusing to generate into '{}': it contains '{}', which the generator did not write. \
+             Use a new or empty directory for --output",
+            output_dir.display(),
+            other.to_string_lossy()
+        );
+    }
+    Ok(names.iter().map(|n| output_dir.join(n)).collect())
+}
+
+/// Refuse a pre-existing `general.shared_dir` that is neither empty nor marked
+/// as the generator's own: removing it would delete someone's files.
+fn check_shared_dir_removable(shared_dir: &Path) -> Result<()> {
+    let mut entries = match fs::read_dir(shared_dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(e).wrap_err_with(|| {
+                format!("Cannot read shared directory '{}'", shared_dir.display())
+            })
+        }
+    };
+    if entries.next().is_some() && !shared_dir.join(SHARED_DIR_MARKER).exists() {
+        color_eyre::eyre::bail!(
+            "refusing to clear shared directory '{}': it is not empty and has no {} marker, so the \
+             generator did not create it. Point general.shared_dir at a new or empty directory",
+            shared_dir.display(),
+            SHARED_DIR_MARKER
+        );
+    }
+    Ok(())
+}
+
 /// Configuration utility for Monero network simulations in Shadow
 #[derive(Parser, Debug)]
 #[command(author, about, long_about = None,
@@ -325,42 +389,58 @@ fn main() -> Result<()> {
     // Determine output directory and final config path
     let (output_dir, shadow_config_path) =
         if args.output.extension().map_or(false, |ext| ext == "yaml") {
-            (
-                args.output
-                    .parent()
-                    .unwrap_or_else(|| Path::new("."))
-                    .to_path_buf(),
-                args.output.clone(),
-            )
+            let parent = args.output.parent().unwrap_or_else(|| Path::new("."));
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            (parent.to_path_buf(), args.output.clone())
         } else {
             (args.output.clone(), args.output.join("shadow_agents.yaml"))
         };
+    let config_name = shadow_config_path
+        .file_name()
+        .ok_or_else(|| color_eyre::eyre::eyre!("--output has no file name"))?;
+
+    // Decide everything to delete first, so a refusal leaves the disk untouched.
+    let stale_outputs = plan_output_cleanup(&output_dir, config_name)?;
+    let shared_dir = Path::new(&new_config.general.shared_dir);
+    check_shared_dir_removable(shared_dir)?;
 
     // Clean up previous simulation state
     info!("Cleaning up previous simulation state");
-    if output_dir.exists() {
-        // Only clean if it's not the current directory
-        if output_dir != Path::new(".") {
-            remove_dir_with_permissions(&output_dir).wrap_err_with(|| {
-                format!(
-                    "Failed to remove output directory '{}'",
-                    output_dir.display()
-                )
-            })?;
-        }
+    if !stale_outputs.is_empty() {
+        check_owned_by_us(&output_dir).wrap_err_with(|| {
+            format!(
+                "Failed to clean output directory '{}'",
+                output_dir.display()
+            )
+        })?;
     }
-    let shared_dir = Path::new(&new_config.general.shared_dir);
+    for path in &stale_outputs {
+        let result = if fs::symlink_metadata(path)?.is_dir() {
+            remove_dir_with_permissions(path)
+        } else {
+            fs::remove_file(path)
+        };
+        result.wrap_err_with(|| format!("Failed to remove '{}'", path.display()))?;
+    }
     remove_dir_with_permissions(shared_dir).wrap_err("Failed to remove shared directory")?;
 
-    // Clean up per-agent data directories from previous runs ({daemon_data_dir}/monero-*)
+    // Clean up per-agent data directories from previous runs ({daemon_data_dir}/monero-{id}).
     // This replaces the per-agent `rm -rf {daemon_data_dir}/monero-{id}` that was previously
-    // done inside each daemon's bash wrapper at simulation startup.
+    // done inside each daemon's bash wrapper at simulation startup. Only ids of agents in
+    // this config: other `monero-*` entries are not ours.
     let daemon_data_dir = Path::new(&new_config.general.daemon_data_dir);
     if let Ok(entries) = fs::read_dir(daemon_data_dir) {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name_str = name.to_string_lossy();
-            if name_str.starts_with("monero-") {
+            if name_str
+                .strip_prefix("monero-")
+                .map_or(false, |id| new_config.agents.agents.contains_key(id))
+            {
                 info!(
                     "Removing stale daemon data directory: {}/{}",
                     daemon_data_dir.display(),
@@ -386,6 +466,11 @@ fn main() -> Result<()> {
         )
     })?;
     fs::create_dir_all(shared_dir).wrap_err("Failed to create shared directory")?;
+    fs::write(
+        shared_dir.join(SHARED_DIR_MARKER),
+        "created by monerosim; the next generation may clear this directory\n",
+    )
+    .wrap_err("Failed to write shared directory marker")?;
 
     // A bare invocation (no MONEROSIM_DAEMON_DATA_DIR, no YAML override) got
     // its own /tmp/monerosim-<ts>_<stem>_<pid> namespace above. Nothing
