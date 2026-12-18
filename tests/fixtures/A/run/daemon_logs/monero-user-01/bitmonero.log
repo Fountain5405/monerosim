@@ -1,0 +1,27 @@
+2000-01-01 00:40:02.949	[P2P0]	INFO	net.p2p	src/p2p/net_node.inl:2753	[3.0.0.11:18080 07049fea-5c7d-4978-b1aa-3a1de2792012 OUT] NEW CONNECTION
+2000-01-01 00:40:03.349	[P2P4]	INFO	net.p2p	src/p2p/net_node.inl:2753	[3.0.0.11:21688 d8dd4739-d6ce-4ad2-9799-582c726463f3 INC] NEW CONNECTION
+2000-01-01 00:40:03.549	[P2P4]	INFO	net.p2p	src/p2p/net_node.inl:2772	[3.0.0.11:21688 d8dd4739-d6ce-4ad2-9799-582c726463f3 INC] CLOSE CONNECTION
+2000-01-01 00:40:06.159	[P2P0]	INFO	net.p2p	src/p2p/net_node.inl:2753	[123.0.0.10:18080 26841c1e-52b3-4fe7-bc27-7869a0350a13 OUT] NEW CONNECTION
+2000-01-01 00:40:06.739	[P2P6]	INFO	net.p2p	src/p2p/net_node.inl:2753	[123.0.0.10:59325 d225e17b-f8d2-42c4-99c2-d02101d2c874 INC] NEW CONNECTION
+2000-01-01 00:40:07.029	[P2P5]	INFO	net.p2p	src/p2p/net_node.inl:2772	[123.0.0.10:59325 d225e17b-f8d2-42c4-99c2-d02101d2c874 INC] CLOSE CONNECTION
+2000-01-01 00:40:13.549	[P2P7]	INFO	net.p2p	src/p2p/net_node.inl:2753	[25.0.0.10:18080 9df6cc13-4b73-4e53-89bf-f9df13db7050 OUT] NEW CONNECTION
+2000-01-01 00:40:13.949	[P2P1]	INFO	net.p2p	src/p2p/net_node.inl:2753	[25.0.0.10:57652 de47a28d-bde6-4d87-a7e2-32bfb0a5dd35 INC] NEW CONNECTION
+2000-01-01 00:40:14.149	[P2P2]	INFO	net.p2p	src/p2p/net_node.inl:2772	[25.0.0.10:57652 de47a28d-bde6-4d87-a7e2-32bfb0a5dd35 INC] CLOSE CONNECTION
+2000-01-01 00:43:23.250	[P2P7]	INFO	net.p2p	src/p2p/net_node.inl:2772	[123.0.0.10:18080 26841c1e-52b3-4fe7-bc27-7869a0350a13 OUT] CLOSE CONNECTION
+2000-01-01 00:51:48.253	[P2P7]	INFO	net.p2p	src/p2p/net_node.inl:2772	[3.0.0.11:18080 07049fea-5c7d-4978-b1aa-3a1de2792012 OUT] CLOSE CONNECTION
+2000-01-01 02:32:50.433	[P2P9]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:621	[177.0.0.10:18080 OUT] [177.0.0.10:18080 OUT] Received NOTIFY_NEW_FLUFFY_BLOCK <3080dab94796ac0a70a2c3457dad64e1971e8e8a0e02bdfab25249b72c47a54a> (height 76, 0 txes)
+2000-01-01 02:32:50.433	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 02:32:50.433	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<3080dab94796ac0a70a2c3457dad64e1971e8e8a0e02bdfab25249b72c47a54a>
+2000-01-01 02:32:50.433	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<7dac67e82c12fee00b1dadcfb8157dd896194740cc3cf48ffa1aad589c93da0d>
+2000-01-01 02:32:50.433	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 75, difficulty:	7
+2000-01-01 02:33:10.316	[P2P8]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:885	[27.0.0.10:37991 INC] Received NOTIFY_NEW_TRANSACTIONS (1 txes)
+2000-01-01 02:33:10.316	[P2P8]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:891	Including transaction <aed06186e6963a39be99e7d1201ccf0695781d7f1f3783f9216bd798cdb1d34f>
+2000-01-01 02:33:12.616	[P2P5]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:885	[3.0.0.11:59563 INC] Received NOTIFY_NEW_TRANSACTIONS (1 txes)
+2000-01-01 02:33:12.616	[P2P5]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:891	Including transaction <aed06186e6963a39be99e7d1201ccf0695781d7f1f3783f9216bd798cdb1d34f>
+2000-01-01 02:33:13.536	[P2P5]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:885	[177.0.0.10:61159 INC] Received NOTIFY_NEW_TRANSACTIONS (1 txes)
+2000-01-01 02:33:13.536	[P2P5]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:891	Including transaction <aed06186e6963a39be99e7d1201ccf0695781d7f1f3783f9216bd798cdb1d34f>
+2000-01-01 02:34:51.989	[P2P8]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:621	[41.0.0.10:28273 INC] [41.0.0.10:28273 INC] Received NOTIFY_NEW_FLUFFY_BLOCK <74fbeb1cab46ac37760939451730b8c041f3b2d997a2b7606781d981d240fb45> (height 77, 0 txes)
+2000-01-01 02:34:51.989	[P2P8]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 02:34:51.989	[P2P8]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<74fbeb1cab46ac37760939451730b8c041f3b2d997a2b7606781d981d240fb45>
+2000-01-01 02:34:51.989	[P2P8]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<d704659870b199eb6605992df5cdfe37136e6e0422708de57c0f2210f5dce022>
+2000-01-01 02:34:51.989	[P2P8]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 76, difficulty:	7
