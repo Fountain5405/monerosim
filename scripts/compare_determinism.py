@@ -72,6 +72,15 @@ def compare_values(path: str, val1: Any, val2: Any) -> List[str]:
     return differences
 
 
+def _comparable(fp: Dict) -> Dict:
+    """The fingerprint without its wall-clock time: kept in the file as 'metadata'
+    (older files had it as summary.wall_clock_*), but it differs between any two
+    runs, so it is never compared."""
+    out = {k: v for k, v in fp.items() if k != 'metadata'}
+    out['summary'] = {k: v for k, v in fp.get('summary', {}).items() if not k.startswith('wall_clock')}
+    return out
+
+
 def compare_fingerprints(fp1: Dict, fp2: Dict) -> Tuple[bool, List[str]]:
     """
     Compare two fingerprints and return (match, differences).
@@ -80,7 +89,7 @@ def compare_fingerprints(fp1: Dict, fp2: Dict) -> Tuple[bool, List[str]]:
     if fp1.get('version') != fp2.get('version'):
         return False, [f"Version mismatch: {fp1.get('version')} vs {fp2.get('version')}"]
 
-    differences = compare_values("", fp1, fp2)
+    differences = compare_values("", _comparable(fp1), _comparable(fp2))
 
     return len(differences) == 0, differences
 

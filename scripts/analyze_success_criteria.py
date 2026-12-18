@@ -4,7 +4,6 @@ from collections import defaultdict
 from pathlib import Path
 import json
 from typing import Dict, Set, Tuple, List
-from glob import glob
 import concurrent.futures
 import threading
 from datetime import datetime
@@ -13,6 +12,8 @@ import sys
 # Add parent directory to path for imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from agents.shared_records import iter_records
+from scripts.daemon_output import _LOG_PATTERNS, _oldest_first, daemon_hosts, daemon_log_files, open_text
 from scripts.monero_verification import log_info
 from scripts.run_dirs import RunDirNotFound, announce, daemon_log_dir, resolve_run_dir
 
@@ -24,20 +25,29 @@ DEFAULT_MAX_WORKERS = 4
 TIMESTAMP_PATTERN = r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}.\d{3}\s*'
 
 
-def parse_log_file(file_path: str) -> Dict[str, List]:
+def parse_log_file(file_paths) -> Dict[str, List]:
     """
-    Parse a single log file for Monero events.
+    Parse one daemon's log for Monero events: a path, or its pieces oldest
+    first (rotated and .gz pieces are read as one continuous log).
     Normalizes lines by stripping timestamp and normalizing spaces.
-    Returns dict with keys: 'blocks_received', 'blocks_mined', 'tx_created', 'tx_received', 'tx_included', 'tx_in_pool'
+    Returns dict with keys: 'blocks_received', 'blocks_mined', 'tx_received', 'tx_included', 'tx_in_pool'
     Each value is a list of relevant tuples or dicts.
+
+    A block the node produced itself is added on an [RPC...] thread (generateblocks,
+    submit_block); one it received is added on a [P2P...] thread. Genesis (height 0,
+    added on the main thread) is nobody's.
     """
     events = defaultdict(list)
+    if isinstance(file_paths, (str, os.PathLike)):
+        file_paths = [file_paths]
 
+    lines = []
     try:
-        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-            lines = f.readlines()
+        for file_path in file_paths:
+            with open_text(Path(file_path)) as f:
+                lines.extend(f.readlines())
     except Exception as e:
-        log_info("analyze_success_criteria", f"Error reading file {file_path}: {e}")
+        log_info("analyze_success_criteria", f"Error reading file {file_paths}: {e}")
         return dict(events)
 
     normalized_lines = []
@@ -91,28 +101,10 @@ def parse_log_file(file_path: str) -> Dict[str, List]:
                         if height_match:
                             height = int(height_match.group(1))
                             break
-                    # Check for PoW in the current line or next 2 lines to determine if mined
-                    pow_found = False
-                    for j in range(i, min(i + 3, len(normalized_lines))):
-                        if re.search(r'PoW: <([0-9a-f]{64})>', normalized_lines[j], re.IGNORECASE):
-                            pow_found = True
-                            break
-                    if pow_found:
-                        events['blocks_mined'].append((height, block_hash))
-                    else:
-                        events['blocks_received'].append((height, block_hash))
+                    if height > 0:
+                        kind = 'blocks_mined' if line.startswith('[RPC') else 'blocks_received'
+                        events[kind].append((height, block_hash))
                     last_height = height
-            continue
-
-        # Transaction created by this agent (from Python agent logs)
-        # Pattern 1: regular_user - "Sent transaction: {...'tx_hash': 'abc123'...} to None for X XMR"
-        # Pattern 2: miner_distributor - "Transaction sent successfully: abc123 from X to Y"
-        tx_sent_match = re.search(r"Sent transaction:.*'tx_hash':\s*'([0-9a-f]{64})'", line, re.IGNORECASE)
-        if not tx_sent_match:
-            tx_sent_match = re.search(r"Transaction sent successfully:\s*([0-9a-f]{64})", line, re.IGNORECASE)
-        if tx_sent_match:
-            tx_hash = tx_sent_match.group(1)
-            events['tx_created'].append(tx_hash)
             continue
 
         # Transaction added to pool (could be local or received - used for pool tracking)
@@ -203,13 +195,52 @@ def resolve_run_paths(run_dir: Path) -> Tuple[Path, Path, Path]:
     return log_dir, run_dir / 'shadow.data', run_dir / 'analysis_output'
 
 
-def analyze_simulation(log_dir=None, max_workers=DEFAULT_MAX_WORKERS, shadow_data_dir=None) -> Dict:
+def find_host_logs(log_path: Path, run_dir: Path = None) -> Dict[str, List[Path]]:
+    """{host: its daemon log files, oldest first}. With run_dir, the shared
+    daemon_output lookup (daemon_logs/, the live namespace, or the pre-2026-11
+    monerod*.stdout files); otherwise log_path/monero-<host>/bitmonero.log*,
+    .gz and rotated pieces included."""
+    if run_dir is not None:
+        return {h: _oldest_first(daemon_log_files(run_dir, h)) for h in daemon_hosts(run_dir, '*')}
+    found = {}
+    for d in sorted(log_path.glob('monero-*')):
+        files = [f for pat in _LOG_PATTERNS for f in d.glob(pat)]
+        if files:
+            found[d.name[len('monero-'):]] = _oldest_first(files)
+    return found
+
+
+def load_created_txs(registry_dir) -> Dict[str, Set[str]]:
+    """{sender: tx hashes} from the run's transaction ledger: the per-writer
+    transactions/*.jsonl, else the materialized transactions.json. None when the
+    run has neither (no ledger is not the same as no transactions)."""
+    if registry_dir is None:
+        return None
+    registry_dir = Path(registry_dir)
+    records = list(iter_records(registry_dir, 'transactions'))
+    legacy = registry_dir / 'transactions.json'
+    if not records and legacy.is_file():
+        records = json.loads(legacy.read_text())
+    elif not records and not (registry_dir / 'transactions').is_dir():
+        return None
+    created = defaultdict(set)
+    for r in records:
+        hashes = r.get('tx_hashes') or ([r['tx_hash']] if r.get('tx_hash') else [])
+        created[r.get('sender_id', 'unknown')].update(hashes)
+    return dict(created)
+
+
+def analyze_simulation(log_dir=None, max_workers=DEFAULT_MAX_WORKERS, shadow_data_dir=None,
+                       registry_dir=None, run_dir=None) -> Dict:
     """
     Analyze all host logs in the directory using multi-threading.
     Returns aggregated data and success report.
     If log_dir is None, auto-detects logs from the daemon data base dir
     ({MONEROSIM_DAEMON_DATA_DIR:-/tmp}/monero-*; run_sim.sh namespaces the
     base per run) or shadow.data/hosts/.
+    registry_dir: the run's transaction_registry/ (or live shared dir), the
+    source of "transactions created". run_dir: read each host's logs through
+    scripts.daemon_output (needed for pre-2026-11 stdout archives).
     """
     if log_dir is None:
         # Auto-detect: try the daemon data base first (live run), then
@@ -239,28 +270,13 @@ def analyze_simulation(log_dir=None, max_workers=DEFAULT_MAX_WORKERS, shadow_dat
     node_data = {}
     all_blocks_mined = set()
     all_blocks_received = defaultdict(set)
-    all_txs_created = set()
     all_txs_received = defaultdict(set)
     all_txs_included = defaultdict(set)  # tx_hash -> set of heights
 
-    # Collect all log files to process
-    log_files_to_process = []
-
-    # Try bitmonero.log in monero-* dirs first
-    monero_dirs = list(log_path.glob("monero-*/bitmonero.log"))
-    if monero_dirs:
-        for log_file in monero_dirs:
-            host_name = log_file.parent.name.replace("monero-", "", 1)
-            log_files_to_process.append((host_name, str(log_file)))
-    else:
-        # Fallback to legacy bash.*.stdout
-        for host_dir in log_path.iterdir():
-            if not host_dir.is_dir():
-                continue
-            host_name = host_dir.name
-            log_files = glob(str(host_dir / 'bash.*.stdout'))
-            for log_file in log_files:
-                log_files_to_process.append((host_name, log_file))
+    host_logs = find_host_logs(log_path, Path(run_dir) if run_dir else None)
+    if not host_logs:
+        raise ValueError(f"No daemon logs found under {log_path}")
+    log_files_to_process = list(host_logs.items())
 
     # Process log files in parallel
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -282,7 +298,6 @@ def analyze_simulation(log_dir=None, max_workers=DEFAULT_MAX_WORKERS, shadow_dat
                 # Aggregate for this host
                 host_events[host_name]['blocks_mined'].update(events.get('blocks_mined', []))
                 host_events[host_name]['blocks_received'].update(events.get('blocks_received', []))
-                host_events[host_name]['tx_created'].update(events.get('tx_created', []))
                 host_events[host_name]['tx_received'].update(events.get('tx_received', []))
                 for tx_h, height in events.get('tx_included', []):
                     if tx_h not in host_events[host_name]['tx_included']:
@@ -292,11 +307,17 @@ def analyze_simulation(log_dir=None, max_workers=DEFAULT_MAX_WORKERS, shadow_dat
             except Exception as exc:
                 print(f'Error processing {log_file}: {exc}')
 
+    # Transactions created: the run's ledger, not any agent's stdout
+    created_by = load_created_txs(registry_dir)
+    all_txs_created = set().union(*created_by.values()) if created_by else set()
+    for sender, hashes in (created_by or {}).items():
+        if sender in host_events:
+            host_events[sender]['tx_created'] = set(hashes)
+
     # Global aggregation
     for host_name, events in host_events.items():
         all_blocks_mined.update(events['blocks_mined'])
         all_blocks_received[host_name] = events['blocks_received']
-        all_txs_created.update(events['tx_created'])
         all_txs_received[host_name] = events['tx_received']
         for tx_h, heights in events['tx_included'].items():
             all_txs_included[tx_h].update(heights)
@@ -316,6 +337,8 @@ def analyze_simulation(log_dir=None, max_workers=DEFAULT_MAX_WORKERS, shadow_dat
     report = {
         'num_nodes': len(node_data),
         'total_blocks_mined': len(all_blocks_mined),
+        'blocks_mined_by_node': {h: len(e['blocks_mined']) for h, e in sorted(node_data.items())
+                                 if e['blocks_mined']},
         'total_txs_created': len(all_txs_created),
         'total_txs_included': len(all_txs_included),
         'wall_clock_time': wall_clock,
@@ -346,6 +369,8 @@ def analyze_simulation(log_dir=None, max_workers=DEFAULT_MAX_WORKERS, shadow_dat
         tx_broadcast_success = txs_created_broadcast and txs_propagated
         tx_broadcast_details = (f"{len(all_txs_created)} transactions created and propagated to {len(user_txs_received)} user nodes"
                                 if tx_broadcast_success else "Transactions not properly created or propagated")
+        if created_by is None:
+            tx_broadcast_details = "No transaction ledger found (transaction_registry/transactions); cannot count created transactions"
     else:
         # No user nodes — no transactions expected
         tx_broadcast_success = True
@@ -380,7 +405,8 @@ def generate_determinism_fingerprint(node_data: Dict, report: Dict) -> Dict:
 
     This fingerprint can be compared across runs to verify determinism.
     """
-    # Extract wall clock time info
+    # Wall-clock time is metadata: it differs between any two runs, so it stays
+    # out of the compared fields (compare_determinism.py skips 'metadata').
     wall_clock = report.get('wall_clock_time', {})
 
     fingerprint = {
@@ -390,6 +416,8 @@ def generate_determinism_fingerprint(node_data: Dict, report: Dict) -> Dict:
             'total_blocks_mined': report['total_blocks_mined'],
             'total_txs_created': report['total_txs_created'],
             'total_txs_included': report['total_txs_included'],
+        },
+        'metadata': {
             'wall_clock_seconds': wall_clock.get('elapsed_seconds'),
             'wall_clock_formatted': wall_clock.get('formatted_duration'),
         },
@@ -476,6 +504,8 @@ def generate_summary_report(report: Dict) -> str:
     summary.append("Simulation Overview:")
     summary.append(f"  Number of nodes analyzed: {report['num_nodes']}")
     summary.append(f"  Total blocks mined: {report['total_blocks_mined']}")
+    for node, n in report.get('blocks_mined_by_node', {}).items():
+        summary.append(f"    {node}: {n}")
     summary.append(f"  Total unique transactions created: {report['total_txs_created']}")
     summary.append(f"  Total transactions included in blocks: {report['total_txs_included']}")
 
@@ -545,11 +575,16 @@ def main():
     parser.add_argument('--run-dir', type=str, default=None,
                        help='Run directory (default: $MONEROSIM_RUN_DIR, else newest under archived_runs/). '
                             'Ignored when --log-dir is given.')
+    parser.add_argument('--registry-dir', type=str, default=None,
+                       help='Directory holding the transaction ledger (default: <run>/transaction_registry). '
+                            'Needed with --log-dir, which names no run.')
     args = parser.parse_args()
 
     shadow_data_dir = None
     out_dir = Path('.')
     log_dir = args.log_dir
+    run_dir = None
+    registry_dir = args.registry_dir
     if log_dir is None:
         try:
             run_dir = resolve_run_dir(args.run_dir)
@@ -560,10 +595,13 @@ def main():
         log_dir, shadow_data_dir, out_dir = resolve_run_paths(run_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         log_dir = str(log_dir)
+        registry_dir = registry_dir or str(run_dir / 'transaction_registry')
 
     try:
         print("Starting simulation analysis with multi-threading support...")
-        analysis = analyze_simulation(log_dir=log_dir, max_workers=DEFAULT_MAX_WORKERS, shadow_data_dir=shadow_data_dir)
+        analysis = analyze_simulation(log_dir=log_dir, max_workers=DEFAULT_MAX_WORKERS,
+                                      shadow_data_dir=shadow_data_dir, registry_dir=registry_dir,
+                                      run_dir=run_dir)
         report = analysis['report']
         node_data = analysis['node_data']
 

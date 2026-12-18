@@ -30,3 +30,106 @@ def test_live_namespace_from_run_env(tmp_path):
 def test_falls_back_to_hosts_dir(tmp_path):
     run = _run(tmp_path)
     assert resolve_run_paths(run)[0] == run / "shadow.data" / "hosts"
+
+
+# --- MEAS-4 / MEAS-10: ledger-sourced tx counts, producer-credited blocks, rotated and gzipped logs ---
+import gzip
+import shutil
+
+from scripts.analyze_success_criteria import (
+    analyze_simulation, generate_determinism_fingerprint, main as analyze_main)
+
+FIXTURE_RUN = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "B1" / "run"
+
+
+def _fixture_run(tmp_path):
+    run = tmp_path / "20261218_000000_fixture"
+    shutil.copytree(FIXTURE_RUN, run)
+    return run
+
+
+def _analyse(run, **kw):
+    return analyze_simulation(log_dir=str(run / "daemon_logs"),
+                              registry_dir=run / "transaction_registry", **kw)
+
+
+def test_created_txs_come_from_the_ledger(tmp_path):
+    report = _analyse(_fixture_run(tmp_path))["report"]
+    assert report["total_txs_created"] == 3          # 1 + 2 hashes in two ledger records
+    assert report["criteria"]["transactions_created_broadcast"]["success"]
+    assert report["criteria"]["transactions_in_blocks"]["details"].startswith("3/3")
+    assert report["overall_success"]
+
+
+def test_blocks_credited_to_the_producing_node_and_genesis_to_nobody(tmp_path):
+    out = _analyse(_fixture_run(tmp_path))
+    nodes = out["node_data"]
+    assert {h for h, _ in nodes["miner-001"]["blocks_mined"]} == {1}
+    assert {h for h, _ in nodes["miner-002"]["blocks_mined"]} == {2}
+    assert not nodes["user-01"]["blocks_mined"]
+    assert out["report"]["total_blocks_mined"] == 2
+    assert out["report"]["blocks_mined_by_node"] == {"miner-001": 1, "miner-002": 1}
+    assert all(h > 0 for n in nodes.values() for h, _ in n["blocks_received"])
+
+
+def test_missing_ledger_is_a_failure_not_zero_created(tmp_path):
+    run = _fixture_run(tmp_path)
+    shutil.rmtree(run / "transaction_registry" / "transactions")
+    report = _analyse(run)["report"]
+    crit = report["criteria"]["transactions_created_broadcast"]
+    assert not crit["success"] and "ledger" in crit["details"]
+    assert not report["overall_success"]
+
+
+def test_gzipped_logs_give_the_same_result(tmp_path):
+    run = _fixture_run(tmp_path)
+    want = _analyse(run)["report"]
+    for log in (run / "daemon_logs").glob("monero-*/bitmonero.log"):
+        with open(log, "rb") as src, gzip.open(str(log) + ".gz", "wb") as dst:
+            shutil.copyfileobj(src, dst)
+        log.unlink()
+    got = _analyse(run, run_dir=run)["report"]
+    for key in ("num_nodes", "total_blocks_mined", "total_txs_created", "total_txs_included",
+                "blocks_mined_by_node"):
+        assert got[key] == want[key]
+    assert got["overall_success"]
+
+
+def test_rotated_log_is_read_oldest_first_across_the_split(tmp_path):
+    run = _fixture_run(tmp_path)
+    want = _analyse(run)["report"]
+    log = run / "daemon_logs" / "monero-miner-002" / "bitmonero.log"
+    lines = log.read_text().splitlines(keepends=True)
+    cut = 11                                  # inside the height-1 block record
+    (log.parent / "bitmonero.log-2000-01-01-00-05-00").write_text("".join(lines[:cut]))
+    log.write_text("".join(lines[cut:]))
+    got = _analyse(run)["report"]
+    assert got["blocks_mined_by_node"] == want["blocks_mined_by_node"]
+    assert got["total_blocks_mined"] == want["total_blocks_mined"]
+
+
+def test_no_daemon_logs_is_an_error(tmp_path):
+    run = _fixture_run(tmp_path)
+    shutil.rmtree(run / "daemon_logs")
+    (run / "daemon_logs").mkdir()
+    try:
+        _analyse(run)
+    except ValueError:
+        return
+    raise AssertionError("expected ValueError for a run with no daemon logs")
+
+
+def test_cli_on_a_run_dir_reports_success(tmp_path, monkeypatch):
+    run = _fixture_run(tmp_path)
+    monkeypatch.setattr("sys.argv", ["analyze_success_criteria.py", "--run-dir", str(run)])
+    result = analyze_main()
+    assert result["success"] and result["overall_success"]
+    assert (run / "analysis_output" / "success_analysis_report.json").is_file()
+
+
+def test_fingerprint_keeps_wall_clock_out_of_the_summary(tmp_path):
+    out = _analyse(_fixture_run(tmp_path))
+    fp = generate_determinism_fingerprint(out["node_data"], out["report"])
+    assert not [k for k in fp["summary"] if "wall_clock" in k]
+    assert "metadata" in fp
+
