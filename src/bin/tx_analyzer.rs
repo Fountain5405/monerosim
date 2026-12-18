@@ -26,9 +26,12 @@ struct Cli {
     #[command(subcommand)]
     command: Commands,
 
-    /// Path to shadow.data directory (for shadow_agents.yaml and other metadata)
-    #[arg(short, long, default_value = "shadow.data")]
-    data_dir: PathBuf,
+    /// Path to shadow.data directory (for shadow_agents.yaml and other metadata).
+    /// Default: <run-dir>/shadow.data when --run-dir is given, else ./shadow.data.
+    /// Without --run-dir, the run is the one this directory sits in (its parent
+    /// must hold shadow_output/ or transaction_registry/).
+    #[arg(short, long)]
+    data_dir: Option<PathBuf>,
 
     /// Path to daemon log directory (contains monero-<agent>/ dirs with bitmonero.log).
     /// Defaults to the resolved run's daemon data dir (see --run-dir).
@@ -196,15 +199,43 @@ fn main() -> Result<()> {
             .context("Failed to configure thread pool")?;
     }
 
-    // Log which run directory the contract resolved (only relevant when at
-    // least one default is actually in play; explicit --shared-dir + --log-dir
-    // together never need it).
-    if cli.shared_dir.is_none() || cli.log_dir.is_none() {
-        match monerosim::run_dir::resolve_run_dir(cli.run_dir.as_deref()) {
-            Ok(run_dir) => log::info!("Run-dir contract resolved run: {}", run_dir.display()),
-            Err(e) => log::warn!("Run-dir contract could not resolve a run: {e}"),
+    // Which run directory the contract resolves (only relevant when at least
+    // one default is actually in play; explicit --shared-dir + --log-dir
+    // together never need it). An explicit --data-dir without --run-dir names
+    // its own run: the "newest run" fallback is refused (RUN-1).
+    let needs_run = cli.shared_dir.is_none() || cli.log_dir.is_none();
+    let run_dir_arg = if needs_run {
+        run_dir_for(
+            cli.run_dir.as_deref(),
+            cli.data_dir.as_deref(),
+            std::env::var_os(monerosim::run_dir::RUN_DIR_ENV).is_some_and(|v| !v.is_empty()),
+        )
+        .map_err(|e| color_eyre::eyre::eyre!(e))?
+    } else {
+        cli.run_dir.clone()
+    };
+    let resolved_run_dir = if needs_run {
+        match monerosim::run_dir::resolve_run_dir(run_dir_arg.as_deref()) {
+            Ok(run_dir) => {
+                log::info!("Run-dir contract resolved run: {}", run_dir.display());
+                Some(run_dir)
+            }
+            Err(e) => {
+                log::warn!("Run-dir contract could not resolve a run: {e}");
+                None
+            }
         }
-    }
+    } else {
+        run_dir_arg
+    };
+    let data_dir: PathBuf = cli.data_dir.clone().unwrap_or_else(|| {
+        resolved_run_dir
+            .as_ref()
+            .filter(|_| cli.run_dir.is_some())
+            .map(|r| r.join("shadow.data"))
+            .filter(|d| d.is_dir())
+            .unwrap_or_else(|| PathBuf::from("shadow.data"))
+    });
 
     // Resolve --shared-dir per the run-dir contract (docs/20260904_per_run_directories.md):
     // explicit flag > run-dir's archived transaction_registry/ (survives
@@ -213,7 +244,7 @@ fn main() -> Result<()> {
     // falls back to a freshly generated /tmp namespace.
     let shared_dir = monerosim::run_dir::resolve_data_dir(
         cli.shared_dir.clone(),
-        cli.run_dir.as_deref(),
+        resolved_run_dir.as_deref(),
         "transaction_registry",
         "MONEROSIM_SHARED_DIR",
     )
@@ -249,7 +280,7 @@ fn main() -> Result<()> {
     } else {
         match monerosim::run_dir::resolve_data_dir(
             None,
-            cli.run_dir.as_deref(),
+            resolved_run_dir.as_deref(),
             "daemon_logs",
             "MONEROSIM_DAEMON_DATA_DIR",
         ) {
@@ -272,14 +303,14 @@ fn main() -> Result<()> {
                         "No daemon logs in {}, falling back to shadow.data/hosts",
                         tmp_dir.display()
                     );
-                    cli.data_dir.join("hosts")
+                    data_dir.join("hosts")
                 }
             }
             Err(e) => {
                 log::info!(
                     "Could not resolve daemon data dir ({e}), falling back to shadow.data/hosts"
                 );
-                cli.data_dir.join("hosts")
+                data_dir.join("hosts")
             }
         }
     };
@@ -287,7 +318,7 @@ fn main() -> Result<()> {
     // Parse logs (with caching)
     // v2: block heights are the block's, not the fluffy sender's chain height
     // (MEAS-2); a v1 cache holds off-by-one heights, so it must not be reused.
-    let cache_path = cli.data_dir.join("parsed_logs.v2.bincode");
+    let cache_path = data_dir.join("parsed_logs.v2.bincode");
     let start = std::time::Instant::now();
 
     let log_data = if !cli.no_cache {
@@ -343,7 +374,7 @@ fn main() -> Result<()> {
         } => {
             run_full_analysis(
                 &cli.output,
-                &cli.data_dir,
+                &data_dir,
                 &transactions,
                 &blocks,
                 &log_data,
@@ -368,7 +399,7 @@ fn main() -> Result<()> {
             };
 
             let report = FullAnalysisReport {
-                metadata: create_metadata(&cli.data_dir, &agents, &transactions, &blocks),
+                metadata: create_metadata(&data_dir, &agents, &transactions, &blocks),
                 spy_node_analysis: Some(filtered_report),
                 propagation_analysis: None,
                 resilience_analysis: None,
@@ -391,7 +422,7 @@ fn main() -> Result<()> {
             }
 
             let report = FullAnalysisReport {
-                metadata: create_metadata(&cli.data_dir, &agents, &transactions, &blocks),
+                metadata: create_metadata(&data_dir, &agents, &transactions, &blocks),
                 spy_node_analysis: None,
                 propagation_analysis: Some(prop_report),
                 resilience_analysis: None,
@@ -426,7 +457,7 @@ fn main() -> Result<()> {
             }
 
             let report = FullAnalysisReport {
-                metadata: create_metadata(&cli.data_dir, &agents, &transactions, &blocks),
+                metadata: create_metadata(&data_dir, &agents, &transactions, &blocks),
                 spy_node_analysis: None,
                 propagation_analysis: None,
                 resilience_analysis: Some(resilience_report),
@@ -439,7 +470,7 @@ fn main() -> Result<()> {
         Commands::Summary => {
             // Quick summary without full analysis
             println!("\n=== MONEROSIM DATA SUMMARY ===\n");
-            println!("Data directory: {}", cli.data_dir.display());
+            println!("Data directory: {}", data_dir.display());
             println!("Shared directory: {}", shared_dir.display());
             println!();
             println!("Agents: {}", all_agents.len());
@@ -576,8 +607,8 @@ fn main() -> Result<()> {
 
             let expected_outbound = expected_outbound
                 .or_else(|| {
-                    monerosim::run_dir::resolve_run_dir(cli.run_dir.as_deref())
-                        .ok()
+                    resolved_run_dir
+                        .as_deref()
                         .and_then(|d| run_out_peers(&d.join("input_config.yaml")))
                 })
                 .unwrap_or(DEFAULT_OUT_PEERS);
@@ -631,7 +662,7 @@ fn main() -> Result<()> {
                 &agents,
                 &blocks,
                 &config,
-                &cli.data_dir.to_string_lossy(),
+                &data_dir.to_string_lossy(),
             )?;
 
             // Generate text report
@@ -1842,6 +1873,41 @@ fn run_full_analysis(
     Ok(())
 }
 
+/// The run directory to resolve `--shared-dir` / `--log-dir` defaults from.
+/// An explicit `--run-dir` wins. Otherwise an explicit `--data-dir` names its
+/// run: its parent, when that is a run directory (has `shadow_output/` or
+/// `transaction_registry/`). A `--data-dir` outside any run is refused unless
+/// `$MONEROSIM_RUN_DIR` is set, rather than silently analysing the newest run.
+/// With neither flag, `None`: the run-dir contract (env, then newest) applies.
+fn run_dir_for(
+    run_dir: Option<&Path>,
+    data_dir: Option<&Path>,
+    env_run_dir_set: bool,
+) -> std::result::Result<Option<PathBuf>, String> {
+    if let Some(r) = run_dir {
+        return Ok(Some(r.to_path_buf()));
+    }
+    let Some(data_dir) = data_dir else {
+        return Ok(None);
+    };
+    let parent = match data_dir.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    if parent.join("shadow_output").is_dir() || parent.join("transaction_registry").is_dir() {
+        return Ok(Some(parent));
+    }
+    if env_run_dir_set {
+        return Ok(None);
+    }
+    Err(format!(
+        "--data-dir {} is not inside a run directory (its parent {} has neither shadow_output/ \
+         nor transaction_registry/), so the run to analyse is ambiguous: pass --run-dir <run>",
+        data_dir.display(),
+        parent.display()
+    ))
+}
+
 /// monerod's default outbound connection count (P2P_DEFAULT_CONNECTIONS_COUNT).
 const DEFAULT_OUT_PEERS: usize = 12;
 
@@ -2331,5 +2397,41 @@ mod load_transactions_tests {
         write_file(&cfg, "general:\n  daemon_defaults:\n    log-level: 1\n");
         assert_eq!(run_out_peers(&cfg), None);
         assert_eq!(run_out_peers(&dir.path().join("missing.yaml")), None);
+    }
+
+    #[test]
+    fn run_dir_for_prefers_explicit_then_the_data_dirs_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("20261218_000000_x");
+        fs::create_dir_all(run.join("shadow_output")).unwrap();
+        let data = run.join("shadow.data");
+        let other = dir.path().join("other");
+
+        // explicit --run-dir wins over the data dir
+        assert_eq!(
+            run_dir_for(Some(&other), Some(&data), false),
+            Ok(Some(other.clone()))
+        );
+        // data dir inside a run dir: that run (shadow_output/ marker)
+        assert_eq!(run_dir_for(None, Some(&data), false), Ok(Some(run.clone())));
+        // ... or a transaction_registry/ marker
+        let run2 = dir.path().join("20261218_000001_y");
+        fs::create_dir_all(run2.join("transaction_registry")).unwrap();
+        assert_eq!(
+            run_dir_for(None, Some(&run2.join("shadow.data")), false),
+            Ok(Some(run2))
+        );
+        // neither flag: the run-dir contract decides
+        assert_eq!(run_dir_for(None, None, false), Ok(None));
+    }
+
+    #[test]
+    fn run_dir_for_refuses_a_data_dir_outside_any_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("elsewhere/shadow.data");
+        let err = run_dir_for(None, Some(&data), false).unwrap_err();
+        assert!(err.contains("--run-dir"), "{err}");
+        // an exported $MONEROSIM_RUN_DIR still names the run
+        assert_eq!(run_dir_for(None, Some(&data), true), Ok(None));
     }
 }

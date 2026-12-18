@@ -156,3 +156,91 @@ fn compressed_logs_exit_nonzero_naming_the_files() {
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("monero-user-01/bitmonero.log.gz"), "{err}");
 }
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let dest = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            std::fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
+/// RUN-1: `--data-dir <run>/shadow.data` without `--run-dir` analyses that
+/// run, not the newest one. The archive base here is empty, so a fallback to
+/// "the newest run" cannot succeed, while the data dir's parent is a run dir.
+#[test]
+fn data_dir_inside_a_run_selects_that_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let run = tmp.path().join("20261218_000000_picked");
+    copy_dir(&fixture_run(), &run);
+    std::fs::create_dir_all(run.join("shadow_output")).unwrap();
+    std::fs::create_dir_all(run.join("shadow.data")).unwrap();
+    let empty_base = tmp.path().join("archived_runs");
+    std::fs::create_dir_all(&empty_base).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_tx-analyzer"))
+        .current_dir(tmp.path())
+        .env_remove("MONEROSIM_RUN_DIR")
+        .env_remove("MONEROSIM_SHARED_DIR")
+        .env_remove("MONEROSIM_DAEMON_DATA_DIR")
+        .env("MONEROSIM_ARCHIVE_BASE", &empty_base)
+        .arg("--no-cache")
+        .arg("--data-dir")
+        .arg(run.join("shadow.data"))
+        .arg("-o")
+        .arg(tmp.path().join("out"))
+        .arg("summary")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let s = stdout(&o);
+    assert!(
+        s.contains("20261218_000000_picked/transaction_registry"),
+        "{s}"
+    );
+    assert!(s.contains("Log data parsed: 3 nodes"), "{s}");
+}
+
+/// RUN-1: a `--data-dir` that is not inside a run directory must not silently
+/// fall back to the newest run.
+#[test]
+fn data_dir_outside_a_run_refuses_the_newest_run_fallback() {
+    let tmp = tempfile::tempdir().unwrap();
+    // a newest run exists under the archive base
+    let base = tmp.path().join("archived_runs");
+    copy_dir(&fixture_run(), &base.join("20261218_999999_newest"));
+    std::fs::create_dir_all(base.join("20261218_999999_newest/shadow_output")).unwrap();
+    let stray = tmp.path().join("elsewhere/shadow.data");
+    std::fs::create_dir_all(&stray).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_tx-analyzer"))
+        .current_dir(tmp.path())
+        .env_remove("MONEROSIM_RUN_DIR")
+        .env_remove("MONEROSIM_SHARED_DIR")
+        .env_remove("MONEROSIM_DAEMON_DATA_DIR")
+        .env("MONEROSIM_ARCHIVE_BASE", &base)
+        .arg("--no-cache")
+        .arg("--data-dir")
+        .arg(&stray)
+        .arg("-o")
+        .arg(tmp.path().join("out"))
+        .arg("summary")
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("--run-dir"), "{err}");
+}
+
+/// RUN-1: the wizard's "Rust analysis" passes the selected run's --run-dir.
+#[test]
+fn wizard_passes_the_selected_run_dir() {
+    let sh = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("start_here.sh"))
+        .unwrap();
+    assert!(
+        sh.contains(r#"local -a args=(--run-dir "$target" --data-dir "$data_dir""#),
+        "start_here.sh must pass --run-dir \"$target\" to tx-analyzer"
+    );
+}

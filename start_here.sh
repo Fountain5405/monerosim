@@ -651,7 +651,7 @@ run_rust_analysis() {
     esac
 
     # ----- run it -----
-    local -a args=(--data-dir "$data_dir" --output "$out_dir")
+    local -a args=(--run-dir "$target" --data-dir "$data_dir" --output "$out_dir")
     [[ -n "$log_dir" ]] && args+=(--log-dir "$log_dir")
     args+=("$cmd")
 
