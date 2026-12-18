@@ -1,0 +1,34 @@
+{
+  "agents": [
+    {
+      "id": "miner-001",
+      "ip_addr": "3.0.0.11",
+      "daemon": true,
+      "attributes": {
+        "is_miner": "true"
+      }
+    },
+    {
+      "id": "miner-002",
+      "ip_addr": "2.0.0.10",
+      "daemon": true,
+      "attributes": {
+        "is_miner": "true"
+      }
+    },
+    {
+      "id": "user-01",
+      "ip_addr": "6.0.0.10",
+      "daemon": true,
+      "attributes": {
+        "is_miner": "false"
+      }
+    },
+    {
+      "id": "miner-distributor",
+      "ip_addr": "3.0.0.12",
+      "daemon": false,
+      "attributes": {}
+    }
+  ]
+}
