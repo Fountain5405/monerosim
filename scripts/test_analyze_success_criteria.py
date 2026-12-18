@@ -133,3 +133,30 @@ def test_fingerprint_keeps_wall_clock_out_of_the_summary(tmp_path):
     assert not [k for k in fp["summary"] if "wall_clock" in k]
     assert "metadata" in fp
 
+
+# --- post_run_analysis.sh: runs from any directory, exits non-zero when an analysis fails ---
+import os
+import subprocess
+import sys
+
+POST_RUN = Path(__file__).resolve().parent / "post_run_analysis.sh"
+
+
+def _post_run(run, cwd):
+    env = dict(os.environ, PATH=f"{Path(sys.executable).parent}:{os.environ['PATH']}", VIRTUAL_ENV=sys.prefix)
+    return subprocess.run(["bash", str(POST_RUN), str(run / "input_config.yaml"), str(run)],
+                          cwd=cwd, env=env, capture_output=True, text=True)
+
+
+def test_post_run_analysis_succeeds_on_a_good_run_from_any_directory(tmp_path):
+    run = _fixture_run(tmp_path)
+    r = _post_run(run, cwd=tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (run / "analysis_output" / "network_connectivity" / "network_graph.json").is_file()
+
+
+def test_post_run_analysis_fails_when_an_analysis_fails(tmp_path):
+    run = _fixture_run(tmp_path)
+    shutil.rmtree(run / "daemon_logs")
+    r = _post_run(run, cwd=tmp_path)
+    assert r.returncode != 0 and "FAILED" in r.stdout

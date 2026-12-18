@@ -11,6 +11,7 @@ set -euo pipefail
 #                  (argparse required=True); if no config is given here,
 #                  that analyzer is skipped instead of being launched to fail.
 #   RUN_DIR - run directory (default: $MONEROSIM_RUN_DIR, else each analyser picks the newest).
+# Exits 1 if any analysis exits non-zero. Works from any directory (a relative CONFIG_FILE is read from there).
 
 # Activate the virtual environment if not already active
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,12 +33,12 @@ echo "Starting Python scripts..."
 pids=()
 names=()
 
-python3 scripts/analyze_success_criteria.py ${RUN_ARGS[@]+"${RUN_ARGS[@]}"} &
+python3 "$SCRIPT_DIR/analyze_success_criteria.py" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"} &
 pids+=("$!")
 names+=("analyze_success_criteria.py")
 
 if [[ -n "$CONFIG_FILE" ]]; then
-    python3 scripts/analyze_network_connectivity.py --config "$CONFIG_FILE" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"} &
+    python3 "$SCRIPT_DIR/analyze_network_connectivity.py" --config "$CONFIG_FILE" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"} &
     pids+=("$!")
     names+=("analyze_network_connectivity.py")
 else
