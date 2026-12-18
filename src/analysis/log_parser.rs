@@ -478,23 +478,37 @@ pub fn parse_log_file(path: &Path, node_id: &str) -> Result<NodeLogData> {
     Ok(data)
 }
 
-/// Find the daemon log file for a node.
+/// Find the daemon log files for a node, oldest first.
 ///
-/// Looks for `bitmonero.log` in the node's data directory (e.g., `/tmp/monero-miner-001/`
-/// or `archive/daemon_logs/monero-miner-001/`). Falls back to legacy `bash.*.stdout`
-/// files in shadow.data for backward compatibility with older simulation archives.
+/// Looks in the node's data directory (e.g., `/tmp/monero-miner-001/` or
+/// `archive/daemon_logs/monero-miner-001/`) for the rotated pieces
+/// `bitmonero.log-<timestamp>` (the name sorts in time order) followed by the
+/// live `bitmonero.log`. Falls back to legacy `bash.*.stdout` files in
+/// shadow.data for backward compatibility with older simulation archives.
 fn find_daemon_log_files(node_dir: &Path) -> Vec<std::path::PathBuf> {
     let mut daemon_logs = Vec::new();
 
-    // Primary: look for bitmonero.log (native monerod log file)
-    let log_path = node_dir.join("bitmonero.log");
-    if log_path.exists() {
-        if let Ok(metadata) = log_path.metadata() {
-            if metadata.len() > 100 {
-                daemon_logs.push(log_path);
-                return daemon_logs;
-            }
+    // Primary: rotated pieces, then the live bitmonero.log (native monerod log file)
+    let mut rotated: Vec<std::path::PathBuf> = std::fs::read_dir(node_dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("bitmonero.log-") && !n.ends_with(".gz"))
+        })
+        .collect();
+    rotated.sort();
+    rotated.push(node_dir.join("bitmonero.log"));
+    for log_path in rotated {
+        if log_path.metadata().is_ok_and(|m| m.len() > 100) {
+            daemon_logs.push(log_path);
         }
+    }
+    if !daemon_logs.is_empty() {
+        return daemon_logs;
     }
 
     // Fallback: look for legacy bash.*.stdout files (old shadow.data format)
@@ -537,7 +551,42 @@ fn find_daemon_log_files(node_dir: &Path) -> Vec<std::path::PathBuf> {
     daemon_logs
 }
 
+/// Compressed daemon logs (`bitmonero.log.gz`, `bitmonero.log-<ts>.gz`) in a
+/// node's data directory that have no uncompressed counterpart. They cannot
+/// be read here (no gzip crate is a dependency), so the caller must not
+/// treat their node as having no log.
+fn find_gz_logs(node_dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut gz: Vec<std::path::PathBuf> = std::fs::read_dir(node_dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("bitmonero.log") && n.ends_with(".gz"))
+                && !p.with_extension("").exists()
+        })
+        .collect();
+    gz.sort();
+    gz
+}
+
+/// A node's data directory: `monero-<agent_id>` (live or archived), else the
+/// legacy `<agent_id>` host directory.
+fn node_dir_for(log_dir: &Path, agent: &AnalysisAgentInfo) -> std::path::PathBuf {
+    let node_dir = log_dir.join(format!("monero-{}", agent.id));
+    if node_dir.exists() {
+        node_dir
+    } else {
+        log_dir.join(&agent.id)
+    }
+}
+
 /// Parse all log files in parallel.
+///
+/// Fails (rather than returning an empty or partial map) if any node's log is
+/// compressed, which this reader cannot open, or if no daemon log was parsed.
 ///
 /// `log_dir` is the directory containing node data directories. This can be:
 /// - `/tmp` (live run: logs at `/tmp/monero-<agent_id>/bitmonero.log`)
@@ -553,18 +602,40 @@ pub fn parse_all_logs(
         log_dir.display()
     );
 
+    let gz_logs: Vec<std::path::PathBuf> = agents
+        .iter()
+        .flat_map(|a| find_gz_logs(&node_dir_for(log_dir, a)))
+        .collect();
+    if !gz_logs.is_empty() {
+        let shown: Vec<String> = gz_logs
+            .iter()
+            .take(5)
+            .map(|p| {
+                let node = p.parent().and_then(|d| d.file_name()).unwrap_or_default();
+                format!(
+                    "{}/{}",
+                    node.to_string_lossy(),
+                    p.file_name().unwrap_or_default().to_string_lossy()
+                )
+            })
+            .collect();
+        return Err(color_eyre::eyre::eyre!(
+            "{} compressed daemon log(s) under {} cannot be read (no gzip support in tx-analyzer): {}{}. \
+             Decompress them (gunzip) and run again.",
+            gz_logs.len(),
+            log_dir.display(),
+            shown.join(", "),
+            if gz_logs.len() > shown.len() { ", ..." } else { "" }
+        ));
+    }
+
     let results: Vec<(String, NodeLogData)> = agents
         .par_iter()
         .filter_map(|agent| {
             // Try multiple directory naming conventions:
             // 1. monero-<agent_id> (new: /tmp/monero-miner-001/ or daemon_logs/monero-miner-001/)
             // 2. <agent_id> (legacy shadow.data: hosts/miner-001/)
-            let node_dir = log_dir.join(format!("monero-{}", agent.id));
-            let node_dir = if node_dir.exists() {
-                node_dir
-            } else {
-                log_dir.join(&agent.id)
-            };
+            let node_dir = node_dir_for(log_dir, agent);
 
             let log_files = find_daemon_log_files(&node_dir);
 
@@ -638,6 +709,15 @@ pub fn parse_all_logs(
         })
         .collect();
 
+    if results.is_empty() {
+        return Err(color_eyre::eyre::eyre!(
+            "no daemon logs were parsed: none of the {} agents has a bitmonero.log under {} \
+             (expected monero-<agent>/bitmonero.log)",
+            agents.len(),
+            log_dir.display()
+        ));
+    }
+
     let node_count = results.len();
     let total_tx_obs: usize = results.iter().map(|(_, d)| d.tx_observations.len()).sum();
     log::info!(
@@ -709,5 +789,109 @@ mod tests {
             .map(|o| (o.is_local, o.height))
             .collect();
         assert_eq!(heights, vec![(false, 20), (true, 20)]);
+    }
+
+    // ---- MEAS-10: which files make up a node's daemon log ----
+
+    fn fixture_log(node: &str) -> String {
+        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "tests/fixtures/A/run/daemon_logs/monero-{node}/bitmonero.log"
+        ));
+        std::fs::read_to_string(p).unwrap()
+    }
+
+    fn agent(id: &str) -> AnalysisAgentInfo {
+        AnalysisAgentInfo {
+            id: id.to_string(),
+            ip_addr: String::new(),
+            rpc_port: 18081,
+            script_type: String::new(),
+            wallet_address: None,
+            has_daemon: true,
+            is_miner: false,
+        }
+    }
+
+    /// A node's log split by rotation: the older piece is
+    /// `bitmonero.log-<timestamp>`, the live one `bitmonero.log`. Real lines
+    /// of the fixture's user-01 log, cut in two.
+    #[test]
+    fn rotated_pieces_are_read_oldest_first() {
+        let whole = fixture_log("user-01");
+        let lines: Vec<&str> = whole.lines().collect();
+        // rotation happens between lines: cut before the first tx receipt
+        let cut = lines
+            .iter()
+            .position(|l| l.contains("Received NOTIFY_NEW_TRANSACTIONS"))
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("monero-user-01");
+        std::fs::create_dir(&node).unwrap();
+        std::fs::write(
+            node.join("bitmonero.log-2000-01-01-02-34-00"),
+            lines[..cut].join("\n") + "\n",
+        )
+        .unwrap();
+        std::fs::write(node.join("bitmonero.log"), lines[cut..].join("\n") + "\n").unwrap();
+
+        let all = parse_all_logs(dir.path(), &[agent("user-01")]).unwrap();
+        let whole_parsed = {
+            let p = dir.path().join("whole.log");
+            std::fs::write(&p, &whole).unwrap();
+            parse_log_file(&p, "user-01").unwrap()
+        };
+        let got = &all["user-01"];
+        assert!(!whole_parsed.tx_observations.is_empty());
+        assert_eq!(
+            got.tx_observations.len(),
+            whole_parsed.tx_observations.len()
+        );
+        assert_eq!(
+            got.block_observations.len(),
+            whole_parsed.block_observations.len()
+        );
+        assert_eq!(
+            got.connection_events.len(),
+            whole_parsed.connection_events.len()
+        );
+        // the split piece comes first in time
+        let times: Vec<f64> = got.block_observations.iter().map(|o| o.timestamp).collect();
+        assert!(times.windows(2).all(|w| w[0] <= w[1]));
+    }
+
+    /// No gzip crate is a dependency: compressed logs are an error naming
+    /// them, not "0 files scanned".
+    #[test]
+    fn gzipped_logs_are_an_error_naming_the_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("monero-user-01");
+        std::fs::create_dir(&node).unwrap();
+        std::fs::write(node.join("bitmonero.log.gz"), [0x1f, 0x8b, 8, 0]).unwrap();
+        let err = parse_all_logs(dir.path(), &[agent("user-01")]).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("bitmonero.log.gz"), "{msg}");
+        assert!(msg.contains("monero-user-01"), "{msg}");
+    }
+
+    /// Some nodes plain and some compressed must not silently analyse a
+    /// partial network.
+    #[test]
+    fn a_compressed_log_next_to_plain_ones_is_still_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().join("monero-user-01");
+        std::fs::create_dir(&plain).unwrap();
+        std::fs::write(plain.join("bitmonero.log"), fixture_log("user-01")).unwrap();
+        let gz = dir.path().join("monero-user-02");
+        std::fs::create_dir(&gz).unwrap();
+        std::fs::write(gz.join("bitmonero.log.gz"), [0x1f, 0x8b, 8, 0]).unwrap();
+        let err = parse_all_logs(dir.path(), &[agent("user-01"), agent("user-02")]).unwrap_err();
+        assert!(format!("{err:#}").contains("monero-user-02/bitmonero.log.gz"));
+    }
+
+    #[test]
+    fn zero_parsed_logs_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = parse_all_logs(dir.path(), &[agent("user-01")]).unwrap_err();
+        assert!(format!("{err:#}").contains("no daemon logs"), "{err:#}");
     }
 }

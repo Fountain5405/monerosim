@@ -254,11 +254,15 @@ fn main() -> Result<()> {
             "MONEROSIM_DAEMON_DATA_DIR",
         ) {
             Ok(tmp_dir) => {
+                // Any bitmonero.log* counts (live, rotated, compressed): a
+                // compressed archive must reach the parser, which reports it,
+                // not fall through to the legacy host directory.
                 let has_tmp_logs = agents.iter().any(|a| {
-                    tmp_dir
-                        .join(format!("monero-{}", a.id))
-                        .join("bitmonero.log")
-                        .exists()
+                    fs::read_dir(tmp_dir.join(format!("monero-{}", a.id)))
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .any(|e| e.file_name().to_string_lossy().starts_with("bitmonero.log"))
                 });
                 if has_tmp_logs {
                     log::info!("Auto-detected daemon logs in {}", tmp_dir.display());
@@ -314,6 +318,13 @@ fn main() -> Result<()> {
         );
         data
     };
+
+    if log_data.is_empty() {
+        color_eyre::eyre::bail!(
+            "no daemon logs were parsed from {}: nothing to analyse",
+            log_dir.display()
+        );
+    }
 
     // Create output directory
     fs::create_dir_all(&cli.output).with_context(|| {

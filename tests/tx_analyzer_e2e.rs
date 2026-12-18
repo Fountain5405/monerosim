@@ -115,3 +115,44 @@ fn network_graph_expected_outbound_defaults_to_12() {
     assert!(s.contains("Validation (expected max outbound: 12)"), "{s}");
     assert!(s.contains("Within limits: YES"), "{s}");
 }
+
+/// MEAS-10: a run whose logs were compressed must fail loudly, naming the
+/// files, not report an empty network and exit 0.
+#[test]
+fn compressed_logs_exit_nonzero_naming_the_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let run_dir = tmp.path().join("run");
+    let registry = run_dir.join("transaction_registry");
+    std::fs::create_dir_all(&registry).unwrap();
+    for f in [
+        "agent_registry.json",
+        "transactions.json",
+        "blocks_with_transactions.json",
+    ] {
+        std::fs::copy(
+            fixture_run().join("transaction_registry").join(f),
+            registry.join(f),
+        )
+        .unwrap();
+    }
+    for node in ["miner-001", "user-01", "user-02"] {
+        let d = run_dir.join(format!("daemon_logs/monero-{node}"));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("bitmonero.log.gz"), [0x1f, 0x8b, 8, 0]).unwrap();
+    }
+    let o = Command::new(env!("CARGO_BIN_EXE_tx-analyzer"))
+        .current_dir(tmp.path())
+        .env_remove("MONEROSIM_RUN_DIR")
+        .env_remove("MONEROSIM_SHARED_DIR")
+        .env_remove("MONEROSIM_DAEMON_DATA_DIR")
+        .args(["--no-cache", "--run-dir"])
+        .arg(&run_dir)
+        .arg("-o")
+        .arg(tmp.path().join("out"))
+        .arg("summary")
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("monero-user-01/bitmonero.log.gz"), "{err}");
+}
