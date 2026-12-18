@@ -83,11 +83,11 @@ Shadow creates a virtual network, assigns each host its IP, and launches process
 
 ## Pre-Simulation Cleanup
 
-Before generating the Shadow configuration, `main.rs` cleans up all state from previous runs:
+Before generating the Shadow configuration, `main.rs` cleans up state from previous runs. It deletes only what it provably wrote, and it decides everything to delete first, so a refusal leaves the disk untouched:
 
-1. **Output directory** (`shadow_output/`) -- removed and recreated
-2. **Shared state** (`$MONEROSIM_SHARED_DIR`, default `/tmp/monerosim_shared/`) -- removed and recreated
-3. **Daemon data directories** (`$MONEROSIM_DAEMON_DATA_DIR/monero-*`, default `/tmp/monero-*`) -- glob-matched and removed
+1. **Output directory** (`shadow_output/`) -- the entries the generator writes (the Shadow config file in use, `scripts/` and `topology.gml`) are removed. The directory itself is not. If it holds anything else, the generator stops with an error that names the directory and an unexpected entry, and asks for a new or empty directory.
+2. **Shared state** (`$MONEROSIM_SHARED_DIR`, default `/tmp/monerosim_shared/`) -- removed and recreated, with a `.monerosim_shared_dir` marker written into it. A pre-existing shared dir that is non-empty and has no marker is an error. (The existing ownership check still applies.)
+3. **Daemon data directories** -- only `$MONEROSIM_DAEMON_DATA_DIR/monero-<agent id>` for agent ids in this config (default base `/tmp`) are removed. Other `monero-*` entries are left alone.
 4. **Wallet directories** -- recreated fresh with correct permissions (755) by the orchestrator
 
 Since `run_sim.sh` mints a fresh per-run namespace (`/tmp/monerosim-<runid>/`) for every invocation, this cleanup is normally a no-op there -- it mainly matters when the generator is run standalone against the legacy global paths, where a previous run's leftovers could still be present.

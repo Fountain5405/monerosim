@@ -55,7 +55,7 @@ change.
 ### Tier 1 — Python unit tests (per-commit, seconds)
 
 ```bash
-pytest agents/ scripts/ tests/
+pytest -q    # testpaths (pyproject.toml): agents, scripts, tests, studies, analysis
 ```
 
 ~86 assertions across 9 agent modules — parser shape, RPC payloads,

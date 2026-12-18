@@ -191,17 +191,18 @@ daemon_logs/monero-miner-001/bitmonero.log     # monerod
 daemon_logs/monero-relay-001/2000-01-01        # cuprate
 ```
 
-Analysis tooling keys on exactly that (`analysis/prop_delta.py:59-67`): a `bitmonero.log` means
-monerod, otherwise the first regular file in the directory is treated as a cuprate log. Both
+Analysis tooling keys on exactly that (`detect_node()` in `analysis/prop_delta.py`): a `bitmonero.log` (or
+rotated or `.gz` pieces of it) means monerod, otherwise the first regular file in the directory is treated as a cuprate log. Both
 `prop_delta.py` (propagation latency/reach, splits results per implementation) and
 `conn_matrix.py` (peer graph, cross-implementation mixing) handle mixed runs.
 
 `conn_matrix.py` takes `--window=<ERE>` for a sim-time slice; `prop_delta.py` has **no**
 windowing flag — dump events with `--csv` and filter those if you need a time window.
+`prop_delta.py` times events by full date-time, so latencies do not wrap at simulated midnight.
 
 ### Known gap: the monitor is blind to cuprate
 
-`agents/simulation_monitor/agent.py:233` hardcodes `bitmonero.log`, so live progress and
+`agents/simulation_monitor/agent.py` (log discovery) hardcodes `bitmonero.log`, so live progress and
 `summary.txt` **count monerod nodes only**. On a 180-cuprate run the monitor reports
 "126/306 online" while all 306 daemons are healthy. Fixing it needs a cuprate log parser, not
 just a wider filename glob — the monitor also parses monerod's log *format* for height and

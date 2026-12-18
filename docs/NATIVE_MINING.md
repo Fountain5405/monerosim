@@ -466,7 +466,9 @@ python3 scripts/native_mining_check.py <run_dir> --miners id:hashrate,...
 e.g. `python3 scripts/native_mining_check.py archived_runs/<run> --miners miner-001:20,miner-002:5`.
 Run this after any native-mining run to check cadence, difficulty, per-miner
 block share, and PoW rejections against the tolerances described above.
-Exit 0 = PASS, 1 = FAIL; it prints the comparison table either way.
+Exit 0 = PASS, 1 = FAIL; it prints the comparison table either way. When no
+`relay-*` daemon log was read, the PoW-rejection row says `n/a (no relay logs)`
+instead of PASS. `native_daa_analysis.py` does the same for its relay check.
 
 The 300-node difficulty run (about 8 wall-hours, ~130 GB RAM):
 

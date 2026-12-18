@@ -2,6 +2,9 @@
 """
 Compare two determinism fingerprints to verify simulation reproducibility.
 
+Wall-clock fields (the fingerprint's `metadata` section) are not compared:
+they differ between any two runs.
+
 Usage:
     python scripts/compare_determinism.py fingerprint1.json fingerprint2.json
 

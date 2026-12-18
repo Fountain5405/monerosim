@@ -73,7 +73,7 @@ that uses the simulator lives in `studies/`. The repository is public.
 
 - `cargo test --release` (unit, integration and golden tests; the golden tests
   need `venv/`).
-- `venv/bin/python -m pytest -q` (testpaths: agents, scripts, tests, studies;
+- `venv/bin/python -m pytest -q` (testpaths: agents, scripts, tests, studies, analysis;
   tests marked `slow` are skipped; a lane box runs them with `-m slow`).
 - `./scripts/smoke_test.sh` (quickstart) for behaviour changes;
   `./scripts/smoke_test.sh refactor_gate` for refactors.

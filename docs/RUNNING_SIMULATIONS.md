@@ -167,7 +167,7 @@ If you see `SCRATCH_GROW_NEEDED`, run the command in it as yourself. The marker 
 
 The archive of a finished run sits on the pool, compressed, until you shelve it:
 
-1. `scripts/compress_archives.sh <run dir>` gzips the daemon logs in place. Whole-file gzip beats per-record ZFS compression, so the files shrink when they leave the pool. Most readers open `.gz` transparently.
+1. `scripts/compress_archives.sh <run dir>` gzips the daemon logs in place. Whole-file gzip beats per-record ZFS compression, so the files shrink when they leave the pool. Most Python readers open `.gz` logs transparently. `tx-analyzer` refuses them, so `gunzip` a run's logs before analysing it with `tx-analyzer`.
 2. Copy the run directory to the NAS (for example `rsync -a <run dir>/ /mnt/nas/monerosim/<run_id>/`). Bytes on the wire are the compressed bytes.
 3. Delete the run on the pool, then delete its link `archived_runs/<run_id>` in the repository.
 
@@ -198,6 +198,7 @@ If any of the following appear, the simulation likely has a real problem:
 - **`daemon_logs/` missing `bitmonero.log` for many nodes** at end of sim — many daemons failed to start or were killed. Daemon console output is discarded by default; use `--daemon-stdout keep` to get it back in `shadow.data/hosts/*/monerod.*.stdout`.
 - **`./scripts/check_sim.sh` reporting 0 P2P connections** after the bootstrap window — peer discovery failed; check `peer_mode` and seed nodes.
 - **Non-zero exit from `./scripts/smoke_test.sh`** — Tier 2 baselines (block-height floor, transaction floors, disallowed log patterns from `tests/baselines/`) failed. Indicates a real regression.
+- **`ARCHIVING FAILED` and exit 1 from `run_sim.sh`** — a step that moves the run's data into `archived_runs/<run_id>/` failed (full disk, unwritable `--archive-dir`). Nothing is deleted: the data stays in `/tmp/monerosim-<runid>/` and `$DAEMON_DATA_BASE/monero-*/`, and the error names the failed steps and these directories. A `.keep` marker in the run's `/tmp` directory stops the next launch's sweep from removing it. Free space or fix the path, copy the data out by hand, then remove those directories.
 
 For real errors, start with the relevant per-agent log at `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` — that has the actual failure context, while `shadow_run.log` aggregates Shadow-level events.
 
@@ -207,7 +208,7 @@ For real errors, start with the relevant per-agent log at `$MONEROSIM_DAEMON_DAT
 
 1. Wait for the simulation to complete
 2. Use grep on raw logs (e.g., `"$MONEROSIM_DAEMON_DATA_DIR"/monero-*/bitmonero.log`, after `source <run_dir>/shadow_output/run_env.sh`) for detailed investigation
-3. Run `./target/release/tx-analyzer` for transaction-flow analysis (see [ANALYSIS_TOOLS.md](ANALYSIS_TOOLS.md))
+3. Run `./target/release/tx-analyzer` for transaction-flow analysis; it analyses the newest run unless you pass `--run-dir <run_dir>` before the subcommand (see [ANALYSIS_TOOLS.md](ANALYSIS_TOOLS.md))
 
 ### In-simulation monitoring
 
@@ -222,6 +223,14 @@ agents:
 ```
 
 The monitor writes status information internally during the simulation. Review its logs post-simulation.
+
+What the monitor reports:
+
+- **Per-miner block counts.** A `BLOCK SUCCESSFULLY ADDED` line on an `[RPC...]` or `[miner N]` thread is the node's own block. One on a `[P2P...]` thread was received from a peer.
+- **Status file** (`status_file`). "Largest Node Pool Size" is the biggest mempool of any one node. "Wallets with Balance" counts wallets with a balance. There is no "Total Pool Size", "Nodes with Transactions" or "Transactions Processed" line.
+- **`final_report.json`.** `network_metrics.max_pool_size` and `summary.wallets_with_balance` replace the old `total_pool_size` and `nodes_with_transactions`. `summary.total_transactions_processed` is gone. `summary` gains `responding_nodes`, `non_responding_nodes`, `last_poll_sim_time` and `last_poll_cycle`; each `network_metrics` entry gains the first two.
+- **`summary.txt`.** "Nodes online:" counts nodes whose daemon answered the last poll. "Nodes polled:" is the number polled. "Not responding:" lists the silent ones and appears only when there are any. "Figures as of:" is the simulated time of the last poll.
+- **Alerts.** A node that stops answering raises a critical `node_unresponsive` alert.
 
 **Important**: The simulation environment is isolated. External scripts cannot access the virtual network during runtime. All monitoring must happen through agents defined in the configuration.
 

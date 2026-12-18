@@ -18,11 +18,29 @@ Before running analysis, you need:
 # Build Rust analyzer
 cargo build --release --bin tx-analyzer
 
-# Run full analysis
+# Run full analysis of the newest run
+# (to pick one: tx-analyzer --run-dir archived_runs/<run_id> full)
 ./target/release/tx-analyzer full
 ```
 
 Output is written to `analysis_output/` directory.
+
+### Which run is analysed
+
+Common options such as `--run-dir` go before the subcommand: `tx-analyzer --run-dir archived_runs/<run_id> full`.
+
+- `--run-dir <run>` analyses that run. The data dir is then `<run>/shadow.data`, unless `--data-dir` says otherwise.
+- `--data-dir <run>/shadow.data` without `--run-dir` analyses the run that directory sits in (its parent). A `--data-dir` that is not inside a run directory is refused: pass `--run-dir`.
+- With neither flag, the run is `$MONEROSIM_RUN_DIR` if set, else the newest `archived_runs/<run_id>`.
+- `start_here.sh` passes `--run-dir` for the run you select.
+
+### Logs it reads
+
+- Rotated `bitmonero.log-*` pieces are read with the live `bitmonero.log`.
+- Compressed (`.gz`) logs are refused, with an error that names them. Run `gunzip` on them first.
+- It exits non-zero when it parsed no daemon log.
+- Only agents that run a daemon count as nodes. A daemon whose log was not parsed is reported as "no log", not as isolated. Miners are the agents whose registry `is_miner` attribute is set.
+- The parsed logs are cached in `<data-dir>/parsed_logs.v2.bincode`. `--no-cache` forces a re-parse.
 
 ## Rust Analyzer (`tx-analyzer`)
 
@@ -54,12 +72,16 @@ cargo build --release --bin tx-analyzer
 
 ```bash
 # Common options (apply to all commands)
--d, --data-dir <PATH>     Shadow data directory [default: shadow.data]
--s, --shared-dir <PATH>   Shared state directory [default: /tmp/monerosim_shared]
-                          (default follows $MONEROSIM_SHARED_DIR when set, e.g. the
-                          per-run /tmp/monerosim-<runid>/shared/ from run_sim.sh)
+    --run-dir <PATH>      Run directory [default: $MONEROSIM_RUN_DIR, else the newest
+                          archived_runs/<run_id>; see "Which run is analysed"]
+-d, --data-dir <PATH>     Shadow data directory [default: <run-dir>/shadow.data with
+                          --run-dir, else ./shadow.data]
+-l, --log-dir <PATH>      Daemon log directory [default: the run's daemon data dir]
+-s, --shared-dir <PATH>   Shared state directory [default: the run's shared dir, or its
+                          transaction_registry/ once archived]
 -o, --output <PATH>       Output directory [default: analysis_output]
 -j, --threads <N>         Parallel workers (0=auto) [default: 0]
+    --no-cache            Re-parse the raw logs instead of using the parsed-log cache
 
 # Spy node options
 --min-confidence <F>      Filter results by confidence [default: 0.5]
@@ -70,6 +92,9 @@ cargo build --release --bin tx-analyzer
 
 # Network graph options
 --dot                     Export GraphViz DOT file
+--expected-outbound <N>   Expected max outbound connections per node
+                          [default: the run's out-peers from general.daemon_defaults in
+                          its input_config.yaml, else 12]
 
 # Upgrade analysis options
 --window-size <N>         Time window size in seconds [default: 60]
@@ -130,11 +155,14 @@ Simulates a spy node attack where an adversary tries to identify transaction ori
 
 Measures how quickly transactions spread through the network.
 
+Each node counts once per transaction, at its first receipt. Duplicate relays are ignored.
+
 **Metrics:**
 - `average_propagation_ms`: Mean time for TX to reach all nodes
 - `median_propagation_ms`: Median propagation time
 - `p95_propagation_ms`: 95th percentile (worst-case excluding outliers)
 - `bottleneck_nodes`: Nodes that consistently receive transactions late
+- `average_confirmation_delay_sec`: Time from the transaction's creation to the block that includes it
 
 **Interpretation:**
 - Lower propagation time = healthier network
@@ -274,7 +302,10 @@ Analyzes P2P connection topology.
 **Output:**
 - Connection degree distribution
 - Inbound vs outbound connection balance
-- Time-series snapshots of network state
+- Durations of closed connections, and the ages of connections still open at the end of the log, as separate figures
+- Time-series snapshots of network state, with times relative to the simulation start
+
+Connections are counted once, not once per endpoint. Outbound degree is checked against `--expected-outbound`.
 - GraphViz DOT file for visualization (with `--dot` flag)
 
 ### 8. Bandwidth Analysis

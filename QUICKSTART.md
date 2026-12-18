@@ -148,7 +148,8 @@ After the simulation completes:
 # Activate Python environment (required for analysis scripts)
 source venv/bin/activate
 
-# Run transaction analysis
+# Run transaction analysis (of the newest run; for a specific one, put the
+# option before the subcommand: tx-analyzer --run-dir archived_runs/<run_id> full)
 ./target/release/tx-analyzer full
 ```
 

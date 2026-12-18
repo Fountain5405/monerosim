@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Block-time analysis for a finished monerosim run.
 
-Walks one miner's bitmonero.log, extracts the (sim_time, height) of every
+Walks one miner's daemon log (every piece, oldest first: rotated
+bitmonero.log-* and .gz included), extracts the (sim_time, height) of every
 "BLOCK SUCCESSFULLY ADDED" event, computes interval statistics over the
 chain, and emits a terse summary suitable for the post-run printout in
 run_sim.sh.
@@ -10,7 +11,7 @@ Usage:
     python3 scripts/block_time_analysis.py <archive_dir>
 
 The archive layout we expect:
-    <archive_dir>/daemon_logs/monero-miner-001/bitmonero.log
+    <archive_dir>/daemon_logs/monero-miner-001/bitmonero.log   (plus rotated/.gz pieces)
     <archive_dir>/daemon_logs/monero-miner-002/bitmonero.log   (fallback)
     ...
 

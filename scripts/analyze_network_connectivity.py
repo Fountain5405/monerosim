@@ -7,12 +7,16 @@ It parses connection logs, builds network graphs, analyzes IP address usage with
 and provides insights into connectivity issues.
 
 Usage:
-    python analyze_network_connectivity.py --config CONFIG_FILE [--logs LOG_DIR] [--output OUTPUT_DIR]
+    python analyze_network_connectivity.py --config CONFIG_FILE [--run-dir RUN_DIR] [--logs LOG_DIR] [--output OUTPUT_DIR]
 
 Arguments:
     --config: Path to the simulation config file (required)
-    --logs: Path to shadow.data/hosts directory (default: shadow.data/hosts relative to project root)
-    --output: Output directory for analysis results (default: analysis_results subfolder in project root)
+    --run-dir: Run directory (default: $MONEROSIM_RUN_DIR, else the newest under archived_runs/).
+               The nodes come from that run's own agent registry.
+    --logs: Path to the daemon log directory (default: the run's)
+    --output: Output directory for analysis results (default: <run>/analysis_output/network_connectivity)
+
+Exits non-zero when it finds no nodes or no edges.
 
 Output Files:
     - network_graph.json: Network topology data
