@@ -290,7 +290,9 @@ def test_summary_text_reports_responding_nodes_and_poll_time(tmp_path):
     assert p["block_height"] == 179 and p["blocks_mined"] == 178 and p["alerts"] == 1
     assert p["tx_created"] == 5 and p["tx_in_blocks"] == 5
     assert p["per_agent_tx"] == {"user-001": 4}
-    assert p["per_node_height"] == {"u1": 179}   # the dead node's "-" is skipped
+    # The dead node's "-" height is kept as None so the smoke gate's height check
+    # FAILs on it (MEAS-6) instead of silently dropping the row.
+    assert p["per_node_height"] == {"dead": None, "u1": 179}
 
 
 def test_summary_text_from_old_report_still_renders(tmp_path):
