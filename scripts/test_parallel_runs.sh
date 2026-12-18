@@ -175,13 +175,17 @@ fi
 # a lock file git takes and releases, ...) bumps that directory's OWN mtime
 # even though its contents are separately excluded, so the bare directory
 # path must be excluded too or it false-flags as "changed".
+# __pycache__ anywhere: a run that imports a .py changed since its .pyc was
+# written (any pull, merge or edit before the test) recompiles that .pyc in
+# the checkout. That is Python's bytecode cache, not run output.
 if (( CHECK_ONLY == 0 )); then
 changed=$(find "$ROOT" -newer "$marker" \
     -not -path "$ROOT/archived_runs" -not -path "$ROOT/archived_runs/*" \
     -not -path "$ROOT/target" -not -path "$ROOT/target/*" \
     -not -path "$ROOT/.superpowers" -not -path "$ROOT/.superpowers/*" \
     -not -path "$ROOT/.git" -not -path "$ROOT/.git/*" \
-    -not -path "$ROOT/.pytest_cache" -not -path "$ROOT/.pytest_cache/*")
+    -not -path "$ROOT/.pytest_cache" -not -path "$ROOT/.pytest_cache/*" \
+    -not -path "*/__pycache__" -not -path "*/__pycache__/*")
 if [[ -n "$changed" ]]; then
     echo "$changed"
     fail "checkout root changed during the runs"
