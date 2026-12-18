@@ -1,0 +1,5 @@
+2000-01-01 00:00:00.100	    7ffff6b21e80	INFO	logging	contrib/epee/src/mlog.cpp:274	New log categories: *:WARNING,net:FATAL,net.http:FATAL,net.ssl:FATAL,net.p2p:FATAL,net.cn:FATAL,daemon.rpc:FATAL,global:INFO,verify:FATAL,serialization:FATAL,daemon.rpc.payment:ERROR,stacktrace:INFO,logging:INFO,msgw
+2000-01-01 00:00:00.100	    7ffff6b21e80	INFO	logging	contrib/epee/src/mlog.cpp:274	New log categories: *:INFO,global:INFO,stacktrace:INFO,logging:INFO,msgwriter:INFO,perf.*:DEBUG
+2000-01-01 00:00:00.100	    7ffff6b21e80	INFO	global	src/daemon/main.cpp:309	Monero 'Fluorine Fermi' (v0.18.5.1-release)
+2000-01-01 00:00:00.100	    7ffff6b21e80	INFO	daemon	src/daemon/main.cpp:371	Moving from main() into the daemonize now.
+2000-01-01 00:00:00.100	    7ffff6b21e80	INFO	global	src/daemon/protocol.h:53	Initializing cryptonote protocol...

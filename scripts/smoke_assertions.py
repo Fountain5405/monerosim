@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional, Tuple
 # Add parent directory to path for imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from scripts.daemon_output import daemon_hosts, daemon_log_files, open_text
 from scripts.run_dirs import RunDirNotFound, announce, resolve_run_dir
 
 EXIT_OK = 0
@@ -85,7 +86,8 @@ def parse_summary(summary_path: Path) -> Dict[str, Any]:
         tx_created: int
         tx_in_blocks: int
         per_agent_tx: dict[str, int]
-        per_node_height: dict[str, int]
+        per_node_height: dict[str, Optional[int]]   (None: the row's height
+            is not an integer, e.g. "-" for a daemon that did not answer)
     """
     text = summary_path.read_text()
     out: Dict[str, Any] = {}
@@ -154,7 +156,7 @@ def parse_summary(summary_path: Path) -> Dict[str, Any]:
         text,
         re.DOTALL,
     )
-    per_node_height: Dict[str, int] = {}
+    per_node_height: Dict[str, Optional[int]] = {}
     if ns:
         for line in ns.group(1).splitlines():
             parts = line.split()
@@ -162,7 +164,7 @@ def parse_summary(summary_path: Path) -> Dict[str, Any]:
                 try:
                     per_node_height[parts[0]] = int(parts[1])
                 except ValueError:
-                    continue
+                    per_node_height[parts[0]] = None
     out["per_node_height"] = per_node_height
 
     return out
@@ -214,14 +216,18 @@ def assert_metrics(parsed: Dict[str, Any], expected: Dict[str, Any], a: Assertio
 
     # max_alerts
     if "max_alerts" in expected:
-        actual = parsed.get("alerts", -1)
-        ok = actual <= expected["max_alerts"]
-        a.check("max_alerts", ok, f"alerts={actual} <= {expected['max_alerts']}")
+        actual = parsed.get("alerts")
+        if actual is None:
+            a.check("max_alerts", False, "no 'Alerts:' line in summary.txt")
+        else:
+            ok = actual <= expected["max_alerts"]
+            a.check("max_alerts", ok, f"alerts={actual} <= {expected['max_alerts']}")
 
     # wall_time_seconds_max
     if "wall_time_seconds_max" in expected:
-        actual = parsed.get("wall_time_seconds", -1)
-        if actual is None:
+        if "wall_time_seconds" not in parsed:
+            a.check("wall_time_seconds_max", False, "no 'Wall time:' line in summary.txt")
+        elif parsed["wall_time_seconds"] is None:
             # "Wall time:" line was present but unparseable - don't let a
             # bogus 0 masquerade as "finished instantly"; fail explicitly.
             a.check(
@@ -230,6 +236,7 @@ def assert_metrics(parsed: Dict[str, Any], expected: Dict[str, Any], a: Assertio
                 f"wall_time unparseable (raw={parsed.get('wall_time_str')!r})",
             )
         else:
+            actual = parsed["wall_time_seconds"]
             ok = actual <= expected["wall_time_seconds_max"]
             a.check(
                 "wall_time_seconds_max",
@@ -239,20 +246,51 @@ def assert_metrics(parsed: Dict[str, Any], expected: Dict[str, Any], a: Assertio
 
     # block_height_min
     if "block_height_min" in expected:
-        actual = parsed.get("block_height", -1)
-        ok = actual >= expected["block_height_min"]
-        a.check("block_height_min", ok, f"{actual} >= {expected['block_height_min']}")
+        actual = parsed.get("block_height")
+        if actual is None:
+            a.check("block_height_min", False, "no block_height line in summary.txt")
+        else:
+            ok = actual >= expected["block_height_min"]
+            a.check("block_height_min", ok, f"{actual} >= {expected['block_height_min']}")
 
     # blocks_mined_min
     if "blocks_mined_min" in expected:
-        actual = parsed.get("blocks_mined", -1)
-        ok = actual >= expected["blocks_mined_min"]
-        a.check("blocks_mined_min", ok, f"{actual} >= {expected['blocks_mined_min']}")
+        actual = parsed.get("blocks_mined")
+        if actual is None:
+            a.check("blocks_mined_min", False, "no blocks_mined line in summary.txt")
+        else:
+            ok = actual >= expected["blocks_mined_min"]
+            a.check("blocks_mined_min", ok, f"{actual} >= {expected['blocks_mined_min']}")
+
+    # nodes_online_exact: the "Nodes online:" line and the node-table row
+    # count must both equal the expected count.
+    if "nodes_online_exact" in expected:
+        want = expected["nodes_online_exact"]
+        online = parsed.get("nodes_online")
+        rows = len(parsed.get("per_node_height", {}))
+        a.check(
+            "nodes_online_exact",
+            online == want and rows == want,
+            f"'Nodes online:' line={online} node-table rows={rows} expected={want}",
+        )
 
     # all_nodes_within_height_range
     if "all_nodes_within_height_range" in expected:
         heights = parsed.get("per_node_height", {})
-        if heights:
+        bad = sorted(n for n, h in heights.items() if h is None)
+        if not heights:
+            a.check(
+                "all_nodes_within_height_range",
+                False,
+                "no per-node height data parsed from summary.txt",
+            )
+        elif bad:
+            a.check(
+                "all_nodes_within_height_range",
+                False,
+                f"non-integer height for {len(bad)} node(s): {bad}",
+            )
+        else:
             heights_list = list(heights.values())
             spread = max(heights_list) - min(heights_list)
             limit = expected["all_nodes_within_height_range"]
@@ -264,18 +302,15 @@ def assert_metrics(parsed: Dict[str, Any], expected: Dict[str, Any], a: Assertio
                     f" max_node={max(heights, key=heights.get)}@{max(heights_list)}"
                 )
             a.check("all_nodes_within_height_range", ok, detail)
-        else:
-            a.check(
-                "all_nodes_within_height_range",
-                False,
-                "no per-node height data parsed from summary.txt",
-            )
 
     # tx_created_min
     if "tx_created_min" in expected:
-        actual = parsed.get("tx_created", -1)
-        ok = actual >= expected["tx_created_min"]
-        a.check("tx_created_min", ok, f"{actual} >= {expected['tx_created_min']}")
+        actual = parsed.get("tx_created")
+        if actual is None:
+            a.check("tx_created_min", False, "no tx_created line in summary.txt")
+        else:
+            ok = actual >= expected["tx_created_min"]
+            a.check("tx_created_min", ok, f"{actual} >= {expected['tx_created_min']}")
 
     # tx_in_blocks_ratio_min
     if "tx_in_blocks_ratio_min" in expected:
@@ -343,17 +378,18 @@ def assert_metrics(parsed: Dict[str, Any], expected: Dict[str, Any], a: Assertio
 # ----------------------------------------------------------------------
 
 def find_log_files(run_dir: Path) -> List[Path]:
-    """Return all files we should grep for disallowed patterns."""
-    files: List[Path] = []
-    daemon_logs = run_dir / "daemon_logs"
-    if daemon_logs.is_dir():
-        files.extend(daemon_logs.rglob("bitmonero.log"))
+    """Return all files we should grep for disallowed patterns: every
+    daemon's log files (rotated pieces and .gz included, via daemon_output)
+    plus the Shadow per-process stdout/stderr (.gz included)."""
+    files = set()
+    for host in daemon_hosts(run_dir, "*"):
+        files.update(daemon_log_files(run_dir, host))
     hosts = run_dir / "shadow.data" / "hosts"
     if hosts.is_dir():
         # Per-agent stdout/stderr from Shadow (Python agent + monerod + wallet-rpc).
-        for ext in ("stdout", "stderr"):
-            files.extend(hosts.rglob(f"*.{ext}"))
-    return files
+        for ext in ("stdout", "stderr", "stdout.gz", "stderr.gz"):
+            files.update(hosts.rglob(f"*.{ext}"))
+    return sorted(files)
 
 
 def grep_patterns(
@@ -371,16 +407,26 @@ def grep_patterns(
     compiled = [(p, re.compile(re.escape(p))) for p in patterns]
     hits: Dict[str, List[Tuple[Path, int, str]]] = {p: [] for p in patterns}
 
+    scanned = 0
+    unreadable: List[Path] = []
     for f in files:
         try:
-            with f.open("r", encoding="utf-8", errors="ignore") as fh:
+            with open_text(f) as fh:
                 for lineno, line in enumerate(fh, 1):
                     for pat, regex in compiled:
                         if regex.search(line):
                             hits[pat].append((f, lineno, line.rstrip()))
                             # Don't break: a single line can match multiple patterns.
-        except OSError:
-            continue
+            scanned += 1
+        except (OSError, EOFError):
+            unreadable.append(f)
+
+    # A scan that read nothing proves nothing: never report 0 matches for it.
+    if unreadable:
+        a.check("log_files_readable", False, f"{len(unreadable)} unreadable, first: {unreadable[0]}")
+    if scanned == 0:
+        a.check("log_files_scanned", False, "0 log files were scanned")
+        return
 
     for pat in patterns:
         matches = hits[pat]

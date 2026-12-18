@@ -8,6 +8,9 @@ The recently-fixed behavior being pinned: a "Wall time: unknown" line parses to
 wall_time_seconds=None (not 0), and a wall_time_seconds_max assertion against a
 None wall time FAILS rather than passing as an instant 0s run.
 """
+import gzip
+import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -203,3 +206,111 @@ def test_main_resolves_run_dir_from_env(tmp_path, monkeypatch, capsys):
     assert main() == EXIT_NO_SUMMARY
     err = capsys.readouterr().err
     assert f"run: {run.resolve()} (incomplete)" in err and "missing summary.txt" in err
+
+
+# ---------------------------------------------------------------------------
+# MEAS-6: missing data must FAIL, not pass.
+# ---------------------------------------------------------------------------
+FIX = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "D"
+BASELINE = Path(__file__).resolve().parent.parent / "tests" / "baselines" / "quickstart_metrics.json"
+
+
+def _fails(parsed, expected):
+    a = Assertions()
+    assert_metrics(parsed, expected, a)
+    return [n for n, ok, _ in a.results if not ok]
+
+
+def test_missing_alerts_and_wall_time_fail():
+    parsed = parse_summary(FIX / "summary_missing_lines.txt")
+    assert "alerts" not in parsed and "wall_time_seconds" not in parsed
+    assert _fails(parsed, {"max_alerts": 0, "wall_time_seconds_max": 2040}) == [
+        "max_alerts", "wall_time_seconds_max"]
+
+
+def test_missing_counts_fail_min_checks():
+    assert _fails({}, {"block_height_min": 1, "blocks_mined_min": 1, "tx_created_min": 1}) == [
+        "block_height_min", "blocks_mined_min", "tx_created_min"]
+
+
+def test_nodes_online_exact_checks_line_and_rows():
+    good = parse_summary(FIX / "summary_quickstart_good.txt")
+    assert _fails(good, {"nodes_online_exact": 15}) == []
+    assert _fails(good, {"nodes_online_exact": 16}) == ["nodes_online_exact"]
+    short = dict(good, per_node_height={k: 179 for k in list(good["per_node_height"])[:14]})
+    assert _fails(short, {"nodes_online_exact": 15}) == ["nodes_online_exact"]
+    assert _fails({}, {"nodes_online_exact": 15}) == ["nodes_online_exact"]
+
+
+def test_non_integer_height_row_fails_height_spread():
+    parsed = parse_summary(FIX / "summary_missing_lines.txt")
+    assert parsed["per_node_height"]["miner-002"] is None
+    assert _fails(parsed, {"all_nodes_within_height_range": 2}) == ["all_nodes_within_height_range"]
+
+
+def test_good_summary_passes_baseline_metrics():
+    parsed = parse_summary(FIX / "summary_quickstart_good.txt")
+    expected = json.loads(BASELINE.read_text())["expected"]
+    assert expected["nodes_online_exact"] == 15
+    assert _fails(parsed, expected) == []
+
+
+def _make_run(tmp_path, summary, log_gz=True, extra_log_line=None):
+    run = tmp_path / "20261218_000000_quickstart"
+    run.mkdir()
+    shutil.copy(FIX / summary, run / "summary.txt")
+    lines = (FIX / "daemon_log_lines.txt").read_text()
+    if extra_log_line:
+        lines += extra_log_line + "\n"
+    d = run / "daemon_logs" / "monero-miner-001"
+    d.mkdir(parents=True)
+    if log_gz:
+        with gzip.open(d / "bitmonero.log.gz", "wt") as fh:
+            fh.write(lines)
+    else:
+        (d / "bitmonero.log").write_text(lines)
+    agent = run / "shadow.data" / "hosts" / "user-01"
+    agent.mkdir(parents=True)
+    (agent / "python.1000.stdout").write_text("agent ok\n")
+    return run
+
+
+def _run_main(run, monkeypatch, capsys):
+    from scripts.smoke_assertions import main
+    monkeypatch.setattr("sys.argv", ["smoke_assertions.py", "--run-dir", str(run),
+                                     "--baseline", str(BASELINE)])
+    code = main()
+    return code, capsys.readouterr().out
+
+
+def test_main_scans_gzipped_daemon_log(tmp_path, monkeypatch, capsys):
+    run = _make_run(tmp_path, "summary_quickstart_good.txt")
+    code, out = _run_main(run, monkeypatch, capsys)
+    assert code == 0, out
+    assert "scanning 2 log file(s)" in out
+
+
+def test_main_finds_pattern_inside_gzipped_log(tmp_path, monkeypatch, capsys):
+    run = _make_run(tmp_path, "summary_quickstart_good.txt", extra_log_line="boom SIGABRT here")
+    code, out = _run_main(run, monkeypatch, capsys)
+    assert code == 1
+    assert "[FAIL] log_pattern: 'SIGABRT'" in out
+
+
+def test_main_fails_when_no_log_file_scanned(tmp_path, monkeypatch, capsys):
+    run = _make_run(tmp_path, "summary_quickstart_good.txt")
+    shutil.rmtree(run / "daemon_logs")
+    shutil.rmtree(run / "shadow.data")
+    code, out = _run_main(run, monkeypatch, capsys)
+    assert code == 1
+    assert "[FAIL] log_files_scanned" in out
+    assert "[PASS] log_pattern" not in out
+
+
+def test_main_fails_on_summary_with_missing_lines(tmp_path, monkeypatch, capsys):
+    run = _make_run(tmp_path, "summary_missing_lines.txt")
+    code, out = _run_main(run, monkeypatch, capsys)
+    assert code == 1
+    for name in ("max_alerts", "wall_time_seconds_max", "all_nodes_within_height_range",
+                 "nodes_online_exact"):
+        assert f"[FAIL] {name}" in out

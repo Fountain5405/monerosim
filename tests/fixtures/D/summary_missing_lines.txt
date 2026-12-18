@@ -1,0 +1,31 @@
+Exit code:      0
+
+SUCCESS CRITERIA
+  Blocks created                 PASS
+
+NETWORK
+  Block height:     179
+  Blocks mined:     178
+
+TRANSACTIONS
+  Created:          191
+  In blocks:        191
+
+  Created by:
+    miner-001               6 txs
+    miner-002              14 txs
+    miner-003              19 txs
+    miner-004              17 txs
+    miner-005              11 txs
+    user-01                45 txs
+    user-02                40 txs
+    user-03                39 txs
+
+NODE STATUS (final)
+----------------------------------------
+  Node                  Height      Balance  Conns  Pool TXs
+  miner-001                179   894.14 XMR     17         0
+  miner-002                  -            -      -         -
+  user-01                  179            -     17         -
+
+============
