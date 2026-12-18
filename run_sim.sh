@@ -1964,7 +1964,9 @@ archive_results() {
         run_analysis || log_warn "Post-simulation analysis failed"
     fi
 
-    compress_probe_dumps          || { log_warn "Probe dump compression failed"; failed_steps+=("probe dump compression"); }
+    # Not a failed step: gzip leaves the plain dumps in shared/raw_probe/ and
+    # archive_shared_leftovers below moves them (its failure IS counted).
+    compress_probe_dumps          || log_warn "Probe dump compression failed; plain dumps are archived as they are"
     archive_shared_leftovers      || { log_warn "Shared-dir sweep failed"; failed_steps+=("shared-dir sweep"); }
 
     ARCHIVE_FAILED=false
@@ -2000,7 +2002,7 @@ compress_probe_dumps() {
     if find "$dir" -maxdepth 1 -name '*.jsonl' -print0 | xargs -0 -r -n 1 -P 8 gzip -9 --; then
         log_ok "Probe dumps: $n raw_probe/*.jsonl compressed to .jsonl.gz"
     else
-        log_err "Probe dumps: gzip failed for some raw_probe/*.jsonl (left uncompressed)"
+        log_warn "Probe dumps: gzip failed for some raw_probe/*.jsonl (left uncompressed)"
         return 1
     fi
 }
