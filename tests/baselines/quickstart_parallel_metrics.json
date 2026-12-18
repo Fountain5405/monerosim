@@ -17,14 +17,14 @@
     "all_success_criteria_pass": true,
     "max_alerts": 0,
     "wall_time_seconds_max": 2160,
-    "block_height_min": 100,
-    "blocks_mined_min": 100,
+    "block_height_min": 160,
+    "blocks_mined_min": 160,
     "all_nodes_within_height_range": 2,
-    "tx_created_min": 150,
+    "tx_created_min": 170,
     "tx_in_blocks_ratio_min": 0.80,
     "nodes_online_exact": 15,
     "wallets_funded_exact": 8,
-    "per_user_tx_floor": 20,
+    "per_user_tx_floor": 30,
     "per_miner_tx_floor": 0
   },
   "log_patterns_disallowed": [
