@@ -461,6 +461,59 @@ transactions flow. About 78% of a chain is tx and block blobs that every node
 holds identically, so a shared blob store (a sim patch) could cut chains ~4x:
 `docs/20261020_storage_dedup_zfs.md`.
 
+#### ZFS scratch pool
+
+`run_sim.sh --zfs-scratch` (see `docs/RUNNING_SIMULATIONS.md`) puts the run
+on a file-backed ZFS pool with compression. Measured on archived runs
+(2026-11-08), 200 MB of a miner's `bitmonero.log` compresses per ZFS record
+at 8.6x (lz4) / 13x (gzip-6) with a 16K record, and 13.5x / 23x with 128K;
+zstd over a whole stream gets 36x. One node's `data.mdb` gets only 1.2x, and
+only 8% of LMDB pages are byte-identical between two nodes, so dedup is not
+worth enabling. The pool therefore mostly shrinks logs, not chains.
+
+The record size is 16K (not 128K) because LMDB writes 4 KB pages, and a
+128K record turns each page write into a read-modify-write of 128 KB; the
+cost is a lower log ratio (above). It only affects new files, so it can be
+raised later with `zfs set recordsize=` if LMDB write amplification proves
+irrelevant. The pool uses zstd (lz4 fallback). Preflight
+counts logs at 1/8 of raw size, which is the conservative end of these ratios.
+
+The pool uses 512-byte sectors (`ashift=9`), and this matters as much as the
+record size. A compressed record still occupies whole sectors, so with 4K
+sectors a 16K record can never shrink below 4K: the ratio is capped at 4x.
+The first acceptance pool (2026-11-12, `ashift=12`) measured 3.9x on
+quickstart's daemon logs, at that cap. Zstd-3 per record over the same 272 MB
+of logs, rounded to whole sectors:
+
+| recordsize | ashift=9 | ashift=12 |
+|-----------:|---------:|----------:|
+| 16K        | 8.8x     | 4.0x      |
+| 64K        | 13.7x    | 9.3x      |
+| 128K       | 15.5x    | 11.8x     |
+| 1M         | 17.4x    | 16.9x     |
+
+`ashift` is fixed when the pool is created; `recordsize` can be raised at any
+time.
+
+ZFS keeps its cache (ARC) in RAM, which the simulation also needs. The pool
+caps the ARC at 8 GiB through `options zfs zfs_arc_max=8589934592` in
+`/etc/modprobe.d/zfs.conf`, plus the live parameter. Choose another cap at
+creation with `--arc-max SIZE`; to change it later, edit that line and write
+the new value in bytes to `/sys/module/zfs/parameters/zfs_arc_max` as root.
+
+**Acceptance on quickstart (2026-11-13, 40G file-backed pool, `ashift=9`,
+`recordsize=16K`, zstd).** Run `20261113_120754_quickstart`: pool
+`compressratio` 7.41x (440 MB logical in 61 MB); daemon logs 259 MB in 31 MB
+(8.4x, against 8.8x predicted above); 19/19 smoke assertions, wall 749 s, the
+same as a run without the flag (767 s). Archiving kept each log's inode, so
+logs move by rename. `compress_archives.sh` through the run's link then took
+the run from 61 MB to 22 MB allocated on the pool. Growth, run
+`20261113_172648_quickstart` with `--zfs-scratch-min-free` 1G above free
+space: the watcher grew the pool by 4G (40G to 44G, ceiling of 10% of the
+pool) through `sudo -n` about a minute after launch, and the run passed
+19/19. Without sudo rights the same tick wrote the banner, the
+`SCRATCH_GROW_NEEDED` marker and the log lines, and retried 600 s later.
+
 ### KSM (kernel same-page merging)
 
 The single biggest RAM lever. Each monerod holds ~300 MB of private

@@ -504,14 +504,38 @@ def _disk_kb(path: str) -> float:
     return total / 1024
 
 
+SCRATCH_LOG_RATIO = 8.0  # zstd on the scratch pool shrinks logs about 8x
+
+
+def _apparent_kb(path: str) -> float:
+    """Sum st_size for every file under `path`, return KB (raw, uncompressed size)."""
+    total = 0
+    for dp, _, fns in os.walk(path):
+        for fn in fns:
+            try:
+                total += os.stat(os.path.join(dp, fn)).st_size
+            except (OSError, FileNotFoundError):
+                pass
+    return total / 1024
+
+
+def _has_gz(*dirs: str) -> bool:
+    return any(fn.endswith('.gz') for d in dirs for _, _, fns in os.walk(d) for fn in fns)
+
+
 def estimate_disk_mb(archive_dir: str, num_miners: int, num_users: int,
-                     num_relays: int, num_hosts: int, sim_hours: float) -> tuple[float, dict, str]:
+                     num_relays: int, num_hosts: int, sim_hours: float,
+                     scratch: bool = False) -> tuple[float, dict, str]:
     """Estimate disk usage (MB) for a run; returns (estimate_mb, rates, source).
 
     Learns per-host-type MB/hour rates from the most recent COMPLETE archive
     under `archive_dir` (one that has summary.txt — live and crashed runs
     are never samples), aggregating shadow.data/hosts, daemon_logs and the
     sampled blockchain snapshots. Falls back to conservative defaults.
+
+    scratch=True sizes for the compressed scratch pool: logs count at raw
+    size / SCRATCH_LOG_RATIO, the chain by allocated blocks, and archives
+    with gzipped logs are skipped (their sizes are not raw).
     """
     defaults = {'miner': 4.0, 'user': 2.0, 'relay': 1.25, 'other': 0.5}
     learned: dict[str, float] = {}
@@ -537,16 +561,19 @@ def estimate_disk_mb(archive_dir: str, num_miners: int, num_users: int,
                 continue
         except Exception:
             continue
+        if scratch and _has_gz(daemon_logs_dir, hosts_dir):
+            continue
         by_type_log: dict[str, list[float]] = {}
         by_type_chain: dict[str, list[float]] = {}
         for host in os.listdir(hosts_dir):
             host_path = os.path.join(hosts_dir, host)
             if not os.path.isdir(host_path):
                 continue
-            size_kb = _disk_kb(host_path)
+            size_fn = _apparent_kb if scratch else _disk_kb
+            size_kb = size_fn(host_path)
             log_path = os.path.join(daemon_logs_dir, 'monero-' + host)
             if os.path.isdir(log_path):
-                size_kb += _disk_kb(log_path)
+                size_kb += size_fn(log_path)
             chain_path = os.path.join(blockchain_dir, 'monero-' + host)
             chain_kb = _disk_kb(chain_path) if os.path.isdir(chain_path) else None
             if host.startswith('miner-'):
@@ -562,6 +589,8 @@ def estimate_disk_mb(archive_dir: str, num_miners: int, num_users: int,
                 by_type_chain.setdefault(t, []).append(chain_kb)
         for t, sizes in by_type_log.items():
             avg_mb = (sum(sizes) / len(sizes)) / 1024
+            if scratch:
+                avg_mb /= SCRATCH_LOG_RATIO
             chain_sizes = by_type_chain.get(t, [])
             if chain_sizes:
                 avg_mb += (sum(chain_sizes) / len(chain_sizes)) / 1024
@@ -584,11 +613,16 @@ def cmd_estimate_disk_mb(args: argparse.Namespace) -> int:
     """Print estimated MB to stdout; `RATES:<json>|SOURCE:<text>` to stderr."""
     est, rates, source = estimate_disk_mb(
         args.archive_dir, args.num_miners, args.num_users, args.num_relays,
-        args.num_hosts, args.sim_hours,
+        args.num_hosts, args.sim_hours, scratch=args.scratch,
     )
     print(f'{est:.0f}')
-    print(f'RATES:{json.dumps(rates)}|SOURCE:{source}', file=sys.stderr)
+    ratio = f'|LOG_RATIO:{SCRATCH_LOG_RATIO:g}' if args.scratch else ''
+    print(f'RATES:{json.dumps(rates)}|SOURCE:{source}{ratio}', file=sys.stderr)
     return 0
+
+
+def _same_fs(a: Path, b: Path) -> bool:
+    return os.stat(a).st_dev == os.stat(b).st_dev
 
 
 def cmd_live_runs(args: argparse.Namespace) -> int:
@@ -599,6 +633,8 @@ def cmd_live_runs(args: argparse.Namespace) -> int:
     Consumed by check_disk_space() in run_sim.sh to reserve the other runs'
     projected growth before comparing free space with this run's estimate.
     Numeric columns are whole KB (run_sim.sh does integer arithmetic on them).
+    A run on another filesystem than --archive-base (a scratch-pool run, or a
+    host run seen from the pool) reserves nothing: remaining 0, source other-fs.
     """
     runs = run_dirs.list_live_runs(
         Path(args.archive_base), tmp_root=Path(args.tmp_root), exclude_pid=args.exclude_pid,
@@ -617,6 +653,7 @@ def cmd_live_runs(args: argparse.Namespace) -> int:
         if r.tmp_dir:
             used_kb += _disk_kb(str(r.tmp_dir))
         est_kb = rem_kb = par = None
+        source = r.source
         cfg_path = r.run_dir / 'input_config.yaml' if r.run_dir else None
         if cfg_path and cfg_path.is_file():
             try:
@@ -625,15 +662,18 @@ def cmd_live_runs(args: argparse.Namespace) -> int:
                 est_mb, _, _ = estimate_disk_mb(
                     args.archive_base, c['miners'], c['users'], c['relays'], hosts,
                     max(1.0, c['sim_hours']),
+                    scratch=bool(run_dirs.read_run_env(r.run_dir).get('MONEROSIM_SCRATCH')),
                 )
                 est_kb = est_mb * 1024
                 rem_kb = max(0.0, est_kb - used_kb)
+                if not _same_fs(r.run_dir.resolve(), Path(args.archive_base)):
+                    rem_kb, source = 0.0, 'other-fs'
                 par = c['parallelism']
             except Exception:
                 est_kb = rem_kb = par = None
         print('\t'.join([
             r.run_id, str(r.pid), str(elapsed), str(daemons), f'{used_kb:.0f}',
-            fmt(est_kb), fmt(rem_kb), r.source, '-' if par is None else str(par),
+            fmt(est_kb), fmt(rem_kb), source, '-' if par is None else str(par),
         ]))
     return 0
 
@@ -1638,6 +1678,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_disk.add_argument('--num-hosts', type=int, required=True)
     # See estimate-ramdisk-mb: sim-hours can be a float ("6.0").
     p_disk.add_argument('--sim-hours', type=float, required=True)
+    p_disk.add_argument('--scratch', action='store_true',
+                        help='Size for the compressed scratch pool (logs at 1/8).')
     p_disk.set_defaults(func=cmd_estimate_disk_mb)
 
     # live-runs

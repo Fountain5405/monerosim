@@ -97,6 +97,10 @@ for example `64` on a 128-core box for two runs side by side. `run_sim.sh`
 then gives each run that many cores of its own and leaves the rest for the
 next one. A run that is already going keeps its cores until it ends.
 
+Where a run's data lives is chosen on the command line, not in the YAML: there
+is no config key for the ZFS scratch pool (`run_sim.sh --zfs-scratch`, see
+`docs/RUNNING_SIMULATIONS.md`). Concurrent runs can share one pool.
+
 Guidance:
 - One run at a time: leave `parallelism: 0`.
 - Two or more at a time: give each a share, with the shares adding up to no

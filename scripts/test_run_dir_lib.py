@@ -87,6 +87,19 @@ def test_newest_run_dir_ignores_non_directory(tmp_path):
     assert bash(f"newest_run_dir '{tmp_path}'")[1] == str(b)
 
 
+def test_newest_run_dir_follows_a_linked_run(tmp_path):
+    _mk_run(tmp_path, "20260904_120000_old")
+    target = _mk_run(tmp_path / "pool", "20260904_130000_new")
+    (tmp_path / "20260904_130000_new").symlink_to(target)
+    assert bash(f"newest_run_dir '{tmp_path}'")[1] == str(tmp_path / "20260904_130000_new")
+
+
+def test_newest_run_dir_skips_a_dangling_link(tmp_path):
+    old = _mk_run(tmp_path, "20260904_120000_old")
+    (tmp_path / "20260904_130000_gone").symlink_to(tmp_path / "pool" / "missing")
+    assert bash(f"newest_run_dir '{tmp_path}'")[1] == str(old)
+
+
 def test_resolve_order_explicit_env_newest(tmp_path):
     a = _mk_run(tmp_path, "20260904_120000_a", complete=True)
     b = _mk_run(tmp_path, "20260904_130000_b")

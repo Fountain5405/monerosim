@@ -66,6 +66,17 @@ def test_no_args_covers_every_run_under_the_archive_base(tmp_path):
     assert _log(live).exists()
 
 
+def test_compresses_a_run_reached_through_a_link_and_skips_a_dangling_one(tmp_path):
+    target = _run_dir(tmp_path / "pool", "20261004_120000_done", owner=DEAD)
+    base = tmp_path / "archived_runs"
+    base.mkdir()
+    (base / "20261004_120000_done").symlink_to(target)
+    (base / "20261004_130000_gone").symlink_to(tmp_path / "pool" / "missing")
+    r = _run([], base=base)
+    assert r.returncode == 0, r.stderr
+    assert not _log(target).exists() and Path(str(_log(target)) + ".gz").exists()
+
+
 def test_peerlist_dumps_only_with_flag(tmp_path):
     a = _run_dir(tmp_path, "20261004_120000_ecl", owner=DEAD, dump=True)
     dump = a / "daemon_logs" / "monero-relay-001" / "peerlist_dump.jsonl"

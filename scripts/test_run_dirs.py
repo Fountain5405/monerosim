@@ -178,6 +178,35 @@ def test_run_id_started():
     assert run_id_started("20261399_999999_x") is None
 
 
+def test_newest_run_dir_follows_a_linked_run(tmp_path):
+    _mk_run(tmp_path, "20260904_120000_old")
+    target = _mk_run(tmp_path / "pool", "20260904_130000_new")
+    (tmp_path / "20260904_130000_new").symlink_to(target)
+    assert newest_run_dir(tmp_path) == tmp_path / "20260904_130000_new"
+
+
+def test_newest_run_dir_skips_a_dangling_link(tmp_path):
+    _mk_run(tmp_path, "20260904_120000_old")
+    (tmp_path / "20260904_130000_gone").symlink_to(tmp_path / "pool" / "missing")
+    assert newest_run_dir(tmp_path) == tmp_path / "20260904_120000_old"
+
+
+def test_list_live_runs_finds_a_run_through_its_link_and_reads_its_daemon_dir(tmp_path, proc):
+    name = "20260904_120000_a"
+    target = _mk_run(tmp_path / "pool", name, owner=4242)
+    daemons = tmp_path / "pool" / "daemons"
+    daemons.mkdir()
+    (target / "shadow_output").mkdir()
+    (target / "shadow_output" / "run_env.sh").write_text(f'MONEROSIM_DAEMON_DATA_DIR="{daemons}"\n')
+    base = tmp_path / "archived_runs"
+    base.mkdir()
+    (base / name).symlink_to(target)
+    tmp_root = tmp_path / "tmp"
+    tmp_root.mkdir()
+    runs = list_live_runs(base, tmp_root=tmp_root, proc_root=proc)
+    assert [(r.run_id, r.run_dir, r.tmp_dir) for r in runs] == [(name, base / name, daemons)]
+
+
 def test_list_live_runs_merges_archive_and_tmp_and_skips_dead(tmp_path, proc):
     base = tmp_path / "archived_runs"
     tmp_root = tmp_path / "tmp"

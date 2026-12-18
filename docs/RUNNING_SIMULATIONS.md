@@ -104,6 +104,82 @@ There is an LLM-generated analysis tool (`tx-analyzer`, the Rust binary at `targ
 
 `$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR` are per-run paths under `/tmp/monerosim-<runid>/`; run `source shadow_output/run_env.sh` to load them (see Step 1). The legacy global defaults (`/tmp/monero-[agent]/`, `/tmp/monerosim_shared/`) only apply when the generator is run standalone, outside `run_sim.sh`.
 
+## Scratch pool (--zfs-scratch)
+
+Logs are ~97% of a large run's bytes and compress 8-35x. `--zfs-scratch` puts a run's data on a file-backed ZFS pool with transparent compression, so a run that needs hundreds of GB of raw log text occupies a fraction of that on the host disk. It is opt-in; without the flag nothing changes. There is no YAML key.
+
+### One-time setup
+
+Install ZFS (`sudo apt install zfsutils-linux`), then create the pool as root. Both paths must be absolute. `--owner` names the account that will run the sims and gets the mountpoint; it defaults to the account that ran sudo, so pass it when you administer the box from a different account. The script never destroys a pool and never deletes or truncates a backing file it did not just create; `create` refuses an existing backing file or a non-empty mountpoint, exits 3 if the host disk would keep less than 50 GiB, and removes its new backing file again if `zpool create` fails. Run it with `--dry-run` first to see every command it would run.
+
+```bash
+sudo scripts/zfs_scratch.sh create --file /srv/monerosim-scratch.img --size 400G --mount /srv/scratch --owner simuser
+```
+
+The pool is `monerosim-scratch` unless `--pool NAME` is given. It uses `compression=zstd` (lz4 if zstd is unavailable), `recordsize=16K`, 512-byte sectors (`ashift=9`; 4K sectors would cap a 16K record's compression at 4x, see `docs/PERFORMANCE_AND_SCALE.md`) and `atime=off`, and the ARC cap is set to 8 GiB (`--arc-max SIZE` to change it). `create` writes a record, `/etc/monerosim/scratch-<pool>.conf`, and prints a line to put in your shell profile:
+
+```bash
+export MONEROSIM_SCRATCH=/srv/scratch
+```
+
+Add `--dry-run` before the command to see what would be done without doing it. Sizes are binary (`G` = GiB). Re-running `create` on a pool that exists but has no record finishes the setup.
+
+After a reboot the pool is not imported. Re-mount it with:
+
+```bash
+sudo scripts/zfs_scratch.sh mount
+scripts/zfs_scratch.sh status
+```
+
+### Per-run use
+
+```bash
+./run_sim.sh --config test_configs/quickstart.yaml --zfs-scratch
+```
+
+`--zfs-scratch [MOUNTPOINT]` defaults to `$MONEROSIM_SCRATCH`. It cannot be combined with `--ramdisk`. Two sub-flags:
+
+- `--zfs-scratch-min-free SIZE`: the free-space level below which the runner tries to grow the pool (default: the larger of 10% of the pool and 20 GiB).
+- `--zfs-scratch-ignore-space`: turn the preflight refusal into a warning.
+
+Before creating anything the runner checks that the mountpoint is a mounted ZFS dataset, mounted exactly there, with compression on. If not, it exits 1. If the pool exists but is not mounted, it prints the `sudo scripts/zfs_scratch.sh mount --pool <POOL>` command and, on a terminal, offers to run it. If there is no pool, it prints a `create` template.
+
+Where things land:
+
+| Item | Location |
+|------|----------|
+| Archive base | `<mount>/archived_runs`; `<repo>/archived_runs/<run_id>` is a symlink to it, made when the run directory is allocated |
+| Daemon data dirs and `shared/` | `<mount>/tmp/monerosim-<run_id>` |
+| `shadow.data` | the run directory, as usual. If `--archive-dir` points off the pool, `<mount>/runs/<run_id>` instead; the runner warns that archiving then copies the data and the logs re-inflate |
+| `source_state.txt` | gains `scratch: <mount>` |
+| `run_env.sh` | gains `MONEROSIM_SCRATCH="<mount>"` |
+
+Run directories left by dead runs on the pool are reclaimed with `scripts/sweep_stale_runs.sh <mount>/tmp`; the default sweep looks only at `/tmp`.
+
+Concurrent runs can share one pool. The live-runs check and the preflight reserve nothing on the archive filesystem for a run that is on another filesystem, so a scratch run does not count against the host disk and a host run does not count against the pool.
+
+### Preflight, monitor and growth
+
+The preflight estimates the run's disk use with logs counted at 1/8 of their raw size, learning the rates from the newest complete archived run whose logs are not gzipped. If the pool is too small, the runner exits 1 and prints the exact command to grow it, `sudo scripts/zfs_scratch.sh grow +<N>G --pool <POOL>`, where N is the shortfall plus 10% of the pool, rounded up. It does not ask "Continue anyway?"; `--zfs-scratch-ignore-space` overrides.
+
+The live monitor shows a `Scratch:` line with free space, the fill rate over a rolling 30-minute window, and hours of headroom. When free space drops below the threshold, the runner tries to grow the pool by the larger of (remaining estimate minus free) and 10% of the pool, at most once per 10 minutes, in this order:
+
+1. `sudo -n`, which succeeds only when sudo needs no password at that moment, for example with credentials cached in that same terminal. Cached credentials are per-terminal by default, so a detached run usually falls through to the banner.
+2. On a terminal, plain `sudo`, which asks for your password.
+3. Otherwise a banner, and `<run dir>/SCRATCH_GROW_NEEDED` holding the exact command.
+
+If you see `SCRATCH_GROW_NEEDED`, run the command in it as yourself. The marker clears once space recovers. If the host disk would keep less than 50 GiB, the runner stops trying and says so. With `--no-monitor` a background watcher does the same work but never prompts. Every attempt is logged to `<run dir>/monerosim.log` as `[scratch <UTC time>] ...`.
+
+### Shelving a finished run
+
+The archive of a finished run sits on the pool, compressed, until you shelve it:
+
+1. `scripts/compress_archives.sh <run dir>` gzips the daemon logs in place. Whole-file gzip beats per-record ZFS compression, so the files shrink when they leave the pool. Most readers open `.gz` transparently.
+2. Copy the run directory to the NAS (for example `rsync -a <run dir>/ /mnt/nas/monerosim/<run_id>/`). Bytes on the wire are the compressed bytes.
+3. Delete the run on the pool, then delete its link `archived_runs/<run_id>` in the repository.
+
+`zfs send` of a snapshot would also work, but it needs root on the NAS, so it is not the documented path.
+
 ## Interpreting Logs
 
 Shadow emits warnings during normal operation that look alarming but are expected for Monero workloads on every distro. Distinguish noise from real failures using the lists below.

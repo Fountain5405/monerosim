@@ -19,6 +19,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/scripts/log_lib.sh"
 
 # shellcheck source=scripts/run_dir_lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/scripts/run_dir_lib.sh"
+# shellcheck source=scripts/scratch_lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/scripts/scratch_lib.sh"
 
 # Script location
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -61,6 +63,13 @@ NO_ARCHIVE=false          # if true, skip the post-sim archive step (shadow.data
 ALLOW_SHARED_PATHS=false  # if true, proceed even when a pinned shared/daemon dir is already in use
 NO_CLEAN=false            # if true, skip the daemon-data-dir cleanup so the user can dig
                           # through raw blockchain DBs / config files / etc. by hand.
+SCRATCH_REQUEST=""        # --zfs-scratch: "" = off, "env" = $MONEROSIM_SCRATCH, else a mountpoint
+SCRATCH_MOUNT=""          # resolved pool mountpoint (scripts/scratch_lib.sh)
+SCRATCH_POOL=""
+SCRATCH_LINK_BASE=""      # where archived_runs/<id> links to the run on the pool
+RUN_TMP_ROOT="/tmp"       # parent of monerosim-<run_id>/; on the pool under --zfs-scratch
+SCRATCH_MIN_FREE=""       # --zfs-scratch-min-free
+SCRATCH_IGNORE_SPACE=false
 
 usage() {
     cat <<'EOF'
@@ -121,6 +130,12 @@ Options:
                          omit to auto-size from estimated chain growth.
                          Requires sudo. Cleaned up after shadow exits, even if
                          you Ctrl-C run_sim.sh in the meantime.
+  --zfs-scratch [MOUNTPOINT]   Run on a file-backed ZFS scratch pool
+                         (scripts/zfs_scratch.sh); MOUNTPOINT defaults to
+                         $MONEROSIM_SCRATCH. Exits 1 if the pool is not
+                         mounted. Not with --ramdisk.
+  --zfs-scratch-min-free SIZE   Keep SIZE free on the pool (e.g. 50G).
+  --zfs-scratch-ignore-space    Proceed even if the pool looks too small.
   --no-monitor           Skip live progress display
   --analyze              Run post-simulation analysis (off by default)
   --no-build             Skip cargo build (use existing binary)
@@ -148,14 +163,16 @@ Options:
                          and — with --no-archive also — bitmonero.log and
                          peerlist_dump.jsonl files)
                          remain under the run's /tmp/monerosim-<runid>/ dir
-                         for you to inspect by hand (marked with .keep so
-                         later launches' stale-run sweep leaves it alone).
+                         (on the pool under --zfs-scratch) for you to inspect
+                         by hand (marked with .keep so later launches'
+                         stale-run sweep leaves it alone).
                          Can occupy tens of GB; rm -rf it when you're done.
 
 Concurrency: every run lives in its own archived_runs/<run_id>/ (shadow.data,
-shadow_output, logs) and its own /tmp/monerosim-<run_id>/ daemon namespace, so
-any number of runs can be launched concurrently FROM THIS CHECKOUT. Preflight
-lists the other live runs and reserves their projected disk growth.
+shadow_output, logs) and its own /tmp/monerosim-<run_id>/ daemon namespace
+(on the pool under --zfs-scratch), so any number of runs can be launched
+concurrently FROM THIS CHECKOUT. Preflight lists the other live runs and
+reserves their projected disk growth.
   --help                 Show help
 
 Examples:
@@ -273,6 +290,18 @@ while [[ $# -gt 0 ]]; do
             DAEMON_STDOUT_REQUEST="$2"
             shift 2
             ;;
+        --zfs-scratch)
+            if [[ -n "${2:-}" && "$2" != -* ]]; then SCRATCH_REQUEST="$2"; shift 2
+            else SCRATCH_REQUEST="env"; shift; fi
+            ;;
+        --zfs-scratch-min-free)
+            SCRATCH_MIN_FREE="$2"
+            shift 2
+            ;;
+        --zfs-scratch-ignore-space)
+            SCRATCH_IGNORE_SPACE=true
+            shift
+            ;;
         --help|-h)
             usage
             ;;
@@ -307,6 +336,9 @@ if [[ "$KSM_OPTIN" == true && "${MONEROSIM_KSM_ACTIVE:-0}" != "1" ]]; then
     exec python3 "$ksm_wrapper" "$0" "${ORIG_ARGS[@]}"
 fi
 
+scratch_check_flags
+[[ -n "$SCRATCH_REQUEST" ]] && resolve_scratch   # mount check before anything is created
+
 # Defaults
 [[ -z "$ARCHIVE_BASE" ]] && ARCHIVE_BASE="${MONEROSIM_ARCHIVE_BASE:-$SCRIPT_DIR/archived_runs}"
 # Canonicalise now (not just when the run directory is created): every
@@ -322,6 +354,7 @@ if [[ -n "$DATA_BASE" ]]; then
     mkdir -p "$DATA_BASE"
     DATA_BASE=$(readlink -f "$DATA_BASE")
 fi
+[[ -n "$SCRATCH_MOUNT" ]] && scratch_place_data
 if [[ -z "$RUN_NAME" ]]; then
     # Derive from config filename: test_configs/20260305.yaml -> 20260305
     RUN_NAME=$(basename "$CONFIG" .yaml)
@@ -980,7 +1013,7 @@ check_disk_space() {
     # archive base) have no estimate and are reported as such.
     local live_tsv live_rc=0 other_remaining_kb=0 other_unknown=0 other_count=0
     live_tsv=$(python3 scripts/run_sim_helpers.py live-runs \
-        --archive-base "$archive_dir" --exclude-pid $$ 2>/dev/null) || live_rc=$?
+        --archive-base "$archive_dir" --exclude-pid $$ ${SCRATCH_MOUNT:+--tmp-root "$RUN_TMP_ROOT"} 2>/dev/null) || live_rc=$?
     if [[ -n "$live_tsv" ]]; then
         log_info "Other live runs on this box:"
         local rid pid elapsed daemons used est rem src par el_txt est_txt
@@ -1021,7 +1054,7 @@ check_disk_space() {
 
     local estimated_mb
     estimated_mb=$(python3 scripts/run_sim_helpers.py estimate-disk-mb \
-        --archive-dir "$archive_dir" \
+        --archive-dir "${SCRATCH_LINK_BASE:-$archive_dir}" ${SCRATCH_MOUNT:+--scratch} \
         --num-miners "$num_miners" \
         --num-users "$num_users" \
         --num-relays "$num_relays" \
@@ -1050,7 +1083,9 @@ check_disk_space() {
         log_info "Archive disk space: $(format_kb "$archive_free_kb") (on $archive_dir)"
     fi
 
-    if [[ "$estimated_kb" -gt "$effective_free_kb" ]]; then
+    if [[ -n "$SCRATCH_MOUNT" ]]; then
+        scratch_check_space "$estimated_kb" "$effective_free_kb" "$free_kb" "$source"
+    elif [[ "$estimated_kb" -gt "$effective_free_kb" ]]; then
         echo ""
         log_warn "Not enough disk space for this simulation!"
         log_info "  Estimated: $(format_kb "$estimated_kb")"
@@ -1128,6 +1163,11 @@ build_and_generate() {
     }
     RUN_DIR="$ARCHIVE_BASE/$RUN_ID"
     ARCHIVE_DIR="$RUN_DIR"
+    if [[ -n "${SCRATCH_LINK_BASE:-}" ]] && ! scratch_link_run "$RUN_DIR" "$RUN_ID"; then
+        log_err "Cannot link $SCRATCH_LINK_BASE/$RUN_ID (name taken)"
+        rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true
+        exit 1
+    fi
     if [[ -n "$RUN_DIR_FILE" ]]; then
         printf '%s\n' "$RUN_DIR" > "$RUN_DIR_FILE" \
             || log_warn "Could not write the run directory to --run-dir-file $RUN_DIR_FILE"
@@ -1139,7 +1179,7 @@ build_and_generate() {
         if [[ -e "$DATA_DIR" ]]; then
             log_err "Scratch data dir already exists: $DATA_DIR (Shadow refuses an existing -d path)"
             rmdir "$DATA_BASE/$RUN_ID" 2>/dev/null || true
-            rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true
+            rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true; [[ -n "${SCRATCH_LINK_BASE:-}" ]] && scratch_unlink_run "$RUN_ID" || true
             exit 1
         fi
     else
@@ -1154,7 +1194,7 @@ build_and_generate() {
     # exporting them here bakes the namespaced paths into every generated
     # daemon arg, wrapper script, and agent environment. Pre-set env vars win
     # so users can still pin custom locations.
-    RUN_TMP_DIR="/tmp/monerosim-${RUN_ID}"
+    RUN_TMP_DIR="$RUN_TMP_ROOT/monerosim-${RUN_ID}"
     export MONEROSIM_DAEMON_DATA_DIR="${MONEROSIM_DAEMON_DATA_DIR:-$RUN_TMP_DIR}"
     export MONEROSIM_SHARED_DIR="${MONEROSIM_SHARED_DIR:-$RUN_TMP_DIR/shared}"
     DAEMON_DATA_BASE="$MONEROSIM_DAEMON_DATA_DIR"
@@ -1171,7 +1211,7 @@ build_and_generate() {
     # invocation we can't reason about. Live concurrent runs are the point
     # of the namespacing.
     local stale opid stale_size
-    for stale in /tmp/monerosim-*/; do
+    for stale in "$RUN_TMP_ROOT"/monerosim-*/; do
         [[ -d "$stale" ]] || continue
         [[ "${stale%/}" == "$RUN_TMP_DIR" ]] && continue
         opid=$(cat "${stale}.owner_pid" 2>/dev/null || true)
@@ -1210,7 +1250,7 @@ build_and_generate() {
             else
                 log_err "A leftover $RUN_TMP_DIR exists with no live owner; remove it manually and relaunch."
             fi
-            rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true
+            rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true; [[ -n "${SCRATCH_LINK_BASE:-}" ]] && scratch_unlink_run "$RUN_ID" || true
             [[ -n "$DATA_BASE" ]] && rmdir "$DATA_BASE/$RUN_ID" 2>/dev/null || true
             exit 1
         fi
@@ -1278,6 +1318,7 @@ build_and_generate() {
         echo "recorded_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo "clock_mode: ${CLOCK_MODE:-default}"
         echo "daemon_stdout: $DAEMON_STDOUT_EFFECTIVE"
+        [[ -z "$SCRATCH_MOUNT" ]] || echo "scratch: $SCRATCH_MOUNT"
         if _head=$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null); then
             echo "commit: $_head"
             _dirty=$(git -C "$SCRIPT_DIR" status --porcelain --untracked-files=no 2>/dev/null)
@@ -1363,6 +1404,7 @@ build_and_generate() {
         echo "MONEROSIM_SHARED_DIR=\"$SHARED_DIR\""
         echo "MONEROSIM_CLOCK_MODE=\"${CLOCK_MODE:-default}\""
         echo "MONEROSIM_DAEMON_STDOUT=\"$DAEMON_STDOUT_EFFECTIVE\""
+        [[ -z "$SCRATCH_MOUNT" ]] || echo "MONEROSIM_SCRATCH=\"$SCRATCH_MOUNT\""
     } > "$SHADOW_OUTPUT/run_env.sh"
 }
 
@@ -1481,6 +1523,7 @@ run_simulation() {
     else
         log_info "Waiting for simulation to complete (--no-monitor)..."
         log_info "Monitor manually with: tail -f $SHADOW_LOG"
+        [[ -z "$SCRATCH_MOUNT" ]] || { start_scratch_watch "$SHADOW_PID" & SCRATCH_WATCH_PID=$!; }
     fi
 
     # Wait for Shadow and capture exit code
@@ -1494,6 +1537,7 @@ run_simulation() {
     sleep 1
     kill "$MONITOR_PID" 2>/dev/null || true
     wait "$MONITOR_PID" 2>/dev/null || true
+    [[ -z "${SCRATCH_WATCH_PID:-}" ]] || kill "$SCRATCH_WATCH_PID" 2>/dev/null || true
 
     END_TIME=$(date +%s)
     WALL_DURATION=$((END_TIME - START_TIME))
@@ -1724,6 +1768,10 @@ exit 0' INT
         local free_kb
         free_kb=$(df -k . | tail -1 | awk '{print $4}')
         output+="Free disk:  $(format_kb "$free_kb")\n"; lines=$((lines + 1))
+        if [[ -n "$SCRATCH_MOUNT" ]]; then
+            scratch_watch_tick "$(date +%s)"; output+="${SCRATCH_STATUS_LINE}\n"; lines=$((lines + 1))
+            [[ -z "$SCRATCH_BANNER" ]] || { output+="${SCRATCH_BANNER}\n"; lines=$((lines + 1)); }
+        fi
         output+="\n"; lines=$((lines + 1))
 
         # Node health via blockchain growth
@@ -2101,7 +2149,7 @@ check_pinned_paths() {
     log_err "Pinned path already in use: ${in_use[*]}"
     log_err "Refusing: this run would destroy that state. Remove the pinned path from the config,"
     log_err "or pass --allow-shared-paths if you are sure nothing else is using it."
-    rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true
+    rm -f "$RUN_DIR/.owner_pid"; rmdir "$RUN_DIR" 2>/dev/null || true; [[ -n "${SCRATCH_LINK_BASE:-}" ]] && scratch_unlink_run "$RUN_ID" || true
     [[ -n "$DATA_BASE" ]] && rmdir "$DATA_BASE/$RUN_ID" 2>/dev/null || true
     exit 1
 }
