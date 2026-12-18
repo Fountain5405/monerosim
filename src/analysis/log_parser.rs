@@ -27,7 +27,7 @@ pub struct LogPatterns {
     pub connection_open: Regex,
     /// Match: "[IP:PORT UUID INC/OUT] CLOSE CONNECTION"
     pub connection_close: Regex,
-    /// Match: "Received NOTIFY_NEW_FLUFFY_BLOCK <HASH> (height N"
+    /// Match: "Received NOTIFY_NEW_FLUFFY_BLOCK <HASH> (height N" (N = sender chain height = block height + 1)
     pub block_received: Regex,
     /// Match: "+++++ BLOCK SUCCESSFULLY ADDED"
     pub block_mined: Regex,
@@ -282,10 +282,13 @@ pub fn parse_log_file(path: &Path, node_id: &str) -> Result<NodeLogData> {
                 .get(3)
                 .map(|m| m.as_str().to_string())
                 .unwrap_or_default();
+            // The logged "height" is the sender's chain height, one above
+            // the announced block (block 20 is announced as "height 21").
             let height: u64 = caps
                 .get(4)
-                .and_then(|m| m.as_str().parse().ok())
-                .unwrap_or(0);
+                .and_then(|m| m.as_str().parse::<u64>().ok())
+                .unwrap_or(0)
+                .saturating_sub(1);
 
             data.block_observations.push(BlockObservation {
                 block_hash,
@@ -681,5 +684,30 @@ mod tests {
             caps.unwrap().get(1).unwrap().as_str(),
             "9effc6a5a5fa0f07e1f5b540ed604804471f4fb7d7e7d7e57f0c0010ed67c8b7"
         );
+    }
+
+    /// MEAS-2: monerod logs the sender's chain height (block height + 1) in
+    /// NOTIFY_NEW_FLUFFY_BLOCK. Real lines of one block from the quickstart
+    /// run: announced as "(height 21", added as "HEIGHT 20".
+    #[test]
+    fn fluffy_block_height_is_block_height_not_chain_height() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("bitmonero.log");
+        std::fs::write(
+            &log,
+            "2000-01-01 00:52:10.567\t[P2P9]\tINFO\tnet.p2p.msg\tsrc/cryptonote_protocol/cryptonote_protocol_handler.inl:621\t[2.0.0.10:18080 OUT] [2.0.0.10:18080 OUT] Received NOTIFY_NEW_FLUFFY_BLOCK <baa9f343833ad25fd4f7b40039d2acb70d26a8dd93f70fb6d789cb2c5de6ac26> (height 21, 0 txes)\n\
+             2000-01-01 00:52:10.567\t[P2P9]\tINFO\tblockchain\tsrc/cryptonote_core/blockchain.cpp:4486\t+++++ BLOCK SUCCESSFULLY ADDED\n\
+             2000-01-01 00:52:10.567\t[P2P9]\tINFO\tblockchain\tsrc/cryptonote_core/blockchain.cpp:4486\tid:\t<baa9f343833ad25fd4f7b40039d2acb70d26a8dd93f70fb6d789cb2c5de6ac26>\n\
+             2000-01-01 00:52:10.567\t[P2P9]\tINFO\tblockchain\tsrc/cryptonote_core/blockchain.cpp:4486\tPoW:\t<d704659870b199eb6605992df5cdfe37136e6e0422708de57c0f2210f5dce022>\n\
+             2000-01-01 00:52:10.567\t[P2P9]\tINFO\tblockchain\tsrc/cryptonote_core/blockchain.cpp:4486\tHEIGHT 20, difficulty:\t8\n",
+        )
+        .unwrap();
+        let data = parse_log_file(&log, "user-01").unwrap();
+        let heights: Vec<(bool, u64)> = data
+            .block_observations
+            .iter()
+            .map(|o| (o.is_local, o.height))
+            .collect();
+        assert_eq!(heights, vec![(false, 20), (true, 20)]);
     }
 }

@@ -313,4 +313,20 @@ mod tests {
         assert_eq!(slow.observations, 3);
         assert!(b.iter().all(|n| n.node_id != "fast"));
     }
+
+    #[test]
+    fn confirmation_delay_runs_to_the_block_that_includes_the_tx() {
+        let log_data = fixture_log_data();
+        let block = BlockInfo {
+            height: 76,
+            transactions: vec![TX.to_string()],
+            tx_count: 1,
+        };
+        let report = analyze_propagation(&[fixture_tx()], &[block], &log_data, 3);
+        let delay = report.per_tx_analysis[0].confirmation_delay_sec.unwrap();
+        // tx created 02:33:07.886, block 76 first added 02:34:51.964 (the
+        // fluffy announcement of block 75, "(height 76", is at 02:32:50)
+        assert!((delay - 104.078).abs() < 0.01, "delay = {delay}");
+        assert!(report.average_confirmation_delay_sec > 0.0);
+    }
 }

@@ -271,7 +271,9 @@ fn main() -> Result<()> {
     };
 
     // Parse logs (with caching)
-    let cache_path = cli.data_dir.join("parsed_logs.bincode");
+    // v2: block heights are the block's, not the fluffy sender's chain height
+    // (MEAS-2); a v1 cache holds off-by-one heights, so it must not be reused.
+    let cache_path = cli.data_dir.join("parsed_logs.v2.bincode");
     let start = std::time::Instant::now();
 
     let log_data = if !cli.no_cache {
