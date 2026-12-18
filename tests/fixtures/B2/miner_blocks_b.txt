@@ -1,0 +1,30 @@
+2000-01-01 00:15:56.884	[P2P1]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:15:56.884	[P2P1]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<5721fb7072a7c59f750d5b2863602829031064d4a9ab8bb0c54f1f5c8fc948eb>
+2000-01-01 00:15:56.884	[P2P1]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<37824ea4db8a9fe89ee80be5c1f9cc0d78f195d505bd1ee71c509877b0f33016>
+2000-01-01 00:15:56.884	[P2P1]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 6, difficulty:	4
+2000-01-01 00:15:56.884	[P2P1]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	block reward: 35.184002991679(35.184002991679 + 0.000000000000), coinbase_weight: 85, cumulative weight: 85, 0(0/0)ms
+2000-01-01 00:16:38.877	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:16:38.877	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<184f79df76a40b6ed8dd5ae15943a665c673b18979b4a2c78590888a0568dd23>
+2000-01-01 00:16:38.877	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<6a8300ca627b623795108be63ab8f5b40a24361844f63a5843f7271d42fd7606>
+2000-01-01 00:16:38.877	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 7, difficulty:	5
+2000-01-01 00:16:38.877	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	block reward: 35.183935883519(35.183935883519 + 0.000000000000), coinbase_weight: 85, cumulative weight: 85, 0(0/0)ms
+2000-01-01 00:17:42.437	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:17:42.437	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<f3dd290245ff65dfd8b3e9514ce2412f042ee35fc21cebbd311ae62f2eb1be0d>
+2000-01-01 00:17:42.437	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<93de9f4f4d6e27291607b987232a1a7f0b2f54e9834f8851a48c861067a1251d>
+2000-01-01 00:17:42.437	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 8, difficulty:	5
+2000-01-01 00:17:42.437	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	block reward: 35.183868775487(35.183868775487 + 0.000000000000), coinbase_weight: 85, cumulative weight: 85, 0(0/0)ms
+2000-01-01 00:18:17.950	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:18:17.950	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<c031ff2542c9eee6c4360eb1913cf1c8ac5e00f805da00eb4f22a0ad27c68b92>
+2000-01-01 00:18:17.950	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<9dd227964e0c926b751469c31dfe4d4a2b1a27949d1abee3b72b7d50e4d1f71a>
+2000-01-01 00:18:17.950	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 9, difficulty:	6
+2000-01-01 00:18:17.950	[RPC0]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	block reward: 35.183801667583(35.183801667583 + 0.000000000000), coinbase_weight: 85, cumulative weight: 85, 0(0/0)ms
+2000-01-01 00:19:00.174	[P2P2]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:19:00.174	[P2P2]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<d43bcaba63278f685b8ed7e29fe1e89d5b52d9c36994f8ce9ca506dec1c7e087>
+2000-01-01 00:19:00.174	[P2P2]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<561774c9340a08fb75742830d7af6288a221e82dbf491191051db1c8dafa1617>
+2000-01-01 00:19:00.174	[P2P2]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 10, difficulty:	7
+2000-01-01 00:19:00.174	[P2P2]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	block reward: 35.183734559807(35.183734559807 + 0.000000000000), coinbase_weight: 85, cumulative weight: 85, 0(0/0)ms
+2000-01-01 00:20:24.006	[P2P2]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:20:24.006	[P2P2]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<6b5c1b2b46d8a262fec0af4c2004306006b34f1dc4c8bcbee3960e16f31e2bcc>
+2000-01-01 00:20:24.006	[P2P2]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<8f7734534344fd519e9ee7adfaa517406b63083f7138a19bdbf72c5557263d1e>
+2000-01-01 00:20:24.006	[P2P2]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 11, difficulty:	7
+2000-01-01 00:20:24.006	[P2P2]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	block reward: 35.183667452159(35.183667452159 + 0.000000000000), coinbase_weight: 85, cumulative weight: 85, 0(0/0)ms

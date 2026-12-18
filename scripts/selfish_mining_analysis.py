@@ -26,7 +26,7 @@ import yaml
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from scripts.daemon_output import daemon_log_files, open_text  # noqa: E402
 from scripts.native_mining_check import FOUND          # noqa: E402
-from scripts.honest_chain_from_log import parse_main_chain   # noqa: E402
+from scripts.honest_chain_from_log import daemon_log_text, parse_main_chain   # noqa: E402
 from scripts.selfish_externality import (              # noqa: E402
     attacker_runs, detect_selfish_periods, hourly_series, msb_scores,
     reorg_contest_depths, spec,
@@ -66,10 +66,10 @@ def honest_reference(run_dir, cfg: dict, hash_to_miner: dict, attacker_ids: set,
     Returns None when no honest daemon log is archived."""
     honest = sorted(_honest_miner_ids(cfg))
     for node in honest:
-        log = Path(run_dir) / "daemon_logs" / f"monero-{node}" / "bitmonero.log"
-        if not log.is_file():
+        text = daemon_log_text(run_dir, node)
+        if text is None:
             continue
-        chain = parse_main_chain(log.read_text(errors="replace"))
+        chain = parse_main_chain(text)
         if not chain:
             continue
         b = {x["height"]: x["hash"] for x in bridge_chain}

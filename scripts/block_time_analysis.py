@@ -27,6 +27,9 @@ import statistics
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.daemon_output import _oldest_first, daemon_log_files, open_text  # noqa: E402
+
 TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+)")
 HEIGHT_RE = re.compile(r"HEIGHT (\d+), difficulty:\s+(\d+)")
 
@@ -35,7 +38,9 @@ _BOLD = "\033[1m" if sys.stdout.isatty() else ""
 _RESET = "\033[0m" if sys.stdout.isatty() else ""
 
 
-def find_miner_log(archive_dir: Path) -> Path | None:
+def find_miner_log(archive_dir: Path) -> list[Path] | None:
+    """The log files, oldest first, of the first miner with a non-empty daemon
+    log: plain, gzipped or rotated (scripts/daemon_output.py)."""
     daemon_logs = archive_dir / "daemon_logs"
     if not daemon_logs.is_dir():
         return None
@@ -44,13 +49,13 @@ def find_miner_log(archive_dir: Path) -> Path | None:
     candidates = (sorted(daemon_logs.glob("monero-miner-*")) + sorted(daemon_logs.glob("monero-honest-*"))
                   + sorted(daemon_logs.glob("monero-*")))
     for c in candidates:
-        log = c / "bitmonero.log"
-        if log.is_file() and log.stat().st_size > 0:
-            return log
+        files = _oldest_first(daemon_log_files(archive_dir, c.name[len("monero-"):]))
+        if any(f.stat().st_size > 0 for f in files):
+            return files
     return None
 
 
-def parse_block_events(log_path: Path) -> list[tuple[float, int, int]]:
+def parse_block_events(log_paths: list[Path]) -> list[tuple[float, int, int]]:
     """Return list of (sim_offset_seconds, height, difficulty) per block-add.
 
     Dedupes by height: monerod logs "BLOCK SUCCESSFULLY ADDED" once when a
@@ -62,18 +67,19 @@ def parse_block_events(log_path: Path) -> list[tuple[float, int, int]]:
     """
     raw: list[tuple[dt.datetime, int, int]] = []
     pending_ts: dt.datetime | None = None
-    with log_path.open() as f:
-        for line in f:
-            if "BLOCK SUCCESSFULLY ADDED" in line:
-                m = TS_RE.match(line)
-                if m:
-                    pending_ts = dt.datetime.strptime(m.group(1)[:23],
-                                                     "%Y-%m-%d %H:%M:%S.%f")
-            elif pending_ts is not None and "HEIGHT" in line and "difficulty:" in line:
-                mh = HEIGHT_RE.search(line)
-                if mh:
-                    raw.append((pending_ts, int(mh.group(1)), int(mh.group(2))))
-                    pending_ts = None
+    for log_path in log_paths:
+        with open_text(log_path) as f:
+            for line in f:
+                if "BLOCK SUCCESSFULLY ADDED" in line:
+                    m = TS_RE.match(line)
+                    if m:
+                        pending_ts = dt.datetime.strptime(m.group(1)[:23],
+                                                         "%Y-%m-%d %H:%M:%S.%f")
+                elif pending_ts is not None and "HEIGHT" in line and "difficulty:" in line:
+                    mh = HEIGHT_RE.search(line)
+                    if mh:
+                        raw.append((pending_ts, int(mh.group(1)), int(mh.group(2))))
+                        pending_ts = None
     if not raw:
         return []
     raw.sort(key=lambda e: (e[1], e[0]))
@@ -209,17 +215,17 @@ def main() -> int:
         print(f"  (block-time analysis: archive dir not found: {args.archive_dir})")
         return 0
 
-    log = find_miner_log(args.archive_dir)
-    if log is None:
+    logs = find_miner_log(args.archive_dir)
+    if logs is None:
         print("  (block-time analysis: no miner log found)")
         return 0
 
-    events = parse_block_events(log)
+    events = parse_block_events(logs)
     if len(events) < 2:
         print(f"  (block-time analysis: only {len(events)} block event(s); need ≥2)")
         return 0
 
-    print(render_summary(events, source=log.parent.name))
+    print(render_summary(events, source=logs[0].parent.name))
     return 0
 
 

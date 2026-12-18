@@ -23,46 +23,56 @@ scripts/compare_block_timeline.py (as scripts/stock_equivalence.sh does).
 from __future__ import annotations
 
 import argparse
-import gzip
 import json
 import re
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.daemon_output import _LOG_PATTERNS, _oldest_first, open_text  # noqa: E402
+
 ADDED = "+++++ BLOCK SUCCESSFULLY ADDED"
 ID_RE = re.compile(r"\bid:\s*<?([0-9a-f]{64})>?")
 HEIGHT_RE = re.compile(r"\bHEIGHT (\d+)")
 
 
-def chain_from_log(path: Path) -> dict[int, str]:
-    """{height: block id} from one bitmonero.log(.gz); last added at a height wins."""
-    opener = gzip.open if str(path).endswith(".gz") else open
+def chain_from_logs(paths: list[Path]) -> dict[int, str]:
+    """{height: block id} from a node's log pieces, oldest first (bitmonero.log(.gz)
+    and its rotated pieces); last added at a height wins."""
     chain: dict[int, str] = {}
     height = block_id = None
     in_record = False
-    with opener(path, "rt", errors="replace") as fh:
-        for line in fh:
-            if ADDED in line:
-                in_record, height, block_id = True, None, None
-                continue
-            if not in_record:
-                continue
-            m = ID_RE.search(line)
-            if m:
-                block_id = m.group(1)
-            m = HEIGHT_RE.search(line)
-            if m:
-                height = int(m.group(1))
-            if height is not None and block_id is not None:
-                chain[height] = block_id
-                in_record = False
+    for path in paths:
+        with open_text(path) as fh:
+            for line in fh:
+                if ADDED in line:
+                    in_record, height, block_id = True, None, None
+                    continue
+                if not in_record:
+                    continue
+                m = ID_RE.search(line)
+                if m:
+                    block_id = m.group(1)
+                m = HEIGHT_RE.search(line)
+                if m:
+                    height = int(m.group(1))
+                if height is not None and block_id is not None:
+                    chain[height] = block_id
+                    in_record = False
     return chain
 
 
-def node_log(run: Path, node: str) -> Path | None:
-    logs = sorted((run / "daemon_logs" / node).glob("bitmonero.log*"))
-    return logs[0] if logs else None
+def chain_from_log(path: Path) -> dict[int, str]:
+    """{height: block id} from one bitmonero.log(.gz); last added at a height wins."""
+    return chain_from_logs([path])
+
+
+def node_logs(run: Path, node: str) -> list[Path]:
+    """Every log piece of <run>/daemon_logs/<node>, oldest first: rotated
+    bitmonero.log-* pieces, then bitmonero.log, each plain or .gz."""
+    d = run / "daemon_logs" / node
+    return _oldest_first(sorted({p for pat in _LOG_PATTERNS for p in d.glob(pat)}))
 
 
 def daemon_nodes(run: Path) -> list[str]:
@@ -70,7 +80,7 @@ def daemon_nodes(run: Path) -> list[str]:
     d = run / "daemon_logs"
     if not d.is_dir():
         return []
-    return sorted(p.name for p in d.iterdir() if p.is_dir() and node_log(run, p.name))
+    return sorted(p.name for p in d.iterdir() if p.is_dir() and node_logs(run, p.name))
 
 
 @dataclass
@@ -91,10 +101,10 @@ class NodeResult:
 def compare_node(run_a: Path, run_b: Path, node: str) -> NodeResult:
     chains = []
     for run in (run_a, run_b):
-        log = node_log(run, node)
-        if log is None:
+        logs = node_logs(run, node)
+        if not logs:
             return NodeResult(node, None, None, 0, None, None, f"no daemon log in {run}")
-        chains.append(chain_from_log(log))
+        chains.append(chain_from_logs(logs))
     a, b = chains
     if not a or not b:
         which = run_a if not a else run_b

@@ -25,6 +25,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.honest_chain_from_log import daemon_log_text  # noqa: E402
 from scripts.selfish_mining_analysis import (  # noqa: E402
     _attacker_ids, _honest_miner_ids, found_by_hash, load_raw_config, parse_found_blocks,
 )
@@ -51,10 +52,10 @@ def attribute(run_dir) -> dict:
     h2m = found_by_hash(parse_found_blocks(run_dir, list(attackers) + honest))
     counted, per_node = {}, {}
     for node in honest:
-        log = run_dir / "daemon_logs" / f"monero-{node}" / "bitmonero.log"
-        if not log.is_file():
+        text = daemon_log_text(run_dir, node)
+        if text is None:
             continue
-        r = scan_log(log.read_text(errors="replace"))
+        r = scan_log(text)
         per_node[node] = {"embedded": r["embedded"], "refreshes": r["refreshes"], "counted_ids": len(r["counted"])}
         for uid, h in r["counted"].items():
             counted.setdefault(uid, h)

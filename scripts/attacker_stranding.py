@@ -37,6 +37,10 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+from scripts.daemon_output import daemon_log_files  # noqa: E402
+from scripts.honest_chain_from_log import daemon_log_text  # noqa: E402
+
 RE_F = re.compile(r"SIM-(?:PoP|SoP): fork (\d+) alt (\d+)/(\d+) vs main (\d+)/(\d+) -> (KEEP|SWITCH)")
 RE_R = re.compile(r"REORGANIZE SUCCESS! on height: (\d+), new blockchain size: (\d+)")
 RE_A = re.compile(r"REORGANIZE on height: (\d+) of (\d+)")
@@ -83,10 +87,11 @@ def concessions(agent_log: str) -> dict:
 
 
 def run_row(run_dir: Path, min_len: int) -> dict:
-    logs = run_dir / "daemon_logs"
-    hl = (logs / "monero-honest-001/bitmonero.log").read_text(errors="replace")
-    bl = (logs / "monero-attacker-bridge/bitmonero.log").read_text(errors="replace")
-    al = (logs / "monero-attacker-miner/bitmonero.log").read_text(errors="replace")
+    texts = {n: daemon_log_text(run_dir, n) for n in ("honest-001", "attacker-bridge", "attacker-miner")}
+    missing = [n for n, t in texts.items() if t is None]
+    if missing:
+        raise FileNotFoundError(f"no daemon log for {', '.join(missing)} under {run_dir}")
+    hl, bl, al = texts["honest-001"], texts["attacker-bridge"], texts["attacker-miner"]
     runs = rejected_long_runs(hl, min_len)
     depths = abandoned_depths(al)
     long_ = [d for d in depths if d >= min_len]
@@ -116,8 +121,7 @@ def main() -> int:
             rd = Path(r.get("run_dir") or "")
             if not rd.is_dir():
                 rd = next((REPO_ROOT / "archived_runs").glob(f"*_{r['run_name']}"), rd)
-            if not all((rd / "daemon_logs" / f"monero-{n}" / "bitmonero.log").is_file()
-                       for n in ("honest-001", "attacker-bridge", "attacker-miner")):
+            if not all(daemon_log_files(rd, n) for n in ("honest-001", "attacker-bridge", "attacker-miner")):
                 continue
             s = run_row(rd, args.min_len)
             af = r.get("attacker_found") or 0

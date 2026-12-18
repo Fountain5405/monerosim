@@ -61,8 +61,8 @@ def test_find_miner_log_falls_back_to_any_daemon_log(tmp_path):
     d = tmp_path / "daemon_logs" / "monero-honest-001"
     d.mkdir(parents=True)
     (d / "bitmonero.log").write_text("x\n")
-    assert find_miner_log(tmp_path) == d / "bitmonero.log"
+    assert find_miner_log(tmp_path) == [d / "bitmonero.log"]
     m = tmp_path / "daemon_logs" / "monero-miner-001"
     m.mkdir()
     (m / "bitmonero.log").write_text("x\n")
-    assert find_miner_log(tmp_path) == m / "bitmonero.log"     # miner-* still preferred
+    assert find_miner_log(tmp_path) == [m / "bitmonero.log"]     # miner-* still preferred

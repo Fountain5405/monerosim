@@ -33,10 +33,28 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.daemon_output import _oldest_first, daemon_log_files, open_text  # noqa: E402
+
 RE_LINE = re.compile(r"^(?P<ts>\S+ \S+)\t\s*(?P<tag>\[[^\]]*\]|\S+)\t")
 RE_ID = re.compile(r"\tid:\t<([0-9a-f]+)>")
 RE_HEIGHT = re.compile(r"\tHEIGHT (\d+), difficulty:")
 ADDED = "+++++ BLOCK SUCCESSFULLY ADDED"
+
+
+def daemon_log_text(run_dir, node: str):
+    """The whole daemon log of one host as text, or None if it has none: every
+    piece, oldest first, gzip-transparent (scripts/daemon_output.py). `node`
+    is the host name without the `monero-` prefix."""
+    files = daemon_log_files(Path(run_dir), node)
+    if not files:
+        return None
+    parts = []
+    for f in _oldest_first(files):
+        with open_text(f) as fh:
+            t = fh.read()
+        parts.append(t if t.endswith("\n") or not t else t + "\n")
+    return "".join(parts)
 
 
 def parse_main_chain(text: str) -> list:
@@ -79,10 +97,11 @@ def main() -> int:
     args = ap.parse_args()
     run_dir = Path(args.run_dir)
     log = run_dir / "daemon_logs" / f"monero-{args.node}" / "bitmonero.log"
-    if not log.is_file():
+    text = daemon_log_text(run_dir, args.node)
+    if text is None:
         print(f"ERROR: {log} not found", file=sys.stderr)
         return 2
-    chain = parse_main_chain(log.read_text(errors="replace"))
+    chain = parse_main_chain(text)
     if not chain:
         print(f"ERROR: no main-chain additions found in {log}", file=sys.stderr)
         return 2

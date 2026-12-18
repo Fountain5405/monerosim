@@ -7,6 +7,7 @@ For each uncle-header embedding on an honest miner, who mined the template's PAR
 import re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.honest_chain_from_log import daemon_log_text
 from scripts.selfish_mining_analysis import _attacker_ids, _honest_miner_ids, load_raw_config, parse_found_blocks, found_by_hash
 RE_ID = re.compile(r"\tid:\t<([0-9a-f]+)>")
 RE_H = re.compile(r"HEIGHT (\d+), difficulty")
@@ -51,6 +52,6 @@ for rd in [Path(a) for a in sys.argv[1:]]:
     h2m = found_by_hash(parse_found_blocks(rd, list(att) + hon))
     tally = {}
     for node in hon:
-        for H, par, sib in scan((rd / "daemon_logs" / f"monero-{node}" / "bitmonero.log").read_text(errors="replace"), h2m, att):
+        for H, par, sib in scan(daemon_log_text(rd, node) or "", h2m, att):
             tally[(par, sib)] = tally.get((par, sib), 0) + 1
     print(rd.name[16:], "embeddings by (parent miner, sibling miners):", dict(sorted(tally.items())))
