@@ -124,3 +124,7 @@ docs/literature/*.pdf
 # + base; the runs themselves archive under archived_runs/ like any run)
 matrix_runs/
 mdp_out/
+
+# Test fixtures are committed even when their names look like run output
+# (*.log, shadow.data/, ...); without this, fixture logs silently stay untracked.
+!/tests/fixtures/**

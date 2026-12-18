@@ -1,0 +1,23 @@
+2000-01-01 00:00:00.100	    7ffff6b21e80	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:00:00.100	    7ffff6b21e80	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<0000000000000000000000000000000000000000000000000000000000000000>
+2000-01-01 00:00:00.100	    7ffff6b21e80	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<9999999999999999999999999999999999999999999999999999999999999999>
+2000-01-01 00:00:00.100	    7ffff6b21e80	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 0, difficulty:	1
+2000-01-01 00:00:01.000	[P2P1]	INFO	net.p2p	src/p2p/net_node.inl:1217	[3.0.0.11:18080 OUT] New connection handshaked, pruning seed 0
+2000-01-01 00:00:01.500	[P2P2]	INFO	net.p2p	src/p2p/net_node.inl:1217	[2.0.0.10:18080 OUT] New connection handshaked, pruning seed 0
+2000-01-01 00:07:26.000	[P2P4]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:07:26.000	[P2P4]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<1111111111111111111111111111111111111111111111111111111111111111>
+2000-01-01 00:07:26.000	[P2P4]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<8888888888888888888888888888888888888888888888888888888888888888>
+2000-01-01 00:07:26.000	[P2P4]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 1, difficulty:	1
+2000-01-01 00:08:01.000	[P2P4]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:08:01.000	[P2P4]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<2222222222222222222222222222222222222222222222222222222222222222>
+2000-01-01 00:08:01.000	[P2P4]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<7777777777777777777777777777777777777777777777777777777777777777>
+2000-01-01 00:08:01.000	[P2P4]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 2, difficulty:	1
+2000-01-01 00:08:02.000	[P2P5]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:885	[2.0.0.10:18080 OUT] Received NOTIFY_NEW_TRANSACTIONS (1 txes)
+2000-01-01 00:08:02.000	[P2P5]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:891	Including transaction <aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa>
+2000-01-01 00:08:02.000	[P2P5]	INFO	txpool	src/cryptonote_core/tx_pool.cpp:352	Transaction added to pool: txid <aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa> weight: 3432 fee/byte: 1.2e+06, count: 1
+2000-01-01 00:08:03.000	[P2P5]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:885	[2.0.0.10:18080 OUT] Received NOTIFY_NEW_TRANSACTIONS (1 txes)
+2000-01-01 00:08:03.000	[P2P5]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:891	Including transaction <bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb>
+2000-01-01 00:08:03.000	[P2P5]	INFO	txpool	src/cryptonote_core/tx_pool.cpp:352	Transaction added to pool: txid <bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb> weight: 3432 fee/byte: 1.2e+06, count: 1
+2000-01-01 00:08:04.000	[P2P5]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:885	[2.0.0.10:18080 OUT] Received NOTIFY_NEW_TRANSACTIONS (1 txes)
+2000-01-01 00:08:04.000	[P2P5]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:891	Including transaction <cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc>
+2000-01-01 00:08:04.000	[P2P5]	INFO	txpool	src/cryptonote_core/tx_pool.cpp:352	Transaction added to pool: txid <cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc> weight: 3432 fee/byte: 1.2e+06, count: 1
