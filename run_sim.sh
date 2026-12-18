@@ -2016,7 +2016,9 @@ archive_shared_leftovers() {
     # preserved by default; a step above that wants a nicer home can still
     # claim it first. Entries the steps above COPIED (rather than moved) are
     # skipped so they aren't archived twice.
-    local skip=" monitoring monerosim_monitor.log transactions "
+    # .monerosim_shared_dir is the generator's ownership marker, not run data:
+    # it stays behind and goes with the namespace.
+    local skip=" monitoring monerosim_monitor.log transactions .monerosim_shared_dir "
     local dest="$ARCHIVE_DIR/shared"
     local count=0 failed=0 entry name
     for entry in "$SHARED_DIR"/* "$SHARED_DIR"/.[!.]*; do
