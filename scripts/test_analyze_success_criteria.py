@@ -172,3 +172,15 @@ def test_native_mining_blocks_count_as_mined():
     events = parse_log_file(fixture)
     assert len(events["blocks_mined"]) == len(added) > 0, events
     assert events.get("blocks_received", []) == []
+
+
+def test_received_block_is_counted_once_at_its_own_height():
+    """Real lines for one block a node received (MEAS-2): the fluffy-block
+    announcement carries the sender's chain height (21), one above the block,
+    and the block is then added on a [P2P...] thread as HEIGHT 20. The block
+    is received once, at height 20."""
+    from scripts.analyze_success_criteria import parse_log_file
+    fixture = Path(__file__).resolve().parent.parent / "tests/fixtures/B1/fluffy_then_added.log"
+    events = parse_log_file(fixture)
+    assert [h for h, _ in events.get("blocks_received", [])] == [20], events
+    assert events.get("blocks_mined", []) == []

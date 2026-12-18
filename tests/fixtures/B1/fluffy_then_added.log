@@ -1,0 +1,6 @@
+2000-01-01 00:52:10.567	[P2P9]	INFO	net.p2p.msg	src/cryptonote_protocol/cryptonote_protocol_handler.inl:621	[2.0.0.10:18080 OUT] [2.0.0.10:18080 OUT] Received NOTIFY_NEW_FLUFFY_BLOCK <baa9f343833ad25fd4f7b40039d2acb70d26a8dd93f70fb6d789cb2c5de6ac26> (height 21, 0 txes)
+2000-01-01 00:52:10.567	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	+++++ BLOCK SUCCESSFULLY ADDED
+2000-01-01 00:52:10.567	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	id:	<baa9f343833ad25fd4f7b40039d2acb70d26a8dd93f70fb6d789cb2c5de6ac26>
+2000-01-01 00:52:10.567	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	PoW:	<bdcdb5720cc8119592bbdaff04f1896ec1ffc786b6747ec5af142f6fa09e451e>
+2000-01-01 00:52:10.567	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	HEIGHT 20, difficulty:	8
+2000-01-01 00:52:10.567	[P2P9]	INFO	blockchain	src/cryptonote_core/blockchain.cpp:4486	block reward: 35.183063489087(35.183063489087 + 0.000000000000), coinbase_weight: 85, cumulative weight: 85, 0(0/0)ms

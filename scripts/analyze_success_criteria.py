@@ -81,13 +81,11 @@ def parse_log_file(file_paths) -> Dict[str, List]:
             last_height = height
             continue
 
-        # Block received/propagated
-        received_match = re.search(r'Received NOTIFY_NEW_FLUFFY_BLOCK <([0-9a-f]{64})> \(height (\d+),', line, re.IGNORECASE)
-        if received_match:
-            block_hash, height = received_match.group(1), int(received_match.group(2))
-            events['blocks_received'].append((height, block_hash))
-            last_height = height
-            continue
+        # A received block is counted from its "BLOCK SUCCESSFULLY ADDED" record
+        # below (added on a [P2P...] thread, with its own HEIGHT). The
+        # NOTIFY_NEW_FLUFFY_BLOCK announcement is not used: its "(height N" is
+        # the sender's chain height, one above the block, and counting it too
+        # recorded every received block twice (MEAS-2).
 
         # Block added (+++++ BLOCK SUCCESSFULLY ADDED)
         if '+++++ BLOCK SUCCESSFULLY ADDED' in line:
