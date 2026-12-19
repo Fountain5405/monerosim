@@ -133,5 +133,32 @@ check "no --rebuild installs nothing, so live runs do not block it" '[[ $rc -eq 
 run_update --sim-binary --rebuild --force
 check "--force installs" '[[ $rc -eq 0 && "$("$BIN/monerod-sim")" == *"Monero stub"* ]]'
 
+echo "== P-1: a failed checkout or pull is an error, not 'already up to date'"
+kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null      # no live run: the guard is not what stops these
+reset_root
+echo v9.nope > shadowformonero.pin; : > "$STUB_LOG"
+run_update --shadow --rebuild
+check "shadow pin that cannot be checked out: exit non-zero" '[[ $rc -ne 0 ]]'
+check "says the checkout failed" 'grep -q "Could not check out shadowformonero v9.nope" <<<"$out"'
+check "not reported as already there, not 'Update complete!'" '! grep -q "already at\|Update complete" <<<"$out"'
+check "nothing built or installed" '! grep -q "^shadow-setup" "$STUB_LOG"'
+check "version stamp untouched" '[[ "$(cat "$HOME/.monerosim/SHADOWFORMONERO_VERSION")" == v0.test ]]'
+git -C "$ROOT" checkout -q -- shadowformonero.pin
+for comp in monero cuprate; do
+    echo v9.nope > "$comp.pin"; : > "$STUB_LOG"
+    run_update "--$comp" --rebuild
+    check "$comp pin that cannot be checked out: exit non-zero, nothing built" '[[ $rc -ne 0 ]] && ! grep -qE "^(make|cmake|cargo) " "$STUB_LOG" && ! grep -q "Update complete" <<<"$out"'
+    git -C "$ROOT" checkout -q -- "$comp.pin"
+done
+url=$(git -C "$ROOT" remote get-url origin)
+git -C "$ROOT" remote set-url origin "$T/no-such-remote"
+run_update --pull
+check "a pull that fails: exit non-zero" '[[ $rc -ne 0 ]]'
+check "says the pull failed" 'grep -q "Could not pull monerosim" <<<"$out"'
+check "not 'already up to date', not 'Update complete!'" '! grep -q "already up to date\|Update complete" <<<"$out"'
+git -C "$ROOT" remote set-url origin "$url"
+run_update --pull
+check "with the remote back, the pull works again" '[[ $rc -eq 0 && "$(head_of)" == "$TIP" ]]'
+
 echo "== $fails failure(s)"
 exit $fails

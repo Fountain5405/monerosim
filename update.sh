@@ -193,7 +193,11 @@ ask_yn() {
     echo
 }
 
-# Function to update a repository
+# Function to update a repository.
+# Returns 0 = updated, 2 = no change, 1 = skipped (not there, or the user said
+# no), 3 = a git checkout or pull FAILED. The callers run it as a condition, so
+# `set -e` is off inside: every git step that matters is checked here, and the
+# caller exits on 3. HEAD not moving is "up to date" only if git succeeded.
 update_repo() {
     local name=$1
     local path=$2
@@ -218,7 +222,11 @@ update_repo() {
         log_warn "$name is on branch '$current_branch', expected '$branch'"
         ask_yn "  Switch to $branch? (y/N): "
         if [[ $REPLY =~ ^[Yy]$ ]]; then
-            git checkout "$branch"
+            if ! git checkout "$branch"; then
+                log_err "Could not switch $name to $branch"
+                cd "$SCRIPT_DIR"
+                return 3
+            fi
         else
             # Pulling $branch into some other branch would be a surprise merge.
             log_warn "Not switching: skipping the $name pull"
@@ -244,8 +252,12 @@ update_repo() {
 
     # Fetch and pull
     local before_hash=$(git rev-parse HEAD)
-    git fetch origin
-    git pull origin "$branch"
+    git fetch origin || log_warn "git fetch failed for $name"
+    if ! git pull origin "$branch"; then
+        log_err "Could not pull $name ($branch from origin): see git's message above"
+        cd "$SCRIPT_DIR"
+        return 3
+    fi
     local after_hash=$(git rev-parse HEAD)
 
     if [[ "$before_hash" != "$after_hash" ]]; then
@@ -266,7 +278,7 @@ update_repo() {
 
 # Function to update shadowformonero. Unlike update_repo(), this pins to
 # SHADOWFORMONERO_REF (a tag) instead of pulling the branch tip, so it stays
-# in sync with the exact fork commit setup.sh installs.
+# in sync with the exact fork commit setup.sh installs. Return codes as update_repo.
 update_shadowformonero_pinned() {
     local path="$DEPS_DIR/shadowformonero"
 
@@ -300,8 +312,12 @@ update_shadowformonero_pinned() {
 
     # Fetch and checkout the pinned ref (not the branch tip)
     local before_hash=$(git rev-parse HEAD)
-    git fetch origin --tags
-    git checkout "$SHADOWFORMONERO_REF"
+    git fetch origin --tags || log_warn "git fetch failed for shadowformonero; trying the refs already here"
+    if ! git checkout "$SHADOWFORMONERO_REF"; then
+        log_err "Could not check out shadowformonero $SHADOWFORMONERO_REF (see shadowformonero.pin)"
+        cd "$SCRIPT_DIR"
+        return 3
+    fi
     local after_hash=$(git rev-parse HEAD)
 
     if [[ "$before_hash" != "$after_hash" ]]; then
@@ -434,18 +450,20 @@ fi
 
 if [[ "$PULL" == "true" ]]; then
     IFS=':' read -r path branch <<< "${REPOS[monerosim]}"
-    if update_repo "monerosim" "$path" "$branch"; then
-        MONEROSIM_UPDATED=true
-    fi
+    update_rc=0
+    update_repo "monerosim" "$path" "$branch" || update_rc=$?
+    [[ $update_rc -ne 3 ]] || exit 1
+    [[ $update_rc -ne 0 ]] || MONEROSIM_UPDATED=true
 else
     log_info "monerosim checkout left as it is (no pull)"
 fi
 
 # Update sister repos based on flags
 if [[ "$UPDATE_ALL" == "true" ]] || [[ "$UPDATE_SHADOW" == "true" ]]; then
-    if update_shadowformonero_pinned; then
-        SHADOW_UPDATED=true
-    fi
+    update_rc=0
+    update_shadowformonero_pinned || update_rc=$?
+    [[ $update_rc -ne 3 ]] || exit 1
+    [[ $update_rc -ne 0 ]] || SHADOW_UPDATED=true
 fi
 
 if [[ "$UPDATE_ALL" == "true" ]] || [[ "$UPDATE_MONERO" == "true" ]]; then
@@ -459,13 +477,15 @@ if [[ "$UPDATE_ALL" == "true" ]] || [[ "$UPDATE_MONERO" == "true" ]]; then
             log_warn "monero has uncommitted changes; skipping monero update"
         else
             monero_before=$(git rev-parse HEAD)
-            git fetch --tags --force origin
+            git fetch --tags --force origin || log_warn "git fetch failed for monero; trying the refs already here"
             if git checkout "$MONERO_REF"; then
                 git submodule update --init --recursive
                 [[ "$(git rev-parse HEAD)" != "$monero_before" ]] && MONERO_UPDATED=true
                 log_ok "monero at $MONERO_REF"
             else
-                log_warn "Could not checkout monero $MONERO_REF (see monero.pin)"
+                # Going on would rebuild and install whatever commit is checked out.
+                log_err "Could not check out monero $MONERO_REF (see monero.pin)"
+                exit 1
             fi
         fi
         cd "$SCRIPT_DIR"
@@ -493,12 +513,13 @@ if [[ "$UPDATE_ALL" == "true" ]] || [[ "$UPDATE_CUPRATE" == "true" ]]; then
             cuprate_before=$(git rev-parse HEAD)
             # --all: a reused checkout may carry a fork on `origin` with the
             # canonical repo on `upstream`.
-            git fetch --all --tags --force
+            git fetch --all --tags --force || log_warn "git fetch failed for cuprate; trying the refs already here"
             if git checkout "$CUPRATE_REF"; then
                 [[ "$(git rev-parse HEAD)" != "$cuprate_before" ]] && CUPRATE_UPDATED=true
                 log_ok "cuprate at $CUPRATE_REF"
             else
-                log_warn "Could not checkout cuprate $CUPRATE_REF (see cuprate.pin)"
+                log_err "Could not check out cuprate $CUPRATE_REF (see cuprate.pin)"
+                exit 1
             fi
         fi
         cd "$SCRIPT_DIR"
