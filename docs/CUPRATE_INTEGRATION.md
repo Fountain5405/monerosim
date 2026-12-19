@@ -85,10 +85,11 @@ Nodes are sorted by `seeded_hash(seed, "nodeimpl:<agent-id>")` and the first *fr
   eligible, which grew the pool from 245 to 295 and moved every node — same config, same seed,
   different assignment.
 - Pinning a wallet to a daemon by IP in a config is fragile: the implementation behind that IP
-  can change. `test_configs/cuprate_wallet_rpc.yaml` has this problem today: its pins assume
-  relay-001 and relay-002 run cuprated and relay-004 and relay-005 run monerod. With the pool that
-  excludes wallet-only agents, relay-004, relay-005 and relay-006 run cuprated, so the pins need
-  re-checking in the generated `shadow_agents.yaml`.
+  can change. `test_configs/cuprate_wallet_rpc.yaml` is an example: when wallet-only agents left
+  the pool (review 2026-12, GEN-4), relay-004, relay-005 and relay-006 became the cuprated relays,
+  and its pins were re-pointed to match (cupuser wallets at cuprated relays, monuser wallets at
+  monerod relays). After any change to the pool or the seed, re-check such pins in the generated
+  `shadow_agents.yaml`.
 
 ---
 

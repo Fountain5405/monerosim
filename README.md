@@ -248,7 +248,7 @@ imported by the user-facing agents above.
 |------|--------|-------------|
 | Dynamic | **tested** | Automatic seed selection prioritizing miners. This is what every shipped config and test uses. |
 | Hardcoded | tested in simulation | Each daemon gets `--add-exclusive-node` for its neighbours in a topology template (`Star`, `Mesh`, `Ring`, `Dag`) and dials only those, so the P2P graph is the template. Each link is held as one connection per direction. |
-| Hybrid | generation tested | Dynamic's wiring plus the template as persistent `--add-priority-node` links. Its flags are checked by tests; no simulation result is recorded for it yet. |
+| Hybrid | tested in simulation | Dynamic's wiring plus the template as persistent `--add-priority-node` links. The template links are held for the whole run; peer discovery adds other connections on top. |
 
 `network.seed_nodes` is a list of agent ids (Dynamic and Hybrid). `topology` applies to Hardcoded and Hybrid; setting it under Dynamic is an error. Details, errors and the Switch `bandwidth` / `latency` keys are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md#network-section).
 
