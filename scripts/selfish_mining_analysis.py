@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from scripts import monerosim_yaml                      # noqa: E402
 from scripts.daemon_output import daemon_log_files, open_text  # noqa: E402
 from scripts.native_mining_check import FOUND          # noqa: E402

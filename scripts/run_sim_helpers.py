@@ -36,6 +36,10 @@ from typing import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Run as a file, scripts/ is sys.path[0] and `scripts` would resolve to the
+# editable install's checkout (the main one, even in a pinned worktree).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 try:  # imported as scripts.run_sim_helpers (tests)
     from scripts import run_dirs
 except ImportError:  # invoked as `python3 scripts/run_sim_helpers.py`

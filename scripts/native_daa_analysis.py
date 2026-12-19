@@ -46,7 +46,7 @@ from pathlib import Path
 import yaml
 
 # scripts/ package import (matches scripts/smoke_assertions.py's convention).
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from scripts import monerosim_yaml  # noqa: E402
 from scripts.native_mining_check import FOUND, REJECT  # noqa: E402  (do not modify that module)
 from scripts.daemon_output import daemon_hosts, daemon_log_files, open_text  # noqa: E402,F401

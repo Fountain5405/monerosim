@@ -17,7 +17,10 @@ import sys
 from fnmatch import fnmatch
 from pathlib import Path
 
-from scripts.run_dirs import daemon_log_dir
+# Run as a file, scripts/ is sys.path[0] and `scripts` would resolve to the
+# editable install's checkout; this checkout's root goes first.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.run_dirs import daemon_log_dir  # noqa: E402
 
 LOG_PATTERNS = ("bitmonero.log", "bitmonero.log.gz", "bitmonero.log-*")
 

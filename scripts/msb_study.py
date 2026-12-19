@@ -17,7 +17,7 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.append(str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.selfish_mining_analysis import (   # noqa: E402
     _alpha_eff_from_config, _alpha_from_config, _attacker_ids,
     _eclipsed_miner_ids, _find_chain_file, _honest_miner_ids,

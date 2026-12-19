@@ -23,7 +23,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from scripts.daemon_output import daemon_hosts, daemon_log_files, open_text  # noqa: E402
 
 FOUND = re.compile(r"^(\S+ \S+)\t.*Found block (\S+) at height (\d+) for difficulty: (\d+)")

@@ -10,7 +10,7 @@ from datetime import datetime
 import sys
 
 # Add parent directory to path for imports
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agents.shared_records import iter_records
 from agents.simulation_monitor.log_parser import is_local_block_thread
