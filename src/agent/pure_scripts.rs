@@ -9,7 +9,7 @@ use crate::config::AgentDefinitions;
 use crate::gml_parser::GmlGraph;
 use crate::ip::allocator::node_subnet_base;
 use crate::ip::{get_agent_ip, AgentType, AsSubnetManager, GlobalIpRegistry};
-use crate::process::python_cmd::{flag, python_exec_line};
+use crate::process::python_cmd::{effective_python_venv, flag, python_exec_line, python_path};
 use crate::shadow::ShadowHost;
 use crate::topology::placement::apply_topology_pins;
 use crate::utils::duration::parse_duration_to_seconds;
@@ -27,6 +27,7 @@ pub fn process_pure_script_agents(
     environment: &BTreeMap<String, String>,
     shared_dir: &Path,
     current_dir: &str,
+    python_venv: Option<&str>,
     gml_graph: Option<&GmlGraph>,
     using_gml_topology: bool,
     agent_offset: usize,
@@ -131,7 +132,13 @@ pub fn process_pure_script_agents(
             .clone()
             .unwrap_or_else(|| "agents.pure_script".to_string());
 
-        let python_cmd = python_exec_line("python3", &script, &script_args);
+        let venv = effective_python_venv(
+            python_venv,
+            pure_script_config.python_venv.as_deref(),
+            script_id,
+            current_dir,
+        )?;
+        let python_cmd = python_exec_line(venv.as_deref(), &script, &script_args);
 
         // Include venv site-packages in PYTHONPATH so pip-installed deps (e.g. requests) are found
         let home_dir = environment
@@ -147,13 +154,17 @@ pub fn process_pure_script_agents(
         let wrapper_content = format!(
             r#"#!/bin/bash
 cd {}
-export PYTHONPATH={}:{}
+export PYTHONPATH={}
 export PATH="$PATH:{}/.monerosim/bin"
 
 echo "Starting pure script agent {}..."
 {} 2>&1
 "#,
-            current_dir, current_dir, venv_sp, home_dir, script_id, python_cmd
+            current_dir,
+            python_path(current_dir, venv_sp, venv.as_deref()),
+            home_dir,
+            script_id,
+            python_cmd
         );
 
         // Honor the agent's configured start_time (the expanded config already

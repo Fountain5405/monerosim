@@ -261,6 +261,7 @@ fn build_seed_agent(seed_index: usize) -> AgentConfig {
         daemon_env: None,
         wallet_env: None,
         attributes: Some(attrs),
+        python_venv: None,
         subnet_group: None,
         topology_node: None,
         turnover: None,

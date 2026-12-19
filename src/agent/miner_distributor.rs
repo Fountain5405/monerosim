@@ -8,7 +8,7 @@
 use crate::config::{AgentConfig, AgentDefinitions, PeerMode};
 use crate::gml_parser::GmlGraph;
 use crate::ip::{get_agent_ip, AgentType, AsSubnetManager, GlobalIpRegistry};
-use crate::process::python_cmd::{flag, python_exec_line};
+use crate::process::python_cmd::{effective_python_venv, flag, python_exec_line, python_path};
 use crate::shadow::ShadowHost;
 use crate::utils::script::write_wrapper_script;
 use std::collections::BTreeMap;
@@ -23,6 +23,7 @@ pub fn process_miner_distributor(
     environment: &BTreeMap<String, String>,
     shared_dir: &Path,
     current_dir: &str,
+    python_venv: Option<&str>,
     gml_graph: Option<&GmlGraph>,
     using_gml_topology: bool,
     agent_offset: usize,
@@ -101,7 +102,13 @@ pub fn process_miner_distributor(
             .script
             .clone()
             .unwrap_or_else(|| "agents.miner_distributor".to_string());
-        let python_cmd = python_exec_line("python3", &script, &agent_args);
+        let venv = effective_python_venv(
+            python_venv,
+            miner_distributor_config.python_venv.as_deref(),
+            miner_distributor_id,
+            current_dir,
+        )?;
+        let python_cmd = python_exec_line(venv.as_deref(), &script, &agent_args);
 
         // Resolve HOME for fully-qualified paths (no shell expansion needed)
         let home_dir = environment
@@ -119,12 +126,15 @@ pub fn process_miner_distributor(
         let wrapper_script = format!(
             r#"#!/bin/bash
 cd {}
-export PYTHONPATH={}:{}
+export PYTHONPATH={}
 export PATH="$PATH:{}/.monerosim/bin"
 
 {} 2>&1
 "#,
-            current_dir, current_dir, venv_sp, home_dir, python_cmd
+            current_dir,
+            python_path(current_dir, venv_sp, venv.as_deref()),
+            home_dir,
+            python_cmd
         );
 
         // Determine execution start time from config's wait_time field

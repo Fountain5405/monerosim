@@ -490,6 +490,7 @@ mod tests {
             daemon_env: None,
             wallet_env: None,
             attributes: None,
+            python_venv: None,
             subnet_group: None,
             topology_node: None,
             turnover: None,

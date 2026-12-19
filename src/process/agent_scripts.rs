@@ -3,7 +3,7 @@
 //! This file handles generation of Shadow process configurations
 //! for Python agent scripts.
 
-use super::python_cmd::{flag, python_exec_line};
+use super::python_cmd::{flag, python_exec_line, python_path};
 use crate::shadow::ShadowProcess;
 use crate::utils::duration::parse_duration_to_seconds;
 use crate::utils::script::write_wrapper_script;
@@ -33,6 +33,9 @@ pub struct UserAgentProcessArgs<'a> {
     /// agent's cleanup stores + closes its wallet while wallet-rpc is still
     /// alive) and the process is expected to exit 0 instead of Running.
     pub shutdown_time: Option<String>,
+    /// Resolved Python virtualenv dir for this agent (see
+    /// `python_cmd::effective_python_venv`); `None` = the repo's default wrapper.
+    pub python_venv: Option<&'a str>,
 }
 
 /// Add a user agent process to the processes list
@@ -85,7 +88,7 @@ pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
         }
     }
 
-    let python_cmd = python_exec_line("python3", args.script, &agent_args);
+    let python_cmd = python_exec_line(args.python_venv, args.script, &agent_args);
 
     // Resolve HOME for fully-qualified paths (no shell expansion needed)
     let home_dir = args
@@ -108,6 +111,7 @@ pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
     };
 
     // Include venv site-packages in PYTHONPATH so pip-installed deps (e.g. requests) are found
+    // (python_path drops them when the agent has its own python_venv)
     let venv_sp = args
         .environment
         .get("VENV_SITE_PACKAGES")
@@ -117,12 +121,16 @@ pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
     let wrapper_content = format!(
         r#"#!/bin/bash
 cd {}
-export PYTHONPATH={}:{}
+export PYTHONPATH={}
 export PATH="$PATH:{}/.monerosim/bin"
 {}
 {} 2>&1
 "#,
-        args.current_dir, args.current_dir, venv_sp, home_dir, wallet_export, python_cmd
+        args.current_dir,
+        python_path(args.current_dir, &venv_sp, args.python_venv),
+        home_dir,
+        wallet_export,
+        python_cmd
     );
 
     // Determine start time
@@ -178,6 +186,8 @@ pub struct MiningAgentProcessArgs<'a> {
     pub wallet_rpc_cmd: Option<&'a str>,
     /// See `UserAgentProcessArgs::shutdown_time`.
     pub shutdown_time: Option<String>,
+    /// See `UserAgentProcessArgs::python_venv`.
+    pub python_venv: Option<&'a str>,
 }
 
 /// Create mining agent processes
@@ -206,7 +216,7 @@ pub fn create_mining_agent_process(args: MiningAgentProcessArgs<'_>) -> Vec<Shad
         }
     }
 
-    let python_cmd = python_exec_line("python3", args.mining_script, &script_args);
+    let python_cmd = python_exec_line(args.python_venv, args.mining_script, &script_args);
 
     // Resolve HOME for fully-qualified paths (no shell expansion needed)
     let home_dir = args
@@ -226,6 +236,7 @@ pub fn create_mining_agent_process(args: MiningAgentProcessArgs<'_>) -> Vec<Shad
     };
 
     // Include venv site-packages in PYTHONPATH so pip-installed deps (e.g. requests) are found
+    // (python_path drops them when the agent has its own python_venv)
     let venv_sp = args
         .environment
         .get("VENV_SITE_PACKAGES")
@@ -235,12 +246,16 @@ pub fn create_mining_agent_process(args: MiningAgentProcessArgs<'_>) -> Vec<Shad
     let wrapper_content = format!(
         r#"#!/bin/bash
 cd {}
-export PYTHONPATH={}:{}
+export PYTHONPATH={}
 export PATH="$PATH:{}/.monerosim/bin"
 {}
 {} 2>&1
 "#,
-        args.current_dir, args.current_dir, venv_sp, home_dir, wallet_export, python_cmd
+        args.current_dir,
+        python_path(args.current_dir, &venv_sp, args.python_venv),
+        home_dir,
+        wallet_export,
+        python_cmd
     );
 
     // Determine start time
@@ -344,6 +359,7 @@ mod tests {
             scripts_dir: &scripts,
             wallet_rpc_cmd: None,
             shutdown_time: None,
+            python_venv: None,
         });
         let wrapper = std::fs::read_to_string(scripts.join("agent_user-001_wrapper.sh")).unwrap();
         let argv = argv_of_exec_line(&wrapper);

@@ -75,6 +75,9 @@ pub struct UserAgentProcessContext<'a> {
     pub emission: crate::config::EmissionConfig,
     /// Whether daemon stdout is discarded (via a generated wrapper) or kept.
     pub daemon_stdout: crate::config::DaemonStdout,
+    /// `general.python_venv`: Python virtualenv for every agent wrapper that
+    /// does not set its own `python_venv`.
+    pub python_venv: Option<&'a str>,
 }
 
 /// Process user agents
@@ -412,6 +415,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
         mining,
         emission,
         daemon_stdout,
+        python_venv,
     } = ctx;
 
     // Filter agents that have daemon or wallet (user agents, not script-only)
@@ -1713,6 +1717,14 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                 .clone()
                 .unwrap_or_else(|| "agents.regular_user".to_string());
 
+            // The agent's own python_venv, else general.python_venv (resolved + checked).
+            let agent_venv = crate::process::python_cmd::effective_python_venv(
+                python_venv,
+                user_agent_config.python_venv.as_deref(),
+                agent_id,
+                current_dir,
+            )?;
+
             // Issue #4 (wallet persistence): SIGTERM script agents 2
             // sim-minutes before stop_time so base_agent's cleanup can
             // store + close its wallet while wallet-rpc is still alive.
@@ -1803,6 +1815,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                     scripts_dir,
                     wallet_rpc_cmd: wallet_rpc_cmd.as_deref(),
                     shutdown_time: agent_shutdown_time.clone(),
+                    python_venv: agent_venv.as_deref(),
                 });
 
                 // Step 2: Run mining_script (autonomous_miner.py)
@@ -1834,6 +1847,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                     scripts_dir,
                     wallet_rpc_cmd: wallet_rpc_cmd.as_deref(),
                     shutdown_time: agent_shutdown_time.clone(),
+                    python_venv: agent_venv.as_deref(),
                 });
                 processes.extend(mining_processes);
             } else if !script.is_empty() {
@@ -1891,6 +1905,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                     scripts_dir,
                     wallet_rpc_cmd: wallet_rpc_cmd.as_deref(),
                     shutdown_time: agent_shutdown_time.clone(),
+                    python_venv: agent_venv.as_deref(),
                 });
             }
         } // end daemon-only guard

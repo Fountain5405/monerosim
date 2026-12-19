@@ -250,6 +250,13 @@ pub struct AgentConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attributes: Option<BTreeMap<String, String>>,
 
+    /// Python virtualenv directory for this agent's script wrapper. The wrapper
+    /// runs `<dir>/bin/python3` with only the repo dir on `PYTHONPATH`, instead
+    /// of the repo `venv/`'s. Overrides `general.python_venv`. A relative path
+    /// resolves against the directory monerosim runs from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub python_venv: Option<String>,
+
     /// Subnet group for IP clustering
     /// Agents with the same subnet_group will be assigned IPs in the same /24 subnet.
     /// Useful for simulating Sybil attacks where an attacker's nodes share infrastructure.
@@ -447,6 +454,8 @@ struct AgentConfigRaw {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attributes: Option<BTreeMap<String, String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub python_venv: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub subnet_group: Option<String>,
 
     /// P2P peering pins (peer-pinning knob; see PeersConfig)
@@ -518,6 +527,7 @@ impl<'de> Deserialize<'de> for AgentConfig {
             daemon_env: raw.daemon_env,
             wallet_env: raw.wallet_env,
             attributes: raw.attributes,
+            python_venv: raw.python_venv,
             subnet_group: raw.subnet_group,
             topology_node: raw.topology_node,
             turnover: raw.turnover,

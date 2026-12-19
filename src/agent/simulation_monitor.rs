@@ -8,7 +8,7 @@
 use crate::config::{AgentConfig, AgentDefinitions};
 use crate::gml_parser::GmlGraph;
 use crate::ip::{get_agent_ip, AgentType, AsSubnetManager, GlobalIpRegistry};
-use crate::process::python_cmd::{flag, python_exec_line};
+use crate::process::python_cmd::{effective_python_venv, flag, python_exec_line, python_path};
 use crate::shadow::ShadowHost;
 use crate::utils::script::write_wrapper_script;
 use std::collections::BTreeMap;
@@ -27,6 +27,7 @@ use std::path::Path;
 /// - `environment`: Environment variables for the process
 /// - `shared_dir`: Shared directory for inter-agent communication
 /// - `current_dir`: Current working directory
+/// - `python_venv`: `general.python_venv` (the agent's own `python_venv` overrides it)
 /// - `output_dir`: Shadow output directory for daemon logs and status file
 /// - `_stop_time`: Simulation stop time (unused)
 /// - `gml_graph`: Optional GML topology graph
@@ -43,6 +44,7 @@ pub fn process_simulation_monitor(
     environment: &BTreeMap<String, String>,
     shared_dir: &Path,
     current_dir: &str,
+    python_venv: Option<&str>,
     output_dir: &Path,
     _stop_time: &str,
     gml_graph: Option<&GmlGraph>,
@@ -132,7 +134,13 @@ pub fn process_simulation_monitor(
             .clone()
             .unwrap_or_else(|| "agents.simulation_monitor".to_string());
 
-        let python_cmd = python_exec_line("python3", &script, &agent_args);
+        let venv = effective_python_venv(
+            python_venv,
+            simulation_monitor_config.python_venv.as_deref(),
+            simulation_monitor_id,
+            current_dir,
+        )?;
+        let python_cmd = python_exec_line(venv.as_deref(), &script, &agent_args);
 
         // Resolve HOME for fully-qualified paths (no shell expansion needed)
         let home_dir = environment
@@ -150,12 +158,15 @@ pub fn process_simulation_monitor(
         let wrapper_script = format!(
             r#"#!/bin/bash
 cd {}
-export PYTHONPATH={}:{}
+export PYTHONPATH={}
 export PATH="$PATH:{}/.monerosim/bin"
 
 {} 2>&1
 "#,
-            current_dir, current_dir, venv_sp, home_dir, python_cmd
+            current_dir,
+            python_path(current_dir, venv_sp, venv.as_deref()),
+            home_dir,
+            python_cmd
         );
 
         let process = write_wrapper_script(

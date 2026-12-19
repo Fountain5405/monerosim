@@ -12,7 +12,9 @@ use crate::config::{
 };
 use crate::gml_parser::{self, get_autonomous_systems, validate_topology, GmlGraph};
 use crate::ip::{get_agent_ip, AgentType, AsSubnetManager, GlobalIpRegistry};
-use crate::process::python_cmd::{flag, python_exec_line};
+use crate::process::python_cmd::{
+    effective_python_venv, flag, python_exec_line, python_path, resolve_python_venv,
+};
 use crate::shadow::{
     AgentInfo, AgentRegistry, MinerInfo, MinerRegistry, PublicNodeInfo, PublicNodeRegistry,
     ShadowConfig, ShadowExperimental, ShadowFileSource, ShadowGeneral, ShadowGraph, ShadowHost,
@@ -346,6 +348,7 @@ fn emit_dns_server_host(
     current_dir: &str,
     home_dir: &str,
     venv_site_packages: &str,
+    python_venv: Option<&str>,
     environment: &BTreeMap<String, String>,
     hosts: &mut BTreeMap<String, ShadowHost>,
 ) -> color_eyre::eyre::Result<()> {
@@ -359,18 +362,22 @@ fn emit_dns_server_host(
     dns_args.extend(flag("--port", 53));
     dns_args.extend(flag("--shared-dir", shared_dir_path.to_string_lossy()));
     dns_args.extend(flag("--log-level", "DEBUG"));
-    let dns_python_cmd = python_exec_line("python3", dns_script, &dns_args);
+    let dns_venv = effective_python_venv(python_venv, None, dns_agent_id, current_dir)?;
+    let dns_python_cmd = python_exec_line(dns_venv.as_deref(), dns_script, &dns_args);
 
     // Create wrapper script for DNS server with fully-resolved paths
     let dns_wrapper_script = format!(
         r#"#!/bin/bash
 cd {}
-export PYTHONPATH={}:{}
+export PYTHONPATH={}
 export PATH="$PATH:{}/.monerosim/bin"
 
 {} 2>&1
 "#,
-        current_dir, current_dir, venv_site_packages, home_dir, dns_python_cmd
+        current_dir,
+        python_path(current_dir, venv_site_packages, dns_venv.as_deref()),
+        home_dir,
+        dns_python_cmd
     );
 
     let dns_process = crate::utils::script::write_wrapper_script(
@@ -885,6 +892,13 @@ pub fn generate_agent_shadow_config(
     let scripts_dir = fs::canonicalize(&scripts_dir)
         .map_err(|e| color_eyre::eyre::eyre!("Failed to canonicalize scripts directory: {}", e))?;
 
+    // `general.python_venv` must be a usable virtualenv even when every agent
+    // overrides it with its own.
+    let python_venv = config.general.python_venv.as_deref();
+    if let Some(dir) = python_venv {
+        resolve_python_venv(dir, &current_dir, "general.python_venv")?;
+    }
+
     // Create DNS server host if enabled
     if let Some(ref dns_ip) = dns_server_ip {
         emit_dns_server_host(
@@ -894,6 +908,7 @@ pub fn generate_agent_shadow_config(
             &current_dir,
             &home_dir,
             &venv_site_packages,
+            python_venv,
             &environment,
             &mut hosts,
         )?;
@@ -971,6 +986,7 @@ pub fn generate_agent_shadow_config(
         mining: config.general.mining.clone(),
         emission: config.general.emission.clone(),
         daemon_stdout: config.general.daemon_stdout,
+        python_venv,
     })?;
 
     // Calculate offset for script agents to avoid IP collisions
@@ -989,6 +1005,7 @@ pub fn generate_agent_shadow_config(
         &environment,
         shared_dir_path,
         &current_dir,
+        python_venv,
         gml_graph.as_ref(),
         using_gml_topology,
         distributor_offset,
@@ -1004,6 +1021,7 @@ pub fn generate_agent_shadow_config(
         &environment,
         shared_dir_path,
         &current_dir,
+        python_venv,
         gml_graph.as_ref(),
         using_gml_topology,
         script_offset,
@@ -1029,6 +1047,7 @@ pub fn generate_agent_shadow_config(
         &environment,
         shared_dir_path,
         &current_dir,
+        python_venv,
         &output_dir,
         &config.general.stop_time,
         gml_graph.as_ref(),
