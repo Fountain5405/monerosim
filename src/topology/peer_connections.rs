@@ -178,16 +178,17 @@ pub fn validate_network_modes(
 /// firewalled (`reachable_fraction` / `reachable_by_role`): a link between
 /// two firewalled members cannot form, because each end only dials and
 /// neither accepts. `firewalled` is one flag per template member, in member
-/// order. `None` when no member is firewalled.
+/// order. `None` when no template link has both ends firewalled (nothing
+/// that cannot form).
 pub fn firewalled_links_warning(topology: &Topology, firewalled: &[bool]) -> Option<String> {
     let blocked = firewalled.iter().filter(|f| **f).count();
-    if blocked == 0 {
-        return None;
-    }
     let dead = template_edges(topology, firewalled.len())
         .iter()
         .filter(|(a, b)| firewalled[*a] && firewalled[*b])
         .count();
+    if dead == 0 {
+        return None;
+    }
     Some(format!(
         "peer_mode Hardcoded with {} of {} template members firewalled (reachable_fraction / \
          reachable_by_role below 1): a firewalled member accepts no inbound connection, so the \
@@ -627,5 +628,27 @@ mod tests {
         ];
         dedup_keep_first(&mut v);
         assert_eq!(v, vec!["a", "b", "c"]);
+    }
+
+    /// N-1: the Hardcoded firewalled-links warning is for links that cannot
+    /// form; with no link between two firewalled members there is nothing to
+    /// warn about, however many members are firewalled.
+    #[test]
+    fn firewalled_links_warning_only_when_a_link_cannot_form() {
+        // Star: member 0 is the hub, 1 and 2 are leaves; leaves are linked to
+        // the hub only. Firewalled leaves behind a reachable hub: no dead link.
+        assert_eq!(
+            firewalled_links_warning(&Topology::Star, &[false, true, true]),
+            None
+        );
+        // Nothing firewalled: still None.
+        assert_eq!(
+            firewalled_links_warning(&Topology::Star, &[false, false, false]),
+            None
+        );
+        // Firewalled hub and one firewalled leaf: that one link cannot form.
+        let w = firewalled_links_warning(&Topology::Star, &[true, true, false])
+            .expect("a dead link warns");
+        assert!(w.contains("the 1 template link(s)"), "{w}");
     }
 }
