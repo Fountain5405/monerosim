@@ -10,9 +10,9 @@
 # Usage: ./scripts/test_setup_install.sh
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-T=$(mktemp -d "${TMPDIR:-/tmp}/setupinst.XXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/setupinst.XXXX") || { echo "mktemp failed" >&2; exit 1; }
 pids=()
-cleanup() { local p; for p in "${pids[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null; done; rm -rf "$T"; }
+cleanup() { local p; for p in "${pids[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null; done; rm -rf "${T:?}"; }
 trap cleanup EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
@@ -75,7 +75,7 @@ printf '#!/bin/bash\necho OLD-BINARY\n' > "$BIN/monerod-sim"
 
 echo "== RUN-8(a): a live /tmp namespace counts too; dead or reused-pid runs do not"
 kill "$pid"; wait "$pid" 2>/dev/null
-rm -rf "$ROOT/archived_runs/20260101_000000_campaign"
+rm -rf "${ROOT:?}/archived_runs/20260101_000000_campaign"
 mkdir -p "$ROOT/archived_runs/20260101_000001_dead" "$MONEROSIM_TMP_ROOT/monerosim-20260101_000002_ns"
 echo "999999 1" > "$ROOT/archived_runs/20260101_000001_dead/.owner_pid"
 sleep 600 </dev/null >/dev/null 2>&1 & pid2=$!; pids+=("$pid2")
@@ -88,7 +88,7 @@ check "same pid with another start time (pid reuse) does not block" '[[ $rc -eq 
 echo "$pid2 $(proc_starttime "$pid2")" > "$MONEROSIM_TMP_ROOT/monerosim-20260101_000002_ns/.owner_pid"
 # A run whose run_sim.sh is gone but whose Shadow lives (.shadow_pid, RUN-4):
 # live once run_dirs.run_state reads it. Skipped until that lands.
-rm -rf "$MONEROSIM_TMP_ROOT/monerosim-20260101_000002_ns"
+rm -rf "${MONEROSIM_TMP_ROOT:?}/monerosim-20260101_000002_ns"
 mkdir -p "$ROOT/archived_runs/20260101_000003_detached"
 echo "999999 1" > "$ROOT/archived_runs/20260101_000003_detached/.owner_pid"
 echo "$pid2 $(proc_starttime "$pid2")" > "$ROOT/archived_runs/20260101_000003_detached/.shadow_pid"
@@ -99,7 +99,7 @@ else
     echo "  SKIP detached-Shadow case: run_dirs.run_state does not read .shadow_pid yet (RUN-4)"
 fi
 kill "$pid2" 2>/dev/null; wait "$pid2" 2>/dev/null
-rm -rf "$ROOT/archived_runs"
+rm -rf "${ROOT:?}/archived_runs"
 
 echo "== RUN-8: installs are atomic (a running binary can be replaced)"
 mkdir -p "$T/atomic"

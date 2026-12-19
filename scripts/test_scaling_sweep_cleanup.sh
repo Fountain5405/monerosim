@@ -13,12 +13,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SWEEP_SCRIPT="${SWEEP_SCRIPT:-$HERE/scaling_sweep.sh}"
 
 FAKES=()
-TMP=$(mktemp -d)
+TMP=$(mktemp -d) || { echo "mktemp failed" >&2; exit 1; }
 FINISHED=0
 cleanup() {
     local p
     for p in "${FAKES[@]}"; do kill -KILL "$p" 2>/dev/null || true; done
-    rm -rf "$TMP"
+    rm -rf "${TMP:?}"
     # Guards against a sourced script that exits early: no FINISHED, no pass.
     [[ "$FINISHED" == 1 ]] || { echo "FAIL: test did not run to completion" >&2; exit 1; }
 }

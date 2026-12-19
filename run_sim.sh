@@ -1290,7 +1290,7 @@ fail_before_launch() {
     printf '%s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$reason" > "$RUN_DIR/.failed_before_launch"
     rm -f "$RUN_DIR/.owner_pid"
     if [[ -n "${RUN_TMP_DIR:-}" && -f "$RUN_TMP_DIR/.owner_pid" && "$RUN_TMP_DIR" == "$RUN_TMP_ROOT"/monerosim-* ]]; then
-        rm -rf -- "$RUN_TMP_DIR"
+        rm -rf -- "${RUN_TMP_DIR:?}"
     fi
     [[ -n "$DATA_BASE" ]] && { rmdir "$DATA_BASE/$RUN_ID" 2>/dev/null || true; }
     log_info "Run directory kept for its logs: $RUN_DIR (marked failed before launch)"
@@ -2480,12 +2480,12 @@ cleanup_tmp_monero() {
     log_info "Cleaning up $DAEMON_DATA_BASE/monero-*/ leftovers..."
     local tmp_size
     tmp_size=$(du -shc "$DAEMON_DATA_BASE"/monero-* 2>/dev/null | tail -1 | cut -f1 || true)
-    rm -rf "$DAEMON_DATA_BASE"/monero-* 2>/dev/null || true
+    rm -rf "${DAEMON_DATA_BASE:?}"/monero-* 2>/dev/null || true
     # Namespaced run dir: with --full everything of value has been moved or
     # copied into the archive, so remove the whole per-run dir.
     if [[ "$full" == true && -n "$RUN_TMP_DIR" && -d "$RUN_TMP_DIR" \
           && "$DAEMON_DATA_BASE" == "$RUN_TMP_DIR" ]]; then
-        rm -rf "$RUN_TMP_DIR" 2>/dev/null || true
+        rm -rf "${RUN_TMP_DIR:?}" 2>/dev/null || true
     fi
     log_ok "Freed ~${tmp_size:-0} from $DAEMON_DATA_BASE/monero-*/"
 }
@@ -2877,9 +2877,9 @@ end_of_run() {
                 log_warn "(and the scratch path $DATA_DIR)"
             fi
         else
-            rm -rf "$RUN_DIR/shadow.data"
+            rm -rf "${RUN_DIR:?}/shadow.data"
             if [[ "$DATA_DIR" != "$RUN_DIR/shadow.data" && -d "$DATA_DIR" ]]; then
-                rm -rf "$DATA_DIR"
+                rm -rf "${DATA_DIR:?}"
                 rmdir "$(dirname "$DATA_DIR")" 2>/dev/null || true
             fi
         fi

@@ -58,7 +58,7 @@ echo -e "${BOLD}Running ./run_sim.sh --config ${CONFIG_PATH} ...${NC}"
 echo
 
 # run_sim.sh reports its own run directory here as soon as it allocates it.
-RUN_DIR_FILE=$(mktemp "${TMPDIR:-/tmp}/smoke_run_dir.XXXXXX")
+RUN_DIR_FILE=$(mktemp "${TMPDIR:-/tmp}/smoke_run_dir.XXXXXX") || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -f "$RUN_DIR_FILE"' EXIT
 
 # Don't let `set -e` abort on a non-zero run_sim.sh: we evaluate it explicitly.

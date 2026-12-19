@@ -12,8 +12,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SWEEP="$SCRIPT_DIR/sweep_stale_runs.sh"
 # shellcheck source=run_dir_lib.sh
 source "$SCRIPT_DIR/run_dir_lib.sh"
-T=$(mktemp -d "${TMPDIR:-/tmp}/sweeptest.XXXX")
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/sweeptest.XXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
@@ -21,7 +21,7 @@ present(){ [[ -d "$T/monerosim-$1" ]] && pass "$1 still there ($2)" || fail "$1 
 gone(){ [[ ! -d "$T/monerosim-$1" ]] && pass "$1 removed ($2)" || fail "$1 still there ($2)"; }
 
 populate() {
-    rm -rf "$T"/monerosim-*
+    rm -rf "${T:?}"/monerosim-*
     mkdir -p "$T"/monerosim-{live,dead,kept,gen_empty,gen_data,unknown}/shared
     write_owner_pid "$T/monerosim-live/.owner_pid"            # this shell: alive
     echo "999999 1" > "$T/monerosim-dead/.owner_pid"          # no such pid

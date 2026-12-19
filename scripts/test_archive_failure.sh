@@ -12,8 +12,8 @@
 set -uo pipefail
 RUN_SIM="${1:-$(dirname "$0")/../run_sim.sh}"
 if [[ $(id -u) -eq 0 ]]; then echo "SKIP: running as root (chmod cannot make a directory unwritable)"; exit 0; fi
-T=$(mktemp -d "${TMPDIR:-/tmp}/archfail.XXXX")
-trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/archfail.XXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "${T:?}"' EXIT
 fails=0
 
 extract() { awk -v fn="^$1\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$RUN_SIM"; }
@@ -35,7 +35,7 @@ expect_file(){ [[ -f "$1" ]] && pass "$2" || fail "$2 (missing $1)"; }
 expect_gone(){ [[ ! -e "$1" ]] && pass "$2" || fail "$2 (still there: $1)"; }
 
 setup() {   # builds a fake run: tmp namespace with daemon dirs + shared, archive dir
-    chmod -R u+rwx "$T" 2>/dev/null; rm -rf "$T"/* "$T"/.[!.]* 2>/dev/null; OUT=""
+    chmod -R u+rwx "$T" 2>/dev/null; rm -rf "${T:?}"/* "${T:?}"/.[!.]* 2>/dev/null; OUT=""
     RUN_DIR="$T/run"; ARCHIVE_DIR="$T/arch"; DATA_DIR="$RUN_DIR/shadow.data"
     RUN_ID=x; RUN_TMP_DIR="$T/tmp/monerosim-x"; SHARED_DIR="$RUN_TMP_DIR/shared"; DAEMON_DATA_BASE="$RUN_TMP_DIR"
     SHADOW_OUTPUT="$RUN_DIR/shadow_output"; RUN_ANALYZE=false; BLOCKCHAIN_ARCHIVE_PCT=""; NO_CLEAN=false

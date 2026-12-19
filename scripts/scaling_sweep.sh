@@ -222,7 +222,7 @@ sweep_one() {
     local ok=0
     local archive=""
     local run_dir_file
-    run_dir_file=$(mktemp)
+    run_dir_file=$(mktemp) || { echo "mktemp failed" >&2; exit 1; }
     if timeout "$TIMEOUT_S" ./run_sim.sh --config "$config" --name "sweep_${tag}" \
             --run-dir-file "$run_dir_file" >/dev/null 2>&1; then
         ok=1

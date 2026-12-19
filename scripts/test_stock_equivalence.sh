@@ -16,8 +16,8 @@
 # Usage: ./scripts/test_stock_equivalence.sh   (from the repo root or anywhere)
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-T=$(mktemp -d "${TMPDIR:-/tmp}/stockeq.XXXX")
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/stockeq.XXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
@@ -139,7 +139,7 @@ printf 'binary: monerod-sim\npatch: a.patch\npatch_sha256: 1111\npatch: b.patch\
 SIM_SHA=$(sha256sum "$HOME/.monerosim/bin/monerod-sim" | cut -c1-64)
 
 run_eq() { ( cd "$P" && ./scripts/stock_equivalence.sh "$@" ); }
-reset() { rm -rf "$P/archived_runs"/* "$P/run_sim.calls" "$P/scripts/smoke_assertions.py.log" "$P/tests/baselines/stock_equivalence_history.csv"; }
+reset() { rm -rf "${P:?}/archived_runs"/* "${P:?}/run_sim.calls" "${P:?}/scripts/smoke_assertions.py.log" "${P:?}/tests/baselines/stock_equivalence_history.csv"; }
 
 echo "== refuses configs stock monerod cannot run"
 reset; out=$(run_eq native 2>&1); rc=$?

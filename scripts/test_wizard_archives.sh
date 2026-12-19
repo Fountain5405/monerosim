@@ -10,9 +10,9 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO" || exit 1
-T=$(mktemp -d "${TMPDIR:-/tmp}/wizardtest.XXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/wizardtest.XXXX") || { echo "mktemp failed" >&2; exit 1; }
 standin=""
-trap '[[ -n "$standin" ]] && kill "$standin" 2>/dev/null; rm -rf "$T"' EXIT
+trap '[[ -n "$standin" ]] && kill "$standin" 2>/dev/null; rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
@@ -21,7 +21,7 @@ ok(){ if eval "$1"; then pass "$2"; else fail "$2"; fi; }
 source scripts/run_dir_lib.sh   # proc_starttime for the stand-in's .owner_pid
 
 setup() {
-    rm -rf "$T/base" "$T/pool"
+    rm -rf "${T:?}/base" "${T:?}/pool"
     B="$T/base"; P="$T/pool"
     mkdir -p "$B" "$P"
     mkdir -p "$B/20260101_000001_complete/shadow.data" "$B/20260101_000002_incomplete" \

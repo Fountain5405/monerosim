@@ -74,7 +74,7 @@ fx_git_repo() {
 # prints the new tip.
 fx_upstream_commit() {
     local dir="$1" c="$1.up"
-    rm -rf "$c"
+    rm -rf "${c:?}"
     git clone -q "$dir.origin.git" "$c"
     git -C "$c" config user.email t@example.invalid
     git -C "$c" config user.name t

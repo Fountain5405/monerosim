@@ -8,8 +8,8 @@
 # Usage: ./scripts/test_archive_shared.sh [path/to/run_sim.sh]
 set -uo pipefail
 RUN_SIM="${1:-$(dirname "$0")/../run_sim.sh}"
-T=$(mktemp -d "${TMPDIR:-/tmp}/archtest.XXXX")
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/archtest.XXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -rf "${T:?}"' EXIT
 fails=0
 
 extract() { awk -v fn="^$1\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$RUN_SIM"; }
@@ -27,7 +27,7 @@ expect_file(){ [[ -f "$1" ]] && pass "$2" || fail "$2 (missing $1)"; }
 expect_gone(){ [[ ! -e "$1" ]] && pass "$2" || fail "$2 (still there: $1)"; }
 
 setup() {
-    rm -rf "$T"/*; mkdir -p "$T/run/shadow.data" "$T/shared" "$T/run/shadow_output"
+    rm -rf "${T:?}"/*; mkdir -p "$T/run/shadow.data" "$T/shared" "$T/run/shadow_output"
     RUN_DIR="$T/run"; ARCHIVE_DIR="$RUN_DIR"; DATA_DIR="$RUN_DIR/shadow.data"
     SHARED_DIR="$T/shared"; SHADOW_OUTPUT="$RUN_DIR/shadow_output"; RUN_ANALYZE=false
 }

@@ -11,9 +11,9 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO" || exit 1
-T=$(mktemp -d "${TMPDIR:-/tmp}/monitorint.XXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/monitorint.XXXX") || { echo "mktemp failed" >&2; exit 1; }
 standin=""; child=""
-trap '[[ -n "$standin" ]] && kill "$standin" 2>/dev/null; [[ -n "$child" ]] && kill "$child" 2>/dev/null; rm -rf "$T"' EXIT
+trap '[[ -n "$standin" ]] && kill "$standin" 2>/dev/null; [[ -n "$child" ]] && kill "$child" 2>/dev/null; rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }

@@ -7,8 +7,8 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 S="$REPO/scripts/zfs_scratch.sh"
-T=$(mktemp -d "${TMPDIR:-/tmp}/zfsscratch.XXXX")
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/zfsscratch.XXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
@@ -58,8 +58,8 @@ for c in zpool zfs fallocate id modprobe chown df stat; do ln -s fake "$T/bin/$c
 
 # fresh <case>: reset state and print the case dir; each case gets a clean $T/w
 fresh() {
-  rm -rf "$T/w" "$T/calls.log" "$T/pool" "$T/zstd_fail" "$T/uid" "$T/etc" "$T/p.img" "$T/m" \
-         "$T/create_fail" "$T/create_makes_pool" "$T/falloc_fail"
+  rm -rf "${T:?}/w" "${T:?}/calls.log" "${T:?}/pool" "${T:?}/zstd_fail" "${T:?}/uid" "${T:?}/etc" "${T:?}/p.img" "${T:?}/m" \
+         "${T:?}/create_fail" "${T:?}/create_makes_pool" "${T:?}/falloc_fail"
   mkdir -p "$T/w"; : > "$T/calls.log"
   echo $((500*1048576)) > "$T/df_kb"          # 500 GiB avail
   echo yes > "$T/mounted"; echo $((40*GiB)) > "$T/fsize"

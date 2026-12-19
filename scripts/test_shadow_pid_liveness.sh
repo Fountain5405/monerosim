@@ -15,9 +15,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=run_dir_lib.sh
 source "$SCRIPT_DIR/run_dir_lib.sh"
 PY="$SCRIPT_DIR/../venv/bin/python"; [[ -x "$PY" ]] || PY=python3
-T=$(mktemp -d "${TMPDIR:-/tmp}/shadowpid.XXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/shadowpid.XXXX") || { echo "mktemp failed" >&2; exit 1; }
 STANDIN=""
-trap '[[ -n "$STANDIN" ]] && kill "$STANDIN" 2>/dev/null; rm -rf "$T"' EXIT
+trap '[[ -n "$STANDIN" ]] && kill "$STANDIN" 2>/dev/null; rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }

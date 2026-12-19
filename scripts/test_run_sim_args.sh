@@ -14,8 +14,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN_SIM=$(readlink -f "${1:-$SCRIPT_DIR/../run_sim.sh}")
 REPO=$(dirname "$RUN_SIM")
-T=$(mktemp -d "${TMPDIR:-/tmp}/argstest.XXXX")
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/argstest.XXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }

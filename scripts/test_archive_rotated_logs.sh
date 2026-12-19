@@ -8,8 +8,8 @@
 # Usage: ./scripts/test_archive_rotated_logs.sh [path/to/run_sim.sh]
 set -uo pipefail
 RUN_SIM="${1:-$(dirname "$0")/../run_sim.sh}"
-T=$(mktemp -d "${TMPDIR:-/tmp}/archrot.XXXX")
-trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/archrot.XXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "${T:?}"' EXIT
 fails=0
 
 extract() { awk -v fn="^$1\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$RUN_SIM"; }
@@ -24,7 +24,7 @@ pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
 
 setup() {
-    rm -rf "$T"/* 2>/dev/null; OUT=""
+    rm -rf "${T:?}"/* 2>/dev/null; OUT=""
     ARCHIVE_DIR="$T/arch"; DAEMON_DATA_BASE="$T/tmp/monerosim-x"
     mkdir -p "$ARCHIVE_DIR"
     local n="$DAEMON_DATA_BASE/monero-miner-001"

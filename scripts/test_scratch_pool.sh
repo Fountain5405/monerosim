@@ -7,8 +7,8 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO" || exit 1
-T=$(mktemp -d "${TMPDIR:-/tmp}/scratchtest.XXXX")
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/scratchtest.XXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
@@ -146,19 +146,19 @@ defaults; SCRATCH_LINK_BASE="$LB"; ARCHIVE_BASE="$AB"; RUN_NAME=fake
 ( alloc_part ) >/dev/null 2>&1; rc=$?
 id=$(ls "$AB" | head -1)
 [[ $rc -eq 0 && "$(readlink "$LB/$id")" == "$AB/$id" ]] && pass "link $LB/$id -> run dir" || fail "rc $rc id '$id' link '$(readlink "$LB/$id")'"
-rm -rf "$AB" "$LB"; mkdir -p "$AB" "$LB"
+rm -rf "${AB:?}" "${LB:?}"; mkdir -p "$AB" "$LB"
 allocate_run_dir() { mkdir -p "$1/fixed_id"; echo fixed_id; }   # deterministic id
 ln -s /nowhere "$LB/fixed_id"
 ( alloc_part ) >/dev/null 2>&1; rc=$?
 [[ $rc -eq 1 && -z "$(ls "$AB")" ]] && pass "collision: rc 1, run dir removed" || fail "rc $rc left: $(ls "$AB")"
 
 echo "== collision with a real directory: refused, directory untouched"
-rm -rf "$AB" "$LB"; mkdir -p "$AB" "$LB/fixed_id"; touch "$LB/fixed_id/keep"
+rm -rf "${AB:?}" "${LB:?}"; mkdir -p "$AB" "$LB/fixed_id"; touch "$LB/fixed_id/keep"
 ( alloc_part ) >/dev/null 2>&1; rc=$?
 [[ $rc -eq 1 && -z "$(ls "$AB")" && -f "$LB/fixed_id/keep" ]] && pass "rc 1, run dir removed, dir intact" || fail "rc $rc left: $(ls "$AB")"
 
 echo "== scratch_unlink_run removes a link, never a real dir"
-rm -rf "$LB"; mkdir -p "$LB/real"; ln -s /nowhere "$LB/lnk"; SCRATCH_LINK_BASE="$LB"
+rm -rf "${LB:?}"; mkdir -p "$LB/real"; ln -s /nowhere "$LB/lnk"; SCRATCH_LINK_BASE="$LB"
 scratch_unlink_run lnk; scratch_unlink_run real; scratch_unlink_run absent; rc=$?
 [[ $rc -eq 0 && ! -L "$LB/lnk" && -d "$LB/real" ]] && pass "link gone, real dir kept, rc 0" || fail "rc $rc"
 SCRATCH_LINK_BASE=""; scratch_unlink_run real; [[ -d "$LB/real" ]] && pass "no-op without a link base" || fail "removed with empty base"
@@ -240,7 +240,7 @@ chmod +x "$T/bin/"* "$FSD/scripts/zfs_scratch.sh"
 SCRIPT_DIR="$FSD"; GROW="$FSD/scripts/zfs_scratch.sh grow +105G --pool monerosim-scratch"
 gib() { echo $(( $1 * 1048576 )); }
 wdef() {   # wdef POOL_GIB FREE_GIB
-    defaults; ARCHIVE_DIR="$T/arch"; RUN_DIR="$T/runw"; rm -rf "$ARCHIVE_DIR" "$RUN_DIR"; mkdir -p "$ARCHIVE_DIR" "$RUN_DIR"
+    defaults; ARCHIVE_DIR="$T/arch"; RUN_DIR="$T/runw"; rm -rf "${ARCHIVE_DIR:?}" "${RUN_DIR:?}"; mkdir -p "$ARCHIVE_DIR" "$RUN_DIR"
     SCRATCH_MOUNT="$M"; SCRATCH_POOL=monerosim-scratch; MONITOR_INTERVAL=1
     SCRATCH_SAMPLES=(); SCRATCH_LAST_ATTEMPT=0; SCRATCH_GIVE_UP=false; SCRATCH_BANNER=""
     SCRATCH_EST_KB=$(gib 200); SCRATCH_FREE_AT_START_KB=$(gib 95); SCRATCH_POOL_AT_START_KB=$(gib 100)

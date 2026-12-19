@@ -78,8 +78,8 @@ grep -Eq '^\s*daemon:\s*monerod\s*$' "$CONFIG_PATH" || refuse "no 'daemon: moner
 grep -Eq '^\s*daemon:\s*monerod[^ ]' "$CONFIG_PATH" && refuse "a daemon is not stock monerod ($(grep -Eo 'daemon:\s*monerod[^ ]+' "$CONFIG_PATH" | sort -u | tr '\n' ' '))"
 
 # The two configs: a copy, and the copy with every daemon rewritten.
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/stock_equivalence.XXXXXX")
-trap 'rm -rf "$WORK"' EXIT
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/stock_equivalence.XXXXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -rf "${WORK:?}"' EXIT
 STOCK_CFG="$WORK/${SCENARIO}_stock.yaml"
 SIM_CFG="$WORK/${SCENARIO}_sim.yaml"
 cp "$CONFIG_PATH" "$STOCK_CFG"
@@ -96,7 +96,7 @@ echo
 # run_one <label> <config>: sets RUN_DIR_<label>; exits on a run_sim.sh failure.
 run_one() {
     local label=$1 cfg=$2 dir_file rc=0 dir
-    dir_file=$(mktemp "$WORK/run_dir.XXXXXX")
+    dir_file=$(mktemp "$WORK/run_dir.XXXXXX") || { echo "mktemp failed" >&2; exit 1; }
     echo -e "${BOLD}Run $label: ./run_sim.sh --config $cfg${NC}"
     ./run_sim.sh --config "$cfg" --run-dir-file "$dir_file" || rc=$?
     dir=""

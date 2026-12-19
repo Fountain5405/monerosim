@@ -126,7 +126,7 @@ rm_or_echo() {
     if [[ "$DRY_RUN" == "true" ]]; then
         echo "  WOULD DELETE: $dir"
     else
-        rm -rf "$dir"
+        rm -rf "${dir:?}"
     fi
 }
 

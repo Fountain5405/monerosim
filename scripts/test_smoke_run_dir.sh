@@ -14,8 +14,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUN_SIM="${1:-$HERE/../run_sim.sh}"
 SMOKE="${2:-$HERE/smoke_test.sh}"
-T=$(mktemp -d "${TMPDIR:-/tmp}/smokedirtest.XXXX")
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/smokedirtest.XXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
@@ -63,7 +63,7 @@ EOF
 chmod +x "$P/run_sim.sh"
 
 run_smoke() {
-    rm -rf "$P/archived_runs"/* "$P/scripts"/*.py.log
+    rm -rf "${P:?}/archived_runs"/* "${P:?}/scripts"/*.py.log
     FAKE_MODE=$1 bash "$P/scripts/smoke_test.sh" fake > "$T/out" 2>&1
     echo $?
 }

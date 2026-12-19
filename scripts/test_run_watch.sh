@@ -14,9 +14,9 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO" || exit 1
 RUN_SIM="${RUN_SIM_SH:-$REPO/run_sim.sh}"
-T=$(mktemp -d "${TMPDIR:-/tmp}/watchtest.XXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/watchtest.XXXX") || { echo "mktemp failed" >&2; exit 1; }
 SLEEPER=""
-trap '[[ -n "$SLEEPER" ]] && kill "$SLEEPER" 2>/dev/null; rm -rf "$T"' EXIT
+trap '[[ -n "$SLEEPER" ]] && kill "$SLEEPER" 2>/dev/null; rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }

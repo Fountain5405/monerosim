@@ -271,10 +271,10 @@ run_test() {
 
     # Generate shadow config
     echo "  Generating shadow config..." >&2
-    rm -rf "$shadow_dir"
+    rm -rf "${shadow_dir:?}"
     mkdir -p "$shadow_dir"
     # Clean monerosim shared state from previous runs
-    rm -rf "${SHARED_DIR}"
+    rm -rf "${SHARED_DIR:?}"
     if ! "$MONEROSIM_BIN" --config "$config_file" --output "$shadow_dir" > "$TEMP_DIR/monerosim_${agent_count}.log" 2>&1; then
         echo "  FAIL: Shadow config generation failed" >&2
         printf "%-7s | %-6s | %-7s | %-8s | %-8s | %s\n" "$agent_count" "$user_count" "FAIL" "-" "-" "Shadow config generation failed"
@@ -405,9 +405,9 @@ main() {
     # Create temp directory (PID-suffixed, so no pre-clean of others needed).
     # On exit, drop the bulky daemon data dirs and shared state but keep the
     # small logs/samples for inspection (the summary prints their path).
-    rm -rf "$TEMP_DIR"
+    rm -rf "${TEMP_DIR:?}"
     mkdir -p "$TEMP_DIR"
-    trap 'rm -rf "$TEMP_DIR/daemons" "$TEMP_DIR/shared" 2>/dev/null' EXIT
+    trap 'rm -rf "${TEMP_DIR:?}/daemons" "${TEMP_DIR:?}/shared" 2>/dev/null' EXIT
 
     # Write results header
     get_system_info > "$RESULTS"

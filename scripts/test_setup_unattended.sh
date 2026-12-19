@@ -9,9 +9,9 @@
 # Usage: ./scripts/test_setup_unattended.sh
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-T=$(mktemp -d "${TMPDIR:-/tmp}/setupinst.XXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/setupinst.XXXX") || { echo "mktemp failed" >&2; exit 1; }
 pids=()
-cleanup() { local p; for p in "${pids[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null; done; rm -rf "$T"; }
+cleanup() { local p; for p in "${pids[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null; done; rm -rf "${T:?}"; }
 trap cleanup EXIT
 fails=0
 pass(){ echo "  PASS $*"; }

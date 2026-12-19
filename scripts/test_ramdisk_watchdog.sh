@@ -16,9 +16,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN_SIM=$(readlink -f "${1:-$SCRIPT_DIR/../run_sim.sh}")
 # shellcheck source=run_dir_lib.sh
 source "$SCRIPT_DIR/run_dir_lib.sh"
-T=$(mktemp -d "${TMPDIR:-/tmp}/wdtest.XXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/wdtest.XXXX") || { echo "mktemp failed" >&2; exit 1; }
 PIDS=()
-trap 'for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; rm -rf "$T"' EXIT
+trap 'for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }

@@ -12,9 +12,9 @@ cd "$REPO" || exit 1
 # shellcheck source=run_dir_lib.sh
 source scripts/run_dir_lib.sh
 PY="$REPO/venv/bin/python"; [[ -x "$PY" ]] || PY=python3
-T=$(mktemp -d "${TMPDIR:-/tmp}/failedrun.XXXX")
+T=$(mktemp -d "${TMPDIR:-/tmp}/failedrun.XXXX") || { echo "mktemp failed" >&2; exit 1; }
 standin=""
-trap '[[ -n "$standin" ]] && kill "$standin" 2>/dev/null; rm -rf "$T"' EXIT
+trap '[[ -n "$standin" ]] && kill "$standin" 2>/dev/null; rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }

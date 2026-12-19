@@ -9,8 +9,8 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO" || exit 1
-T=$(mktemp -d "${TMPDIR:-/tmp}/pintest.XXXX")
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/pintest.XXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
@@ -22,7 +22,7 @@ log_err(){ ERRS+="$*"$'\n'; }
 log_info(){ :; }; log_ok(){ :; }
 
 setup() {   # $1 = yaml general block extra lines
-    rm -rf "$T"/*; WARNS=""; ERRS=""
+    rm -rf "${T:?}"/*; WARNS=""; ERRS=""
     RUN_ID=20260101_000000_pintest; RUN_TMP_DIR="$T/tmp/monerosim-$RUN_ID"
     SHARED_DIR="$RUN_TMP_DIR/shared"; DAEMON_DATA_BASE="$RUN_TMP_DIR"
     RUN_DIR="$T/archived_runs/$RUN_ID"; mkdir -p "$RUN_DIR"; echo "$$ 1" > "$RUN_DIR/.owner_pid"

@@ -512,7 +512,7 @@ run_delete_archives() {
             log_err "Refusing to delete suspicious target '$target'. Skipping rest."
             break
         fi
-        if rm -rf -- "$target" && { [[ ! -L "$link" ]] || rm -f -- "$link"; }; then
+        if rm -rf -- "${target:?}" && { [[ ! -L "$link" ]] || rm -f -- "$link"; }; then
             deleted=$((deleted + 1))
             freed=$((freed + ${SEL_SIZE[$c]}))
             log_ok "Done."

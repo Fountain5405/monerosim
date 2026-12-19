@@ -205,15 +205,15 @@ if [[ "$CLEAN_START" == "true" ]]; then
     log_header "Cleaning Previous Setup"
     if [[ -d "$SCRIPT_DIR/venv" ]]; then
         log_info "Removing venv/..."
-        rm -rf "$SCRIPT_DIR/venv"
+        rm -rf "${SCRIPT_DIR:?}/venv"
     fi
     if [[ -d "$SCRIPT_DIR/shadow_output" ]]; then
         log_info "Removing shadow_output/..."
-        rm -rf "$SCRIPT_DIR/shadow_output"
+        rm -rf "${SCRIPT_DIR:?}/shadow_output"
     fi
     if [[ -d "$SCRIPT_DIR/target" ]]; then
         log_info "Removing target/..."
-        rm -rf "$SCRIPT_DIR/target"
+        rm -rf "${SCRIPT_DIR:?}/target"
     fi
     log_ok "Cleanup complete"
 fi
@@ -648,7 +648,7 @@ if [[ ! -f "$VENV_DIR/bin/activate" ]]; then
     # Remove incomplete venv if it exists
     if [[ -d "$VENV_DIR" ]]; then
         log_warn "Found incomplete virtual environment, recreating..."
-        rm -rf "$VENV_DIR"
+        rm -rf "${VENV_DIR:?}"
     fi
     log_info "Creating Python virtual environment with $PYTHON_BIN..."
     "$PYTHON_BIN" -m venv "$VENV_DIR"
@@ -770,7 +770,7 @@ install_shadowformonero() {
     else
         log_info "Cloning shadowformonero repository (pinned to $SHADOWFORMONERO_REF)..."
         if [[ -d "$SHADOWFORMONERO_DIR" ]]; then
-            rm -rf "$SHADOWFORMONERO_DIR"
+            rm -rf "${SHADOWFORMONERO_DIR:?}"
         fi
         # --branch accepts tags; --depth keeps the clone small since the
         # full upstream Shadow history is heavy and we only build one ref.
@@ -956,7 +956,7 @@ else
 
     # Remove any existing incomplete directory
     if [[ -d "$MONERO_DIR" ]]; then
-        rm -rf "$MONERO_DIR"
+        rm -rf "${MONERO_DIR:?}"
     fi
 
     # Clone official Monero repository at the pinned tag
@@ -1182,15 +1182,15 @@ fi
 # A smoke check of the generator only: output, daemon data and shared dir all go
 # to one temp dir that is removed afterwards. (Without the two env vars the
 # generator makes its own /tmp/monerosim-<id> namespace, which would be left behind.)
-STEP8_DIR=$(mktemp -d "${TMPDIR:-/tmp}/setup-step8.XXXXXX")
+STEP8_DIR=$(mktemp -d "${TMPDIR:-/tmp}/setup-step8.XXXXXX") || { echo "mktemp failed" >&2; exit 1; }
 if MONEROSIM_DAEMON_DATA_DIR="$STEP8_DIR/data" MONEROSIM_SHARED_DIR="$STEP8_DIR/shared" \
         ./target/release/monerosim --config test_configs/quickstart.yaml --output "$STEP8_DIR/shadow_output" \
     && [[ -f "$STEP8_DIR/shadow_output/shadow_agents.yaml" ]]; then
     log_ok "Shadow configuration generated successfully"
-    rm -rf "$STEP8_DIR"
+    rm -rf "${STEP8_DIR:?}"
 else
     log_err "Failed to generate Shadow configuration"
-    rm -rf "$STEP8_DIR"
+    rm -rf "${STEP8_DIR:?}"
     exit 1
 fi
 
@@ -1243,7 +1243,7 @@ install_cuprate() {
         git -C "$cuprate_dir" fetch --all --tags --quiet || true
     else
         log_info "Cloning cuprate (canonical upstream) to $cuprate_dir..."
-        rm -rf "$cuprate_dir"
+        rm -rf "${cuprate_dir:?}"
         # Deliberately not --depth/--branch: cuprate.pin holds a COMMIT, and a
         # shallow single-branch clone cannot check an arbitrary one out.
         if ! git clone "$cuprate_repo" "$cuprate_dir"; then

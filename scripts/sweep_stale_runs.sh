@@ -83,7 +83,7 @@ for d in "$ROOT"/monerosim-*/; do
     fi
     candidates=$((candidates + 1))
     if [[ "$DELETE" == true ]]; then
-        rm -rf "$d" && echo "REMOVED $d  (${size:-?})" || echo "FAILED  $d"
+        rm -rf "${d:?}" && echo "REMOVED $d  (${size:-?})" || echo "FAILED  $d"
     else
         echo "stale  $d  (${size:-?}; $why)"
     fi

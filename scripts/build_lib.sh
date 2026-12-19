@@ -131,7 +131,7 @@ build_sim_monerod() {
     local d
     for d in "$sim_build_dir" "$MONEROSIM_HOME/build/monero-hf"; do
         if [[ -d "$d" ]]; then
-            git -C "$monero_dir" worktree remove --force "$d" 2>/dev/null || rm -rf "$d"
+            git -C "$monero_dir" worktree remove --force "$d" 2>/dev/null || rm -rf "${d:?}"
         fi
     done
     git -C "$monero_dir" worktree prune 2>/dev/null || true

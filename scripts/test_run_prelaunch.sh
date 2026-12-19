@@ -14,8 +14,8 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO" || exit 1
 RUN_SIM="${RUN_SIM_SH:-$REPO/run_sim.sh}"
-T=$(mktemp -d "${TMPDIR:-/tmp}/prelaunch.XXXX")
-trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/prelaunch.XXXX") || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
@@ -113,7 +113,7 @@ fi
 echo "== a failure before launch keeps the run dir and removes the namespace"
 if has fail_before_launch; then
     mk_run() {  # -> fresh RUN_DIR + RUN_TMP_DIR under $T/case
-        rm -rf "$T/case"; mkdir -p "$T/case/runs/20260101_000000_x" "$T/case/tmp/monerosim-20260101_000000_x/shared" "$T/case/data/20260101_000000_x"
+        rm -rf "${T:?}/case"; mkdir -p "$T/case/runs/20260101_000000_x" "$T/case/tmp/monerosim-20260101_000000_x/shared" "$T/case/data/20260101_000000_x"
         RUN_ID=20260101_000000_x; RUN_DIR="$T/case/runs/$RUN_ID"; RUN_TMP_ROOT="$T/case/tmp"
         RUN_TMP_DIR="$RUN_TMP_ROOT/monerosim-$RUN_ID"; DATA_BASE="$T/case/data"
         echo "build log" > "$RUN_DIR/build.log"; echo "gen log" > "$RUN_DIR/monerosim.log"
