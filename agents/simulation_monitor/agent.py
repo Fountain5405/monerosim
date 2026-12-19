@@ -8,6 +8,7 @@ and writes continuously updating status reports to monerosim_monitor.log.
 """
 
 import argparse
+import gzip
 import json
 import logging
 import os
@@ -33,6 +34,7 @@ FINAL_POLL_MIN_LEAD_S = 30.0
 # A wake-up this much before the planned start still counts as the final poll
 # (Shadow's sleep granularity), so a hair-early wake never wastes a full poll.
 FINAL_POLL_SLACK_S = 1.0
+LOG_HEAD_BYTES = 256  # first bytes of a daemon log kept to tell a replaced file from a grown one
 
 
 def final_poll_start(stop_epoch: float, last_cycle_s: float) -> float:
@@ -195,6 +197,9 @@ class SimulationMonitorAgent(BaseAgent):
 
         # Real-time log parsing for mining detection
         self.log_file_positions = {}  # file_path -> last read position
+        self.log_file_inodes = {}  # file_path -> inode that position belongs to
+        self.log_file_heads = {}  # file_path -> first bytes of the file that position belongs to
+        self.answered_get_info = set()  # agent ids whose get_info has succeeded at least once
         self.daemon_log_files = {}  # agent_id -> log file path
         self.recent_blocks_mined = {}  # agent_id -> list of (height, timestamp) tuples
         self.total_blocks_mined_by_agent = {}  # agent_id -> total count
@@ -341,12 +346,33 @@ class SimulationMonitorAgent(BaseAgent):
                 if not os.path.exists(log_file):
                     continue
 
-                current_size = os.path.getsize(log_file)
+                st = os.stat(log_file)
+                current_size = st.st_size
                 last_position = self.log_file_positions.get(log_file, 0)
+                known_inode = self.log_file_inodes.get(log_file)
+                known_head = self.log_file_heads.get(log_file, b"")
+                with open(log_file, 'rb') as f:
+                    head = f.read(LOG_HEAD_BYTES)
+                self.log_file_inodes[log_file] = st.st_ino
 
-                # A file smaller than our offset was rotated or truncated:
-                # start again from the top of the new file.
-                if current_size < last_position:
+                # monerod rotates by renaming bitmonero.log to bitmonero.log-<ts>
+                # and starting a new file. The replaced file is told by its inode
+                # or, as inode numbers get reused, by its first bytes (a file that
+                # only grew still starts with what we saw): the new file may
+                # already be longer than our offset, or the same size. What we had
+                # not read yet is the tail of the piece.
+                replaced = ((known_inode is not None and known_inode != st.st_ino)
+                            or head[:len(known_head)] != known_head
+                            or len(head) < len(known_head))
+                self.log_file_heads[log_file] = head
+                if replaced:
+                    self.logger.info(f"Log {log_file} was rotated; reading the rest of "
+                                     f"the old file, then the new one from the start")
+                    self._read_rotated_tail(agent_id, log_file, known_inode, last_position)
+                    last_position = 0
+                    self.log_file_positions[log_file] = 0
+                elif current_size < last_position:
+                    # Truncated in place: start again from the top.
                     self.logger.info(f"Log {log_file} shrank ({last_position} -> "
                                      f"{current_size} bytes); re-reading from the start")
                     last_position = 0
@@ -377,6 +403,33 @@ class SimulationMonitorAgent(BaseAgent):
 
             except Exception as e:
                 self.logger.warning(f"Error parsing log for {agent_id}: {e}")
+
+    def _read_rotated_tail(self, agent_id: str, log_file: str, old_inode: int, offset: int):
+        """Credit the blocks in the rotated pieces of `log_file` that were not read yet.
+
+        The piece that is the file we were reading (same inode, rename keeps it) is read
+        from `offset`; pieces rotated after it, from 0. Without an inode match (a gzipped
+        piece, or one already deleted) only the newest piece is tried, from `offset`.
+        A rotated piece is final, so all of it is consumed."""
+        log_dir = Path(log_file).parent
+        pieces = sorted(p for p in log_dir.glob(Path(log_file).name + "-*"))
+        start = next((i for i, p in enumerate(pieces)
+                      if not p.name.endswith(".gz") and p.stat().st_ino == old_inode), None)
+        todo = [(p, offset if i == start else 0) for i, p in enumerate(pieces)
+                if start is not None and i >= start]
+        if start is None and pieces:
+            todo = [(pieces[-1], offset)]
+        for piece, from_byte in todo:
+            try:
+                opener = gzip.open if piece.name.endswith(".gz") else open
+                with opener(piece, 'rb') as f:
+                    f.seek(from_byte)
+                    text = f.read().decode('utf-8', errors='ignore')
+            except OSError as e:
+                self.logger.warning(f"Cannot read rotated log {piece}: {e}")
+                continue
+            for height in parse_mining_events(text):
+                self._record_block_mined(agent_id, height)
 
     def _record_block_mined(self, agent_id: str, height: int):
         """
@@ -918,8 +971,13 @@ class SimulationMonitorAgent(BaseAgent):
             # A node responded if its get_info call succeeded (it has a height).
             if "height" in daemon:
                 metrics["responding_nodes"] += 1
-            else:
+                self.answered_get_info.add(node_id)
+            elif node_id in self.answered_get_info:
                 metrics["non_responding_nodes"].append(node_id)
+            # else: it has not answered yet. Its log exists (so it is polled)
+            # before its RPC is up, and the monitor cannot tell a node that is
+            # down by design (turnover, phase gap) from one that is slow to
+            # start: neither is "non-responding" until it has answered once.
 
             # Check synchronization status
             if daemon.get("synced", False):

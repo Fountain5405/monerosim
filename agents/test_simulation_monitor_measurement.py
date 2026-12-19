@@ -103,6 +103,76 @@ def test_monitor_credits_miner_and_survives_chunk_split_and_rotation(agent, tmp_
     assert agent.total_blocks_mined_by_agent == {"miner-001": 3}
 
 
+def _rotate(log, stamp):
+    """monerod's rotation: the full file is renamed, a new bitmonero.log starts."""
+    piece = log.with_name(f"bitmonero.log-{stamp}")
+    log.rename(piece)
+    return piece
+
+
+def _mined(agent):
+    return agent.total_blocks_mined_by_agent.get("miner-001", 0)
+
+
+def _watch(agent, log):
+    agent.daemon_log_files = {"miner-001": str(log)}
+    agent.log_file_positions = {str(log): 0}
+    agent._parse_daemon_logs_for_mining()
+
+
+def test_rotation_with_unread_tail_credits_the_old_files_last_blocks(agent, tmp_path):
+    # B2-4: blocks ADDED between the last poll and the rotation are in the
+    # renamed piece; the new file is shorter than the old offset.
+    log = tmp_path / "bitmonero.log"
+    _write_added(log, "RPC0", 5, "w")
+    _watch(agent, log)
+    assert _mined(agent) == 1
+    _write_added(log, "RPC0", 6)             # unread when the file rotates
+    _write_added(log, "RPC0", 7)
+    _rotate(log, "20261219-050000")
+    _write_added(log, "RPC1", 8, "w")
+    agent._parse_daemon_logs_for_mining()
+    assert _mined(agent) == 4                # 5 (read), 6 and 7 (rotated tail), 8 (new file)
+    agent._parse_daemon_logs_for_mining()
+    assert _mined(agent) == 4                # nothing is read twice
+
+
+def test_rotation_is_detected_when_the_new_file_already_outgrew_the_old_offset(agent, tmp_path):
+    log = tmp_path / "bitmonero.log"
+    _write_added(log, "RPC0", 5, "w")
+    _watch(agent, log)
+    _write_added(log, "RPC0", 6)             # unread tail of the old file
+    _rotate(log, "20261219-050000")
+    for h in (7, 8, 9, 10):                  # the new file is already longer than the old offset
+        _write_added(log, "RPC1", h, "w" if h == 7 else "a")
+    assert log.stat().st_size > agent.log_file_positions[str(log)]
+    agent._parse_daemon_logs_for_mining()
+    assert _mined(agent) == 6                # 5, 6 (tail), 7-10 (new file from 0)
+
+
+def test_two_rotations_between_polls_lose_nothing(agent, tmp_path):
+    log = tmp_path / "bitmonero.log"
+    _write_added(log, "RPC0", 5, "w")
+    _watch(agent, log)
+    _write_added(log, "RPC0", 6)
+    _rotate(log, "20261219-050000")
+    _write_added(log, "RPC0", 7, "w")
+    _rotate(log, "20261219-050100")
+    _write_added(log, "RPC1", 8, "w")
+    agent._parse_daemon_logs_for_mining()
+    assert _mined(agent) == 4
+
+
+def test_rotation_with_no_piece_found_still_reads_the_new_file(agent, tmp_path):
+    log = tmp_path / "bitmonero.log"
+    _write_added(log, "RPC0", 5, "w")
+    _watch(agent, log)
+    log.unlink()                             # piece removed (or never kept)
+    _write_added(log, "RPC1", 6, "w")
+    agent._parse_daemon_logs_for_mining()
+    assert _mined(agent) == 2
+
+
 # ---------------------------------------------------------------------------
 # MEAS-7 / AGT-4: non-responding node
 # ---------------------------------------------------------------------------
@@ -121,13 +191,35 @@ def _fifteen_with_one_dead(agent):
 
 
 def test_non_responding_node_is_counted_and_alerts(agent):
-    m = agent._analyze_network_health(_fifteen_with_one_dead(agent))
+    nd = _fifteen_with_one_dead(agent)
+    agent._analyze_network_health({**nd, "dead": _healthy()})   # it answered once, earlier
+    m = agent._analyze_network_health(nd)
     assert m["total_nodes"] == 15
     assert m["responding_nodes"] == 14
     assert m["non_responding_nodes"] == ["dead"]
     assert any("dead" in e for e in m["errors"])
     types = {a["type"] for a in check_alerts(m)}
     assert "node_unresponsive" in types and "node_errors" in types
+
+
+def test_node_that_never_answered_is_not_non_responding(agent):
+    # B2-5: its log exists (so it is polled) before its RPC is up.
+    nd = _fifteen_with_one_dead(agent)
+    for _ in range(3):
+        m = agent._analyze_network_health(nd)
+        assert m["non_responding_nodes"] == []
+        assert "node_unresponsive" not in {a["type"] for a in check_alerts(m)}
+    assert m["responding_nodes"] == 14 and m["total_nodes"] == 15
+
+
+def test_node_is_non_responding_only_from_its_first_answer_on(agent):
+    nd = _fifteen_with_one_dead(agent)
+    dead = nd["dead"]
+    agent._analyze_network_health(nd)
+    nd["dead"] = _healthy()
+    assert agent._analyze_network_health(nd)["non_responding_nodes"] == []
+    nd["dead"] = dead
+    assert agent._analyze_network_health(nd)["non_responding_nodes"] == ["dead"]
 
 
 def test_wallet_call_failures_are_recorded_as_errors(agent):
@@ -239,6 +331,7 @@ def test_status_text_has_no_wrong_labels(agent, tmp_path):
 
 def test_summary_has_no_dead_fields_and_labels_poll_time(agent):
     nd = _fifteen_with_one_dead(agent)
+    agent._analyze_network_health({**nd, "dead": _healthy()})   # it answered once, earlier
     m = agent._analyze_network_health(nd)
     agent.cycle_count = 7
     agent.historical_data = [{"simulation_time": "2000-01-01 05:55:04.000", "cycle": 7,
