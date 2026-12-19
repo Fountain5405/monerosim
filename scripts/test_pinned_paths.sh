@@ -72,5 +72,19 @@ mkdir -p "$T/pinned_daemon_empty"
 run_check >/dev/null 2>&1; rc=$?
 [[ $rc -eq 0 ]] && pass "rc 0" || fail "rc $rc"
 
+echo "== --ramdisk overrides a yaml daemon_data_dir: the unused path is not judged"
+setup "  daemon_data_dir: $T/yaml_daemon"; RAMDISK_PATH="$T/ramdisk"
+mkdir -p "$T/yaml_daemon/monero-relay-001" "$T/ramdisk"
+out=$( log_warn(){ echo "W $*"; }; log_err(){ echo "E $*"; }; check_pinned_paths 2>&1 ); rc=$?
+[[ $rc -eq 0 ]] && pass "rc 0 although the yaml path holds monero-* dirs" || fail "rc $rc: $out"
+[[ -z "$out" ]] && pass "no pinned-path warning for the run's own ramdisk" || fail "warned: $out"
+
+echo "== --ramdisk does not hide a pinned shared_dir"
+setup "  shared_dir: $T/pinned_shared2"; RAMDISK_PATH="$T/ramdisk"
+mkdir -p "$T/pinned_shared2"; echo '{}' > "$T/pinned_shared2/agent_registry.json"
+run_check >/dev/null 2>&1; rc=$?
+[[ $rc -eq 1 ]] && pass "exit 1" || fail "rc $rc"
+RAMDISK_PATH=""
+
 echo "== $fails failure(s)"
 exit $fails

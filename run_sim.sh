@@ -2462,6 +2462,10 @@ check_pinned_paths() {
     # DAEMON_DATA_BASE) > per-run default.
     local eff_shared="${pin_shared:-$SHARED_DIR}"
     local eff_daemon="${pin_daemon:-$DAEMON_DATA_BASE}"
+    # --ramdisk reaches the generator as --daemon-data-dir, which overrides
+    # the YAML key and the env: the daemons use this run's own fresh mount,
+    # so there is no daemon pin to judge, whatever the config names.
+    [[ -n "${RAMDISK_PATH:-}" ]] && eff_daemon="$RUN_TMP_DIR"
     local pinned=()
     [[ "$eff_shared" != "$RUN_TMP_DIR/shared" ]] && pinned+=("shared_dir=$eff_shared")
     [[ "$eff_daemon" != "$RUN_TMP_DIR" ]] && pinned+=("daemon_data_dir=$eff_daemon")
