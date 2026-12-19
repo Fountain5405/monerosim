@@ -65,5 +65,16 @@ check "cargo failure: exit non-zero with the message" '[[ $rc -ne 0 ]] && grep -
 STUB_MAKE_FAIL=1 run_setup --yes
 check "make failure: exit non-zero with the message" '[[ $rc -ne 0 ]] && grep -q "Failed to build Monero binaries" <<<"$out"'
 
+echo "== N-7: a run that goes live during the Shadow build blocks its install"
+echo v0.old > "$HOME/.monerosim/SHADOWFORMONERO_VERSION"; : > "$STUB_LOG"     # stale stamp: setup.sh reinstalls Shadow
+pidL=$(fx_live_run "$T/staged" 20260101_000009_late); pids+=("$pidL")
+export STUB_SHADOW_BUILD_HOOK="mkdir -p '$ROOT/archived_runs' && mv '$T/staged/archived_runs/20260101_000009_late' '$ROOT/archived_runs/'"
+run_setup --yes
+unset STUB_SHADOW_BUILD_HOOK
+check "exit non-zero, names the run" '[[ $rc -ne 0 ]] && grep -q "20260101_000009_late" <<<"$out"'
+check "built, but did not install" 'grep -q "^shadow-setup build" "$STUB_LOG" && ! grep -q "^shadow-setup install" "$STUB_LOG"'
+check "version stamp untouched" '[[ "$(cat "$HOME/.monerosim/SHADOWFORMONERO_VERSION")" == v0.old ]]'
+kill "$pidL" 2>/dev/null; wait "$pidL" 2>/dev/null; rm -rf "${ROOT:?}/archived_runs/20260101_000009_late"
+
 echo "== $fails failure(s)"
 exit $fails

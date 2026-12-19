@@ -782,6 +782,8 @@ install_shadowformonero() {
     # Install shadowformonero to ~/.monerosim
     log_info "Building and installing shadowformonero to $MONEROSIM_HOME (using -j${BUILD_JOBS}, capped by RAM=${RAM_GB}GB)..."
     ./setup build --jobs "$BUILD_JOBS" --prefix "$MONEROSIM_HOME"
+    # The build can take a while, and the install is not atomic: look again.
+    guard_live_runs || exit 1
     ./setup install
 
     # Stamp the installed ref so future runs can detect a stale install.

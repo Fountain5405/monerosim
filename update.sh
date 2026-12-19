@@ -383,11 +383,12 @@ rebuild_shadow() {
     guard_live_runs || return 1
 
     log_info "Rebuilding shadowformonero (this may take 10-20 minutes)..."
-    (
-        cd "$shadow_dir" \
-        && ./setup build --jobs "$BUILD_JOBS" --prefix "$MONEROSIM_HOME" \
-        && ./setup install
-    ) || { log_err "shadowformonero build or install failed"; return 1; }
+    ( cd "$shadow_dir" && ./setup build --jobs "$BUILD_JOBS" --prefix "$MONEROSIM_HOME" ) \
+        || { log_err "shadowformonero build failed"; return 1; }
+    # The build can take a while, and the install is not atomic: look again.
+    guard_live_runs || return 1
+    ( cd "$shadow_dir" && ./setup install ) \
+        || { log_err "shadowformonero install failed"; return 1; }
     # Stamp the installed ref so setup.sh's drift detection stays accurate
     # (mirrors install_shadowformonero() in setup.sh).
     echo "$SHADOWFORMONERO_REF" > "$MONEROSIM_HOME/SHADOWFORMONERO_VERSION"

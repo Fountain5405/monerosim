@@ -160,5 +160,16 @@ git -C "$ROOT" remote set-url origin "$url"
 run_update --pull
 check "with the remote back, the pull works again" '[[ $rc -eq 0 && "$(head_of)" == "$TIP" ]]'
 
+echo "== N-7: a run that goes live during the Shadow build blocks its install"
+reset_root; : > "$STUB_LOG"
+pidL=$(fx_live_run "$T/staged" 20260101_000009_late); pids+=("$pidL")
+export STUB_SHADOW_BUILD_HOOK="mkdir -p '$ROOT/archived_runs' && mv '$T/staged/archived_runs/20260101_000009_late' '$ROOT/archived_runs/'"
+run_update --shadow --rebuild
+unset STUB_SHADOW_BUILD_HOOK
+check "exit non-zero, names the run" '[[ $rc -ne 0 ]] && grep -q "20260101_000009_late" <<<"$out"'
+check "built, but did not install" 'grep -q "^shadow-setup build" "$STUB_LOG" && ! grep -q "^shadow-setup install" "$STUB_LOG"'
+check "version stamp untouched" '[[ "$(cat "$HOME/.monerosim/SHADOWFORMONERO_VERSION")" == v0.test ]]'
+kill "$pidL" 2>/dev/null; wait "$pidL" 2>/dev/null; rm -rf "${ROOT:?}/archived_runs/20260101_000009_late"
+
 echo "== $fails failure(s)"
 exit $fails

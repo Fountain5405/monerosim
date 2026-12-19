@@ -117,7 +117,8 @@ EOP
     mkdir -p "$r/venv/bin"; : > "$r/venv/bin/activate"
     # Sibling repos: tiny real git repos (monero, shadowformonero, cuprate).
     mkdir -p "$r/sibling_repos/monero" "$r/sibling_repos/shadowformonero" "$r/sibling_repos/cuprate"
-    printf '#!/bin/bash\necho "shadow-setup $*" >> "$STUB_LOG"\n[[ -n "${STUB_SHADOW_FAIL:-}" ]] && exit 1\nexit 0\n' > "$r/sibling_repos/shadowformonero/setup"
+    # STUB_SHADOW_BUILD_HOOK: shell text run during "setup build" (a run that goes live meanwhile).
+    printf '#!/bin/bash\necho "shadow-setup $*" >> "$STUB_LOG"\n[[ -n "${STUB_SHADOW_FAIL:-}" ]] && exit 1\n[[ "$1" == build && -n "${STUB_SHADOW_BUILD_HOOK:-}" ]] && eval "$STUB_SHADOW_BUILD_HOOK"\nexit 0\n' > "$r/sibling_repos/shadowformonero/setup"
     chmod +x "$r/sibling_repos/shadowformonero/setup"
     fx_git_repo "$r/sibling_repos/monero"
     fx_git_repo "$r/sibling_repos/shadowformonero"
