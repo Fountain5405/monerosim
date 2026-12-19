@@ -31,6 +31,23 @@ const REGION_ORDER: [AsRegion; 7] = [
     AsRegion::Unknown,
 ];
 
+/// The one daemon-eligibility test of the seeded pools: prefix sharing,
+/// `node_implementations`, turnover, `reachable_fraction` /
+/// `reachable_by_role` and `hidden_fraction` (review 2026-12-18, GEN-4).
+///
+/// An agent is in a pool only if it runs a local daemon and is neither a
+/// miner nor flagged `is_seed_node` (the bootstrap backbone). A wallet-only
+/// or script-only agent has no daemon to swap, cycle, firewall or move, so
+/// it must not take a slot. Each pool adds its own exclusions on top.
+pub fn runs_poolable_daemon(cfg: &AgentConfig) -> bool {
+    let is_seed = cfg
+        .attributes
+        .as_ref()
+        .map(|a| a.get("is_seed_node").map_or(false, |v| v == "true"))
+        .unwrap_or(false);
+    cfg.has_local_daemon() && !cfg.is_miner() && !is_seed
+}
+
 /// Re-target a `config.fraction` slice of eligible honest daemons onto shared
 /// GML nodes, `config.per_prefix` agents per node, inside each agent's
 /// current region.
@@ -77,19 +94,8 @@ pub fn apply_prefix_sharing(
         if cfg.topology_node.is_some() {
             continue; // pinned agents are never selected
         }
-        if cfg.is_miner() {
+        if !runs_poolable_daemon(cfg) {
             continue;
-        }
-        let is_seed = cfg
-            .attributes
-            .as_ref()
-            .map(|a| a.get("is_seed_node").map_or(false, |v| v == "true"))
-            .unwrap_or(false);
-        if is_seed {
-            continue;
-        }
-        if !cfg.has_local_daemon() {
-            continue; // script-only / remote-daemon agents don't run a local P2P node
         }
         eligible.push(i);
     }

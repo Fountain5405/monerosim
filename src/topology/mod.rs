@@ -13,5 +13,5 @@ pub mod types;
 pub use connections::generate_topology_connections;
 pub use distribution::distribute_agents_across_topology;
 pub use peer_connections::{build_peer_topology, AgentEntry, PeerTopology};
-pub use prefix_sharing::apply_prefix_sharing;
+pub use prefix_sharing::{apply_prefix_sharing, runs_poolable_daemon};
 pub use types::Topology;

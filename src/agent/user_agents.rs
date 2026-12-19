@@ -15,7 +15,7 @@ use crate::process::{
 use crate::shadow::{ExpectedFinalState, ShadowHost};
 use crate::topology::{
     build_peer_topology, distribute_agents_across_topology, generate_topology_connections,
-    PeerTopology, Topology,
+    runs_poolable_daemon, PeerTopology, Topology,
 };
 use crate::utils::binary::resolve_binary_path_for_shadow;
 use crate::utils::duration::parse_duration_to_seconds;
@@ -123,19 +123,13 @@ fn compute_node_impl_set(
     }
     let mut eligible: Vec<String> = Vec::new();
     for (id, cfg) in user_agents {
-        if cfg.is_miner() {
-            continue; // mines via generateblocks — monerod only
+        if !runs_poolable_daemon(cfg) {
+            // No local daemon to swap; miners mine via generateblocks and
+            // seeds are the bootstrap backbone: both monerod only.
+            continue;
         }
         if cfg.has_daemon_phases() {
             continue; // upgrade-phase node — monerod only
-        }
-        let is_seed = cfg
-            .attributes
-            .as_ref()
-            .map(|a| a.get("is_seed_node").map_or(false, |v| v == "true"))
-            .unwrap_or(false);
-        if is_seed {
-            continue; // bootstrap backbone — monerod only
         }
         eligible.push(id.to_string());
     }
@@ -183,15 +177,8 @@ fn compute_unreachable_set(
 ) -> HashSet<String> {
     let mut by_role_ids: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (id, cfg) in user_agents {
-        let is_miner = cfg.is_miner();
-        let is_seed = is_miner
-            || cfg
-                .attributes
-                .as_ref()
-                .map(|a| a.get("is_seed_node").map_or(false, |v| v == "true"))
-                .unwrap_or(false);
-        if is_seed {
-            continue; // seeds + miners always reachable
+        if !runs_poolable_daemon(cfg) {
+            continue; // seeds + miners always reachable; no daemon, no P2P port
         }
         if is_pinned_reachable(cfg) {
             continue; // explicit hide-my-port:false = always-reachable hub (supernode)
@@ -262,16 +249,10 @@ fn compute_turnover_set(
     let mut set = HashSet::new();
     let mut eligible: Vec<String> = Vec::new();
     for (id, cfg) in user_agents {
-        if cfg.is_miner() {
+        if !runs_poolable_daemon(cfg) {
+            // Miners and seeds stay always-on (bootstrap backbone); an agent
+            // with no local daemon has nothing to cycle.
             continue;
-        }
-        let is_seed = cfg
-            .attributes
-            .as_ref()
-            .map(|a| a.get("is_seed_node").map_or(false, |v| v == "true"))
-            .unwrap_or(false);
-        if is_seed {
-            continue; // seeds stay always-on (bootstrap backbone)
         }
         match cfg.turnover {
             Some(true) => {
@@ -572,16 +553,14 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
     }
 
     // Nodes that additionally run --hide-my-port. compute_unreachable_set
-    // returns the first (1 - reachable) agents by seeded hash, so passing
-    // (1 - hidden_fraction) selects the first `hidden_fraction` of them in the
-    // SAME order — hence hidden ⊆ firewalled when hidden_fraction ≤
-    // 1 - reachable_fraction. Default hidden_fraction 0.0 => empty set.
-    let hidden_agents = compute_unreachable_set(
-        &user_agents,
-        simulation_seed,
-        1.0 - hidden_fraction,
-        None,
-    );
+    // returns the first (1 - reachable) agents of each role by seeded hash, so
+    // passing (1 - hidden_fraction) selects the first `hidden_fraction` of
+    // them in the SAME order. Only nodes that are actually firewalled (after
+    // the reachable_by_role overrides) are kept, so hidden ⊆ firewalled
+    // always. Default hidden_fraction 0.0 => empty set.
+    let mut hidden_agents =
+        compute_unreachable_set(&user_agents, simulation_seed, 1.0 - hidden_fraction, None);
+    hidden_agents.retain(|id| unreachable_agents.contains(id));
 
     // Deterministically select which NODES cycle offline/online (turnover) and
     // pre-parse the turnover timing knobs once. See compute_turnover_set + the
@@ -598,15 +577,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
         let mut forced_in = 0usize;
         let mut forced_out = 0usize;
         for (_, cfg) in &user_agents {
-            if cfg.is_miner() {
-                continue;
-            }
-            let is_seed = cfg
-                .attributes
-                .as_ref()
-                .map(|a| a.get("is_seed_node").map_or(false, |v| v == "true"))
-                .unwrap_or(false);
-            if is_seed {
+            if !runs_poolable_daemon(cfg) {
                 continue;
             }
             match cfg.turnover {
@@ -2080,12 +2051,12 @@ mod turnover_tests {
     fn turnover_true_forces_pinned_reachable_node_in_regardless_of_fraction() {
         let hub_id = "hub".to_string();
         let hub = cfg(
-            "script: agents.relay\n\
+            "daemon: monerod\nscript: agents.relay\n\
              daemon_options:\n  hide-my-port: false\n\
              turnover: true\n",
         );
         let mut plain: Vec<(String, AgentConfig)> = (0..10)
-            .map(|i| (format!("relay-{i}"), cfg("script: agents.relay\n")))
+            .map(|i| (format!("relay-{i}"), cfg("daemon: monerod\nscript: agents.relay\n")))
             .collect();
         plain.insert(0, (hub_id.clone(), hub));
         let refs: Vec<(&String, &AgentConfig)> =
@@ -2108,9 +2079,9 @@ mod turnover_tests {
     #[test]
     fn turnover_false_excludes_plain_relay_even_at_fraction_one() {
         let excluded_id = "relay-excluded".to_string();
-        let excluded = cfg("script: agents.relay\nturnover: false\n");
+        let excluded = cfg("daemon: monerod\nscript: agents.relay\nturnover: false\n");
         let plain_id = "relay-plain".to_string();
-        let plain = cfg("script: agents.relay\n");
+        let plain = cfg("daemon: monerod\nscript: agents.relay\n");
         let agents = vec![(&excluded_id, &excluded), (&plain_id, &plain)];
 
         let set = compute_turnover_set(&agents, 42, 1.0);
@@ -2127,7 +2098,9 @@ mod turnover_tests {
     #[test]
     fn turnover_true_on_miner_stays_excluded() {
         let miner_id = "miner-0".to_string();
-        let miner = cfg("script: agents.autonomous_miner\nhashrate: 100\nturnover: true\n");
+        let miner = cfg(
+            "daemon: monerod\nscript: agents.autonomous_miner\nhashrate: 100\nturnover: true\n",
+        );
         let agents = vec![(&miner_id, &miner)];
 
         let set = compute_turnover_set(&agents, 42, 1.0);
@@ -2143,9 +2116,9 @@ mod turnover_tests {
         // stays excluded, and the rest are sampled at `fraction` by the same
         // seeded-hash ordering as always.
         let hub_id = "hub".to_string();
-        let hub = cfg("script: agents.relay\ndaemon_options:\n  hide-my-port: false\n");
+        let hub = cfg("daemon: monerod\nscript: agents.relay\ndaemon_options:\n  hide-my-port: false\n");
         let mut agents: Vec<(String, AgentConfig)> = (0..12)
-            .map(|i| (format!("relay-{i}"), cfg("script: agents.relay\n")))
+            .map(|i| (format!("relay-{i}"), cfg("daemon: monerod\nscript: agents.relay\n")))
             .collect();
         agents.insert(0, (hub_id.clone(), hub));
         let refs: Vec<(&String, &AgentConfig)> =
