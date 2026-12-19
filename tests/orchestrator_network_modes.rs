@@ -20,7 +20,7 @@ const WALLET_ONLY: &str =
 /// (id, inline YAML) pairs.
 fn config_yaml(general_extra: &str, network: &str, agents: &[(&str, &str)]) -> String {
     let mut y = format!(
-        "general:\n  stop_time: 30m\n  simulation_seed: 7\n{}network: {}\nagents:\n",
+        "general:\n  stop_time: 3h\n  simulation_seed: 7\n{}network: {}\nagents:\n",
         general_extra, network
     );
     for (id, body) in agents {

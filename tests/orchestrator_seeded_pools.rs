@@ -20,7 +20,7 @@ const WALLET_ONLY: &str =
 /// (id, inline YAML) pairs.
 fn config_yaml(general_extra: &str, network: &str, agents: &[(&str, &str)]) -> String {
     let mut y = format!(
-        "general:\n  stop_time: 30m\n  simulation_seed: 7\n{}network: {}\nagents:\n",
+        "general:\n  stop_time: 3h\n  simulation_seed: 7\n{}network: {}\nagents:\n",
         general_extra, network
     );
     for (id, body) in agents {
@@ -116,7 +116,7 @@ fn cuprate_and_turnover_pools_hold_only_agents_with_a_daemon() {
             "  experimental_cuprate_boot: true\n  node_implementations: {cuprated: 0.5}\n  \
          turnover: {mean_session: 5m, mean_downtime: 1m, fraction: 0.5, min_session: 60s}\n",
         )
-        .replace("stop_time: 30m", "stop_time: 6h"),
+        .replace("stop_time: 3h", "stop_time: 6h"),
     )
     .unwrap();
     let cuprated = g.hosts_where(|g, h| g.args(h).iter().any(|a| a.ends_with("/cuprated")));
