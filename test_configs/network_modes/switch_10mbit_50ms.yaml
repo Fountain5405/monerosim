@@ -9,6 +9,10 @@
 # general.runahead is left unset on purpose: it is a lower bound on Shadow's
 # round length, and a value above the latency would delay packets past 50 ms.
 # Every agent has an explicit start_time: the run is short.
+#
+# This config checks P2P wiring only. The run is too short for mined coins to
+# mature, so it has no miner-distributor, and the users' activity starts after
+# the stop (activity_start_time is past stop_time).
 general:
   stop_time: 40m
   simulation_seed: 12345
@@ -73,9 +77,6 @@ agents:
     transaction_interval: 120
     activity_start_time: 14520
     can_receive_distributions: true
-  miner-distributor:
-    script: agents.miner_distributor
-    wait_time: 4200
   simulation-monitor:
     script: agents.simulation_monitor
     poll_interval: 300
