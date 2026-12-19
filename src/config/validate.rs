@@ -9,7 +9,7 @@
 use crate::utils::duration::parse_duration_to_seconds;
 
 use super::phases::MIN_PHASE_GAP_SECONDS;
-use super::types::Config;
+use super::types::{Config, Network};
 
 /// Validate everything about `config` that does not need the topology or the
 /// installed binaries. Returns the first problem found.
@@ -49,6 +49,23 @@ pub fn validate_config(config: &Config) -> Result<(), String> {
                 duration(&format!("general.turnover.{name}"), value)?;
             }
         }
+    }
+
+    // The switch's type, bandwidth and latency: the generator parses them
+    // again when it writes the graph, but a bad value must fail before any
+    // wrapper or registry is written.
+    if let Some(Network::Switch {
+        network_type,
+        bandwidth,
+        latency,
+        ..
+    }) = &config.network
+    {
+        crate::topology::switch::parse_switch_link(
+            network_type,
+            bandwidth.as_deref(),
+            latency.as_deref(),
+        )?;
     }
 
     for (id, agent) in &config.agents.agents {

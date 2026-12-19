@@ -317,3 +317,22 @@ fn phase_args_and_env_that_are_not_scalars_are_errors() {
         );
     }
 }
+
+// ------------------------------------- review N-1: switch settings, early
+
+#[test]
+fn bad_switch_settings_fail_at_load_before_anything_is_written() {
+    for (network, field) in [
+        ("{type: 10_gbit_switch}", "network.type"),
+        (
+            "{type: 1_gbit_switch, bandwidth: fast}",
+            "network.bandwidth",
+        ),
+        ("{type: 1_gbit_switch, latency: 50}", "network.latency"),
+    ] {
+        let y = format!("general:\n  stop_time: 1h\nnetwork: {network}\nagents:\n{RELAY}");
+        let e = load_err(&y);
+        assert!(e.contains(field), "{network}: {e}");
+    }
+    load(&doc("", RELAY)).expect("the default switch loads");
+}
