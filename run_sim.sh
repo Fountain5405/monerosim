@@ -888,8 +888,8 @@ preflight_checks() {
                     log_info "That path came from the config's own 'daemon:' key."
                     log_info "Fix the path, or build the binary it names."
                 else
-                    log_info "Build it: ./setup.sh --sim-binary   (--hardfork is a synonym)"
-                    log_info "A plain ./setup.sh does NOT build it -- the patched daemon is opt-in."
+                    log_info "Build it: ./setup.sh --sim-binary-only   (needs a completed ./setup.sh first)"
+                    log_info "A plain ./setup.sh does NOT build it -- the patched daemon is opt-in (./setup.sh --sim-binary does both)."
                 fi
                 log_info "MONEROSIM_SKIP_SIM_BINARY_CHECK=1 skips the CHECK, not the requirement."
                 exit 1
@@ -907,7 +907,7 @@ preflight_checks() {
                         log_warn "  (config-specified binary — continuing; mixed versions are on you)"
                     else
                         log_err "$cap_path is built from '$sim_ver', not pinned $sim_pin"
-                        log_info "Fix: ./update.sh --sim-binary --rebuild"
+                        log_info "Fix: ./setup.sh --sim-binary-only"
                         exit 1
                     fi
                 fi
@@ -927,7 +927,7 @@ preflight_checks() {
                     else
                         log_err "$cap_path was not built from this checkout's patches/series:"
                         log_err "  $prov_err"
-                        log_info "Fix: ./setup.sh --sim-binary"
+                        log_info "Fix: ./setup.sh --sim-binary-only"
                         log_info "MONEROSIM_SKIP_PROVENANCE_CHECK=1 runs it anyway; the archive still records its provenance."
                         exit 1
                     fi
@@ -955,7 +955,7 @@ preflight_checks() {
                     fakechain-hard-forks)
                         log_err "  without it the fork schedule is ignored" ;;
                 esac
-                log_info "Fix: ./setup.sh --sim-binary, or point 'daemon:' at a build that has it."
+                log_info "Fix: ./setup.sh --sim-binary-only, or point 'daemon:' at a build that has it."
                 exit 1
             done
             cap_n=$((cap_n + 1))

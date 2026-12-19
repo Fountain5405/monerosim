@@ -15,11 +15,18 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The monerod-sim patch list (patches/series) and its readers
 source "$SCRIPT_DIR/scripts/patch_series.sh"
 
+# Shared install pieces: monero configure flags, the monerod-sim build, atomic
+# installs, the live-runs guard (also used by update.sh)
+source "$SCRIPT_DIR/scripts/build_lib.sh"
+
 # Parse command line arguments
 FULL_MONERO_COMPILE=false
 CLEAN_START=false
 INSTALL_CUPRATE=false
 INSTALL_SIM_BINARY=false
+SIM_BINARY_ONLY=false
+ASSUME_YES=false
+FORCE=false
 while [[ $# -gt 0 ]]; do
     case $1 in
         --full-monero-compile)
@@ -36,6 +43,18 @@ while [[ $# -gt 0 ]]; do
             ;;
         --hardfork|--sim-binary)
             INSTALL_SIM_BINARY=true
+            shift
+            ;;
+        --sim-binary-only)
+            SIM_BINARY_ONLY=true
+            shift
+            ;;
+        -y|--yes)
+            ASSUME_YES=true
+            shift
+            ;;
+        --force)
+            FORCE=true
             shift
             ;;
         -h|--help)
@@ -58,6 +77,15 @@ while [[ $# -gt 0 ]]; do
             echo "                         Built in a worktree; the primary monerod stays vanilla."
             echo "                         Installs ~/.monerosim/bin/monerod-sim and the alias monerod-hf."
             echo "                         --hardfork is accepted as a synonym."
+            echo "  --sim-binary-only      Fast path: build and install ONLY monerod-sim (and the alias"
+            echo "                         monerod-hf). No pip, no cargo build, no other binaries, no"
+            echo "                         prompts. Needs a completed ./setup.sh (the monero checkout)."
+            echo "  -y, --yes              Unattended: every prompt takes its default (proceed: yes;"
+            echo "                         reinstall shadowformonero: yes; test simulation: no)."
+            echo "                         Without --yes a prompt at end of input names itself and"
+            echo "                         exits 1."
+            echo "  --force                Replace binaries in ~/.monerosim/bin even while this user"
+            echo "                         has live runs (they start daemons from those files)."
             echo "  -h, --help             Show this help message"
             exit 0
             ;;
@@ -97,6 +125,42 @@ if [[ -z "${BUILD_JOBS:-}" ]]; then
 fi
 export BUILD_JOBS
 
+# ask PROMPT DEFAULT: set REPLY from the user. With --yes the prompt is not
+# asked and takes DEFAULT. Without it, a prompt that finds standard input
+# closed names itself and exits 1 (a bare `read` under set -e exits 1 silently).
+ask() {
+    local prompt="$1" default="$2"
+    if [[ "$ASSUME_YES" == "true" ]]; then
+        REPLY="$default"
+        log_info "--yes: \"$prompt\" -> $default"
+        return 0
+    fi
+    # Drain stdin first so a stray keypress during earlier phases doesn't auto-answer.
+    read -r -t 0.1 -N 1000 _ 2>/dev/null || true
+    if ! read -p "$prompt" -r; then
+        echo
+        log_err "No answer available for the prompt: $prompt"
+        log_err "Standard input is closed or at its end. Re-run from a terminal, or with --yes to take every default."
+        exit 1
+    fi
+}
+
+# Fast path: rebuild monerod-sim after a patches/series or monero.pin change.
+# None of steps 1-9 (pip, cargo, shadow, the primary monerod, calibration) and
+# no prompts: needs the monero checkout a completed ./setup.sh left behind.
+if [[ "$SIM_BINARY_ONLY" == "true" ]]; then
+    log_header "monerod-sim only (--sim-binary-only)"
+    for tool in git cmake make; do
+        if ! command -v "$tool" &> /dev/null; then
+            log_err "$tool is not installed (the full ./setup.sh installs the build tools)"
+            exit 1
+        fi
+    done
+    guard_live_runs || exit 1
+    build_sim_monerod "$SCRIPT_DIR/sibling_repos/monero" || exit 1
+    exit 0
+fi
+
 # Display welcome message and what the script will do
 log_header "Welcome to MoneroSim Setup"
 echo ""
@@ -124,14 +188,17 @@ echo -e "${YELLOW}Tip: Consider running this in a screen or tmux session${NC}"
 echo -e "     (${YELLOW}screen${NC} or ${YELLOW}tmux${NC}) to prevent terminal buffer issues during long builds"
 echo ""
 
-# Ask for confirmation. Drain stdin first so a stray keypress doesn't auto-answer.
-read -r -t 0.1 -N 1000 _ 2>/dev/null || true
-read -p "Proceed with setup? (Y/n): " -r
+# Ask for confirmation.
+ask "Proceed with setup? (Y/n): " Y
 if [[ $REPLY =~ ^[Nn]$ ]]; then
     log_info "Setup cancelled."
     exit 0
 fi
 echo ""
+
+# ~/.monerosim/bin and ~/.monerosim/lib serve every checkout of this user:
+# do not replace anything under live runs (--force overrides).
+guard_live_runs || exit 1
 
 # Clean up previous artifacts if requested
 if [[ "$CLEAN_START" == "true" ]]; then
@@ -613,9 +680,7 @@ fi
 log_header "Step 3: Building MoneroSim"
 
 log_info "Building MoneroSim with cargo..."
-cargo build --release
-
-if [[ $? -eq 0 ]]; then
+if cargo build --release; then
     log_ok "MoneroSim built successfully"
 else
     log_err "Failed to build MoneroSim"
@@ -764,9 +829,7 @@ if [[ -x "$MONEROSIM_BIN/shadow" ]]; then
         log_warn "  $REINSTALL_REASON"
         log_warn ""
         log_warn "Reinstalling will rebuild from source and takes 10-20 minutes."
-        # Drain stdin so a stray keypress during earlier phases doesn't auto-answer.
-        read -r -t 0.1 -N 1000 _ 2>/dev/null || true
-        read -p "Reinstall shadowformonero now? (Y/n): " -r
+        ask "Reinstall shadowformonero now? (Y/n): " Y
         if [[ ! $REPLY =~ ^[Nn]$ ]]; then
             log_info "Reinstalling shadowformonero..."
             install_shadowformonero
@@ -785,9 +848,7 @@ elif command -v shadow &> /dev/null; then
     echo "  y/Y - Install shadowformonero to $MONEROSIM_BIN (recommended)"
     echo "  n/N - Skip (you'll need shadow installed at ~/.monerosim/bin/shadow)"
     echo ""
-    # Drain stdin so a stray keypress during the previous build phases doesn't auto-answer.
-    read -r -t 0.1 -N 1000 _ 2>/dev/null || true
-    read -p "Install shadowformonero? (Y/n): " -r
+    ask "Install shadowformonero? (Y/n): " Y
 
     if [[ ! $REPLY =~ ^[Nn]$ ]]; then
         log_info "Installing shadowformonero..."
@@ -899,9 +960,7 @@ else
     fi
 
     # Clone official Monero repository at the pinned tag
-    git clone --branch "$MONERO_REF" --recursive "$MONERO_REPO" "$MONERO_DIR"
-
-    if [[ $? -ne 0 ]]; then
+    if ! git clone --branch "$MONERO_REF" --recursive "$MONERO_REPO" "$MONERO_DIR"; then
         log_err "Failed to clone Monero repository"
         log_err "Please check your internet connection and try again"
         exit 1
@@ -1006,16 +1065,9 @@ cd build/release
 
 # Configure with CMake
 log_info "Configuring Monero build..."
-# Hardware-wallet support (Trezor, Ledger) is irrelevant inside Shadow and pulls
-# the protobuf toolchain plus ~25 extra translation units into the wallet build.
-# USE_DEVICE_TREZOR=OFF turns device_trezor into a stub (monero's own CheckTrezor
-# option); CMAKE_DISABLE_FIND_PACKAGE_HIDAPI is CMake's generic off-switch for an
-# optional find_package, and every Ledger source/define/link in monero is gated
-# on HIDAPI_FOUND. Verified 2026-09-26: wallet_rpc_server links none of hidapi,
-# libusb, udev or protobuf. monerod is unaffected either way.
-cmake -DCMAKE_BUILD_TYPE=Release -DUSE_DEVICE_TREZOR=OFF -DCMAKE_DISABLE_FIND_PACKAGE_HIDAPI=TRUE ../..
-
-if [[ $? -ne 0 ]]; then
+# MONERO_CMAKE_FLAGS (scripts/build_lib.sh) turns hardware-wallet support off;
+# update.sh configures monero with the same flags.
+if ! cmake "${MONERO_CMAKE_FLAGS[@]}" ../..; then
     log_err "Failed to configure Monero with CMake"
     exit 1
 fi
@@ -1026,15 +1078,15 @@ fi
 # can each peak at ~2GB during compile.
 if [[ "$FULL_MONERO_COMPILE" == "true" ]]; then
     log_info "Compiling ALL Monero binaries (--full-monero-compile enabled, -j${BUILD_JOBS})..."
-    make -j"$BUILD_JOBS"
+    MONERO_MAKE_TARGETS=()
 else
     # Build only the binaries we need (daemon and wallet_rpc_server)
     # This is much faster than building everything
     log_info "Compiling monerod and monero-wallet-rpc only (use --full-monero-compile for all, -j${BUILD_JOBS})..."
-    make -j"$BUILD_JOBS" daemon wallet_rpc_server
+    MONERO_MAKE_TARGETS=(daemon wallet_rpc_server)
 fi
 
-if [[ $? -ne 0 ]]; then
+if ! make -j"$BUILD_JOBS" ${MONERO_MAKE_TARGETS[@]+"${MONERO_MAKE_TARGETS[@]}"}; then
     log_err "Failed to build Monero binaries"
     exit 1
 fi
@@ -1083,18 +1135,20 @@ log_header "Step 7: Installing Monero Binaries"
 
 log_info "Installing Monero binaries to $MONEROSIM_BIN..."
 
+# The build above can take an hour: a run may have started since the check at
+# the top. Installs are atomic (a running monerod is replaced, not written to).
+guard_live_runs || exit 1
+
 # Install the monerod binary
 MAIN_BINARY="${MONEROD_BINARIES[0]}"
 log_info "Installing monerod binary: $MAIN_BINARY -> $MONEROSIM_BIN/monerod"
-cp "$MAIN_BINARY" "$MONEROSIM_BIN/monerod"
-chmod +x "$MONEROSIM_BIN/monerod"
+install_atomic "$MAIN_BINARY" "$MONEROSIM_BIN/monerod"
 
 # Install monero-wallet-rpc if found
 if [[ ${#MONERO_WALLET_BINARIES[@]} -gt 0 ]]; then
     MAIN_WALLET_BINARY="${MONERO_WALLET_BINARIES[0]}"
     log_info "Installing monero-wallet-rpc binary: $MAIN_WALLET_BINARY -> $MONEROSIM_BIN/monero-wallet-rpc"
-    cp "$MAIN_WALLET_BINARY" "$MONEROSIM_BIN/monero-wallet-rpc"
-    chmod +x "$MONEROSIM_BIN/monero-wallet-rpc"
+    install_atomic "$MAIN_WALLET_BINARY" "$MONEROSIM_BIN/monero-wallet-rpc"
 fi
 
 # Verify the binaries work
@@ -1125,12 +1179,18 @@ if [[ ! -f "./target/release/monerosim" ]]; then
     exit 1
 fi
 
-./target/release/monerosim --config test_configs/quickstart.yaml --output shadow_output
-
-if [[ $? -eq 0 ]] && [[ -f "shadow_output/shadow_agents.yaml" ]]; then
+# A smoke check of the generator only: output, daemon data and shared dir all go
+# to one temp dir that is removed afterwards. (Without the two env vars the
+# generator makes its own /tmp/monerosim-<id> namespace, which would be left behind.)
+STEP8_DIR=$(mktemp -d "${TMPDIR:-/tmp}/setup-step8.XXXXXX")
+if MONEROSIM_DAEMON_DATA_DIR="$STEP8_DIR/data" MONEROSIM_SHARED_DIR="$STEP8_DIR/shared" \
+        ./target/release/monerosim --config test_configs/quickstart.yaml --output "$STEP8_DIR/shadow_output" \
+    && [[ -f "$STEP8_DIR/shadow_output/shadow_agents.yaml" ]]; then
     log_ok "Shadow configuration generated successfully"
+    rm -rf "$STEP8_DIR"
 else
     log_err "Failed to generate Shadow configuration"
+    rm -rf "$STEP8_DIR"
     exit 1
 fi
 
@@ -1204,7 +1264,8 @@ install_cuprate() {
         exit 1
     fi
 
-    cp -f "$cuprate_dir/target/release/cuprated" "$MONEROSIM_BIN/cuprated"
+    guard_live_runs || exit 1
+    install_atomic "$cuprate_dir/target/release/cuprated" "$MONEROSIM_BIN/cuprated"
     log_ok "Installed cuprated to $MONEROSIM_BIN/cuprated"
     cd "$SCRIPT_DIR"
 }
@@ -1216,97 +1277,12 @@ else
     log_info "Skipping cuprate — pass --cuprate to install cuprated for multi-node-type configs"
 fi
 
-install_sim_monerod() {
-    # monerod-sim = vanilla monero (monero.pin) + every patch in patches/series,
-    # applied in its order. Each is flag-gated and stock when its flags are
-    # absent; the series file names each patch's owner and flags. One build
-    # serves every feature; monerod-hf is kept as a symlink alias so the hard
-    # fork and eclipse configs that name it keep working.
-    local patches=()
-    mapfile -t patches < <(patch_series_paths "$SCRIPT_DIR")
-    if [[ ${#patches[@]} -eq 0 ]]; then
-        log_err "patches/series lists no patches"
-        exit 1
-    fi
-    local p
-    for p in "${patches[@]}"; do
-        if [[ ! -f "$p" ]]; then
-            log_err "Patch not found: $p"
-            exit 1
-        fi
-    done
-    if [[ ! -d "$MONERO_DIR/.git" ]]; then
-        log_err "Monero checkout not found at $MONERO_DIR (run the main setup first)"
-        exit 1
-    fi
-    local monero_ref
-    monero_ref=$(tr -d '[:space:]' < "$SCRIPT_DIR/monero.pin")
-
-    # Build in a DETACHED WORKTREE of the pinned checkout. The patches are
-    # applied there and only there: the main checkout — and the primary
-    # monerod built from it — stays byte-for-byte vanilla. Recreated from
-    # scratch every run so no stale patch state can survive; ccache keeps the
-    # rebuild cheap.
-    local sim_build_dir="$MONEROSIM_HOME/build/monero-sim"
-    mkdir -p "$MONEROSIM_HOME/build"
-    local d
-    for d in "$sim_build_dir" "$MONEROSIM_HOME/build/monero-hf"; do
-        if [[ -d "$d" ]]; then
-            git -C "$MONERO_DIR" worktree remove --force "$d" 2>/dev/null || rm -rf "$d"
-        fi
-    done
-    git -C "$MONERO_DIR" worktree prune 2>/dev/null || true
-    git -C "$MONERO_DIR" fetch --tags --force origin >/dev/null 2>&1 || true
-    if ! git -C "$MONERO_DIR" worktree add --detach "$sim_build_dir" "$monero_ref"; then
-        log_err "Could not create monero worktree at $monero_ref (see monero.pin)"
-        exit 1
-    fi
-
-    # Tripwire: when monero.pin moves past what a patch applies to, fail
-    # loudly here instead of drifting silently. Patches are applied in order,
-    # so each check runs against the tree with the earlier ones already in.
-    for p in "${patches[@]}"; do
-        if ! git -C "$sim_build_dir" apply --check "$p"; then
-            log_err "${p#"$SCRIPT_DIR"/} no longer applies to monero $monero_ref"
-            log_err "The patch must be rebased onto the new pin (or upstreamed)."
-            exit 1
-        fi
-        git -C "$sim_build_dir" apply "$p"
-    done
-    (cd "$sim_build_dir" && git submodule update --init --recursive)
-
-    log_info "Building patched monerod (monerod-sim, -j${BUILD_JOBS}) — this takes a while..."
-    if ! (cd "$sim_build_dir" && mkdir -p build/release && cd build/release \
-          && cmake -DCMAKE_BUILD_TYPE=Release -DUSE_DEVICE_TREZOR=OFF -DCMAKE_DISABLE_FIND_PACKAGE_HIDAPI=TRUE ../.. > cmake.log 2>&1 \
-          && nice -n10 make -j"$BUILD_JOBS" daemon); then
-        log_err "monerod-sim build failed (see $sim_build_dir/build/release/cmake.log)"
-        exit 1
-    fi
-
-    # Replace the slot rather than write through it: if the path is ever a
-    # symlink alias, a plain cp -f would silently overwrite the alias TARGET.
-    rm -f "$MONEROSIM_BIN/monerod-sim"
-    cp -f "$sim_build_dir/build/release/bin/monerod" "$MONEROSIM_BIN/monerod-sim"
-    # Alias for configs that predate the combined build (daemon: monerod-hf) —
-    # the hard fork and eclipse scenarios both name it.
-    ln -sfn monerod-sim "$MONEROSIM_BIN/monerod-hf"
-    rm -f "$MONEROSIM_BIN/monerod-hf.provenance"
-    {
-        echo "binary: monerod-sim (alias: monerod-hf)"
-        echo "base: $monero_ref (monero.pin)"
-        for p in "${patches[@]}"; do
-            echo "patch: ${p#"$SCRIPT_DIR"/}"
-            echo "patch_sha256: $(sha256sum "$p" | cut -d' ' -f1)"
-        done
-        echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    } > "$MONEROSIM_BIN/monerod-sim.provenance"
-    log_ok "Installed monerod-sim to $MONEROSIM_BIN/monerod-sim (alias monerod-hf)"
-    cd "$SCRIPT_DIR"
-}
-
 if [[ "$INSTALL_SIM_BINARY" == true ]]; then
     log_header "Step 9c: Installing monerod-sim (hard fork + native mining + peerlist-dump patches)"
-    install_sim_monerod
+    # monerod-sim = vanilla monero (monero.pin) + every patch in patches/series,
+    # built in a worktree of the monero checkout (scripts/build_lib.sh); the
+    # primary monerod stays vanilla. monerod-hf is kept as a symlink alias.
+    build_sim_monerod "$MONERO_DIR" || exit 1
 else
     log_info "Skipping monerod-sim — pass --sim-binary to build it for hard fork / native mining scenario configs"
 fi
@@ -1334,9 +1310,7 @@ log_info "Choose an option:"
 echo "  y/Y - Run the full test simulation"
 echo "  n/N - Skip test simulation and exit setup"
 echo ""
-# Drain stdin so a stray keypress during the long build doesn't auto-answer the prompt.
-read -r -t 0.1 -N 1000 _ 2>/dev/null || true
-read -p "Run test simulation? (y/N): " -r
+ask "Run test simulation? (y/N): " N
 
 if [[ $REPLY =~ ^[Yy]$ ]]; then
     log_info "Delegating to ./run_sim.sh — the same path users run day-to-day."
