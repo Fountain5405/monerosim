@@ -246,3 +246,40 @@ fn wizard_passes_the_selected_run_dir() {
         "start_here.sh must pass --run-dir \"$target\" to tx-analyzer"
     );
 }
+
+/// B2-1: an explicit `--run-dir` that does not resolve is a hard error naming
+/// the path. It must not fall back to the newest run (here: $MONEROSIM_RUN_DIR
+/// and an archive base that would both resolve).
+#[test]
+fn a_mistyped_run_dir_is_an_error_not_the_newest_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().join("archived_runs");
+    let newest = base.join("20261218_999999_newest");
+    copy_dir(&fixture_run(), &newest);
+    std::fs::create_dir_all(newest.join("shadow_output")).unwrap();
+    let typo = base.join("20261218_999999_newesX");
+    for env_run in [None, Some(&newest)] {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_tx-analyzer"));
+        c.current_dir(tmp.path())
+            .env_remove("MONEROSIM_RUN_DIR")
+            .env_remove("MONEROSIM_SHARED_DIR")
+            .env_remove("MONEROSIM_DAEMON_DATA_DIR")
+            .env("MONEROSIM_ARCHIVE_BASE", &base);
+        if let Some(r) = env_run {
+            c.env("MONEROSIM_RUN_DIR", r);
+        }
+        let o = c
+            .arg("--no-cache")
+            .arg("--run-dir")
+            .arg(&typo)
+            .arg("-o")
+            .arg(tmp.path().join("out"))
+            .arg("summary")
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(!o.status.success(), "must fail: {}{err}", stdout(&o));
+        assert!(err.contains("20261218_999999_newesX"), "names the path: {err}");
+        assert!(!stdout(&o).contains("Log data parsed"), "analysed a run");
+    }
+}

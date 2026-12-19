@@ -214,11 +214,21 @@ fn main() -> Result<()> {
     } else {
         cli.run_dir.clone()
     };
-    let resolved_run_dir = if needs_run {
+    // An explicit run (--run-dir, or the one an explicit --data-dir sits in)
+    // that does not resolve is an error: falling back to $MONEROSIM_RUN_DIR or
+    // the newest run would analyse a run the caller did not name (B2-1). Only
+    // with no run named does the contract's env/newest fallback apply.
+    let resolved_run_dir = if needs_run || run_dir_arg.is_some() {
         match monerosim::run_dir::resolve_run_dir(run_dir_arg.as_deref()) {
             Ok(run_dir) => {
                 log::info!("Run-dir contract resolved run: {}", run_dir.display());
                 Some(run_dir)
+            }
+            Err(e) if run_dir_arg.is_some() => {
+                return Err(color_eyre::eyre::eyre!(
+                    "cannot resolve the run directory {}: {e}",
+                    run_dir_arg.as_deref().map(Path::display).unwrap()
+                ));
             }
             Err(e) => {
                 log::warn!("Run-dir contract could not resolve a run: {e}");
@@ -226,7 +236,7 @@ fn main() -> Result<()> {
             }
         }
     } else {
-        run_dir_arg
+        None
     };
     let data_dir: PathBuf = cli.data_dir.clone().unwrap_or_else(|| {
         resolved_run_dir
