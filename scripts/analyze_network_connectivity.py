@@ -7,13 +7,15 @@ It parses connection logs, builds network graphs, analyzes IP address usage with
 and provides insights into connectivity issues.
 
 Usage:
-    python analyze_network_connectivity.py --config CONFIG_FILE [--run-dir RUN_DIR] [--logs LOG_DIR] [--output OUTPUT_DIR]
+    python analyze_network_connectivity.py --config CONFIG_FILE [--run-dir RUN_DIR] [--logs LOG_DIR] [--registry-dir DIR] [--output OUTPUT_DIR]
 
 Arguments:
     --config: Path to the simulation config file (required)
     --run-dir: Run directory (default: $MONEROSIM_RUN_DIR, else the newest under archived_runs/).
                The nodes come from that run's own agent registry.
-    --logs: Path to the daemon log directory (default: the run's)
+    --logs: Path to the daemon log directory (default: the run's). Needs --run-dir or --registry-dir;
+            exits 2 without one (the newest run is never borrowed). Nothing outside it is read.
+    --registry-dir: Agent registry directory (default: the run's)
     --output: Output directory for analysis results (default: <run>/analysis_output/network_connectivity)
 
 Exits non-zero when it finds no nodes or no edges.
@@ -109,6 +111,8 @@ class NetworkConnectivityAnalyzer:
 
     def __init__(self, config_file: str, logs_dir: str, output_dir: str, shadow_config: Optional[Path] = None,
                  registry_dir: Optional[Path] = None, run_dir: Optional[Path] = None):
+        """run_dir: where to look for a node's pre-2026-11 monerod*.stdout when logs_dir has
+        none. Pass None when the caller named logs_dir itself (then only logs_dir is read)."""
         self.config_file = Path(config_file)
         self.logs_dir = Path(logs_dir)
         self.registry_dir = Path(registry_dir) if registry_dir else None
@@ -570,22 +574,39 @@ def main(argv=None):
     parser.add_argument('--run-dir', default=None,
                         help='Run directory (default: $MONEROSIM_RUN_DIR, else newest under archived_runs/). '
                              'Supplies --logs, --output and the generated shadow_agents.yaml unless overridden.')
-    parser.add_argument('--logs', default=None, help='Path to daemon log directory (default: from --run-dir)')
+    parser.add_argument('--logs', default=None,
+                        help='Path to daemon log directory (default: from --run-dir). Needs --run-dir or '
+                             '--registry-dir: the newest run is never borrowed to go with it.')
+    parser.add_argument('--registry-dir', default=None,
+                        help='Agent registry directory (default: the run\'s). With --logs this replaces --run-dir.')
     parser.add_argument('--output', help='Output directory (default: <run>/analysis_output/network_connectivity)')
     args = parser.parse_args(argv)
 
-    try:
-        run_dir = resolve_run_dir(args.run_dir)
-    except RunDirNotFound as e:
-        print(f"ERROR: {e}", file=sys.stderr)
+    if args.logs and not args.run_dir and not args.registry_dir:
+        print("ERROR: --logs needs --run-dir or --registry-dir (the newest run is not used with it)",
+              file=sys.stderr)
         return 2
-    announce(run_dir)
+    if args.logs and not Path(args.logs).is_dir():
+        print(f"ERROR: --logs is not a directory: {args.logs}", file=sys.stderr)
+        return 2
+    run_dir = None
+    if args.run_dir or not args.logs:
+        try:
+            run_dir = resolve_run_dir(args.run_dir)
+        except RunDirNotFound as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 2
+        announce(run_dir)
+    if run_dir is None and not args.output:
+        print("ERROR: --output is required without a run directory", file=sys.stderr)
+        return 2
     logs = args.logs or str(daemon_log_dir(run_dir) or DEFAULT_LOGS_DIR)
     output = args.output or str(run_dir / 'analysis_output' / 'network_connectivity')
-    candidate = run_dir / 'shadow_agents.yaml'
-    shadow_config = candidate if candidate.is_file() else None
+    candidate = run_dir / 'shadow_agents.yaml' if run_dir else None
+    shadow_config = candidate if candidate and candidate.is_file() else None
+    registry_dir = Path(args.registry_dir) if args.registry_dir else resolve_registry_dir(run_dir)
     analyzer = NetworkConnectivityAnalyzer(args.config, logs, output, shadow_config,
-                                           registry_dir=resolve_registry_dir(run_dir), run_dir=run_dir)
+                                           registry_dir=registry_dir, run_dir=None if args.logs else run_dir)
     analysis = analyzer.run_analysis()
     if not analysis['num_nodes'] or not analysis['num_edges']:
         log_error("NetworkConnectivityAnalyzer",
