@@ -2260,7 +2260,10 @@ archive_daemon_logs() {
 
     local failed=0
     local count=0
-    for log_file in "$DAEMON_DATA_BASE"/monero-*/bitmonero.log; do
+    # bitmonero.log* : the live file and every rotated bitmonero.log-<ts>[.gz]
+    # piece. The daemon dirs are deleted after this step, so a piece left
+    # behind here is lost.
+    for log_file in "$DAEMON_DATA_BASE"/monero-*/bitmonero.log*; do
         [[ -f "$log_file" ]] || continue
         local node_dir
         node_dir=$(dirname "$log_file")
@@ -2331,7 +2334,7 @@ archive_daemon_logs() {
     if [[ $((count + cup_count)) -gt 0 ]]; then
         local total_size
         total_size=$(du -sh "$logs_dir" 2>/dev/null | cut -f1)
-        log_ok "Daemon logs: $count monerod (bitmonero.log) + $cup_count cuprate log file(s) archived ($total_size total)"
+        log_ok "Daemon logs: $count monerod (bitmonero.log*) + $cup_count cuprate log file(s) archived ($total_size total)"
     else
         log_warn "No daemon logs found in $DAEMON_DATA_BASE/monero-*/"
     fi
