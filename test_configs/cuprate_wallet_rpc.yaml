@@ -76,8 +76,12 @@ agents:
     can_receive_distributions: true
 
   # Relay pool. node_implementations.cuprated=0.5 makes half of these cuprated;
-  # which half is deterministic for a fixed seed and is pinned below by the
-  # explicit daemon addresses (verified against the generated shadow config).
+  # which half is deterministic for a fixed seed: relay-004, relay-005 and
+  # relay-006 (cuprated), relay-001..003 (monerod). The wallets below are
+  # pinned by explicit daemon addresses, because a remote daemon address is
+  # "auto" or ip:port and cannot name an agent id. The IPs are the ones the
+  # generator assigns these relays (generate and read shadow_agents.yaml);
+  # re-pin them if the seed, GML or relay list changes.
   relay-001:
     daemon: monerod
     start_time: 5m
@@ -99,9 +103,9 @@ agents:
 
   # --- TREATMENT: light wallets talking to a CUPRATED daemon ---
   cupuser-01:
-    # relay-001 = cuprated (verified in generated shadow_agents.yaml)
+    # relay-004 = cuprated
     daemon:
-      address: "181.0.0.10:18081"
+      address: "7.0.0.10:18081"
     wallet: monero-wallet-rpc
     script: agents.regular_user
     start_time: 2400s
@@ -109,9 +113,9 @@ agents:
     activity_start_time: 14400
     can_receive_distributions: true
   cupuser-02:
-    # relay-002 = cuprated
+    # relay-005 = cuprated
     daemon:
-      address: "105.0.0.10:18081"
+      address: "31.0.0.10:18081"
     wallet: monero-wallet-rpc
     script: agents.regular_user
     start_time: 2410s
@@ -121,9 +125,9 @@ agents:
 
   # --- CONTROL: light wallets talking to a MONEROD daemon ---
   monuser-01:
-    # relay-004 = monerod
+    # relay-001 = monerod
     daemon:
-      address: "7.0.0.10:18081"
+      address: "181.0.0.10:18081"
     wallet: monero-wallet-rpc
     script: agents.regular_user
     start_time: 2420s
@@ -131,9 +135,9 @@ agents:
     activity_start_time: 14400
     can_receive_distributions: true
   monuser-02:
-    # relay-005 = monerod
+    # relay-002 = monerod
     daemon:
-      address: "31.0.0.10:18081"
+      address: "105.0.0.10:18081"
     wallet: monero-wallet-rpc
     script: agents.regular_user
     start_time: 2430s
