@@ -19,7 +19,7 @@ use crate::shadow::{
 };
 use crate::topology::Topology;
 use crate::utils::duration::parse_duration_to_seconds;
-use crate::utils::validation::{validate_gml_ip_consistency, validate_topology_config};
+use crate::utils::validation::validate_gml_ip_consistency;
 use serde_json;
 use serde_yaml;
 use std::collections::BTreeMap;
@@ -276,10 +276,11 @@ fn compose_base_environment(
     ))
 }
 
-/// Extract peer mode, configured seed-node list, topology, and GML
-/// distribution config from the optional `network` block. The defaults match
-/// the legacy fall-throughs (Dynamic peer mode, no seeds, DAG topology, no
-/// distribution overrides).
+/// Extract peer mode, configured seed-node list (agent ids), topology
+/// template, and GML distribution config from the optional `network` block.
+/// Defaults: Dynamic peer mode, no seed list (the miners seed), no
+/// distribution overrides. The template is returned as configured: `None`
+/// means "not set", which Hardcoded / Hybrid read as Dag and Dynamic requires.
 #[allow(clippy::type_complexity)]
 fn extract_network_topology_config(
     config: &Config,
@@ -301,7 +302,6 @@ fn extract_network_topology_config(
         }) => {
             let mode = peer_mode.as_ref().unwrap_or(&PeerMode::Dynamic).clone();
             let seeds = seed_nodes.as_ref().unwrap_or(&Vec::new()).clone();
-            let topo = topology.as_ref().unwrap_or(&Topology::Dag).clone();
             // Extract distribution config (defaults to Global strategy)
             let (strategy, weights, prefix_sharing) = match distribution {
                 Some(dist) => (
@@ -311,7 +311,14 @@ fn extract_network_topology_config(
                 ),
                 None => (None, None, None), // Will default to Global in distribution.rs
             };
-            (mode, seeds, Some(topo), strategy, weights, prefix_sharing)
+            (
+                mode,
+                seeds,
+                topology.clone(),
+                strategy,
+                weights,
+                prefix_sharing,
+            )
         }
         Some(Network::Switch {
             peer_mode,
@@ -321,21 +328,10 @@ fn extract_network_topology_config(
         }) => {
             let mode = peer_mode.as_ref().unwrap_or(&PeerMode::Dynamic).clone();
             let seeds = seed_nodes.as_ref().unwrap_or(&Vec::new()).clone();
-            let topo = topology.as_ref().unwrap_or(&Topology::Dag).clone();
             // Switch topology doesn't use distribution config
-            (mode, seeds, Some(topo), None, None, None)
+            (mode, seeds, topology.clone(), None, None, None)
         }
-        None => {
-            // Default to Dynamic mode with no seed nodes and DAG topology
-            (
-                PeerMode::Dynamic,
-                Vec::new(),
-                Some(Topology::Dag),
-                None,
-                None,
-                None,
-            )
-        }
+        None => (PeerMode::Dynamic, Vec::new(), None, None, None, None),
     }
 }
 
@@ -595,6 +591,27 @@ fn build_miner_registry(
     miner_registry
 }
 
+/// A Switch network's configured `bandwidth` / `latency`, checked. `None` for
+/// a GML network, no network block, or a switch with neither key set.
+fn switch_link(
+    network: &Option<Network>,
+) -> color_eyre::eyre::Result<Option<crate::topology::switch::SwitchLink>> {
+    match network {
+        Some(Network::Switch {
+            network_type,
+            bandwidth,
+            latency,
+            ..
+        }) => crate::topology::switch::parse_switch_link(
+            network_type,
+            bandwidth.as_deref(),
+            latency.as_deref(),
+        )
+        .map_err(|e| color_eyre::eyre::eyre!(e)),
+        _ => Ok(None),
+    }
+}
+
 /// Choose the Shadow network graph type based on the configured network
 /// block. GML configurations defer to `generate_gml_network_config` for the
 /// emitted topology file; switch / unset configurations build a synthetic
@@ -620,11 +637,30 @@ fn build_shadow_network_graph(
                 }
             }
         }
-        Some(Network::Switch { network_type, .. }) => ShadowGraph {
-            graph_type: network_type.clone(),
-            file: None,
-            nodes: None,
-            edges: None,
+        Some(Network::Switch { network_type, .. }) => match switch_link(network)? {
+            // Neither bandwidth nor latency set: Shadow's built-in graph.
+            None => ShadowGraph {
+                graph_type: network_type.clone(),
+                file: None,
+                nodes: None,
+                edges: None,
+            },
+            // The same one-node graph with the configured values, written
+            // next to the Shadow config like a GML network's topology.
+            Some(link) => {
+                let gml_path = output_dir.join("topology.gml");
+                std::fs::write(&gml_path, crate::topology::switch::switch_gml(&link)).map_err(
+                    |e| color_eyre::eyre::eyre!("Failed to write {:?}: {}", gml_path, e),
+                )?;
+                ShadowGraph {
+                    graph_type: "gml".to_string(),
+                    file: Some(ShadowFileSource {
+                        path: gml_path.to_string_lossy().to_string(),
+                    }),
+                    nodes: None,
+                    edges: None,
+                }
+            }
         },
         None => ShadowGraph {
             graph_type: "1_gbit_switch".to_string(),
@@ -762,9 +798,6 @@ pub fn generate_agent_shadow_config(
     let monerod_path = format!("{}/.monerosim/bin/monerod", home_dir);
     let wallet_path = format!("{}/.monerosim/bin/monero-wallet-rpc", home_dir);
 
-    // Store seed nodes for P2P connections
-    let mut seed_nodes: Vec<String> = Vec::new();
-
     // Determine if we're actually using GML topology based on network configuration
     let using_gml_topology = if let Some(Network::Gml { path: _, .. }) = &config.network {
         true // We're using GML topology
@@ -782,20 +815,30 @@ pub fn generate_agent_shadow_config(
         distribution_prefix_sharing,
     ) = extract_network_topology_config(config);
 
-    // Validate topology configuration
-    // Count user agents (agents with daemon or wallet)
-    let user_agent_count = config
-        .agents
-        .agents
-        .iter()
-        .filter(|(_, cfg)| cfg.has_local_daemon() || cfg.has_remote_daemon() || cfg.has_wallet())
-        .count();
-
-    if let Some(topo) = &topology {
-        if let Err(e) = validate_topology_config(topo, user_agent_count) {
-            println!("Warning: Topology validation failed: {}", e);
-            // Continue with default DAG topology
-        }
+    // Check the network-mode settings (peer mode, topology template,
+    // seed_nodes) against the declared agents. Everything it rejects is a hard
+    // error: a mode that cannot be honoured must not silently become another.
+    let out_peers = match config
+        .general
+        .daemon_defaults
+        .as_ref()
+        .and_then(|d| d.get("out-peers"))
+    {
+        Some(crate::config::OptionValue::Number(n)) if *n >= 0 => *n as usize,
+        _ => crate::topology::peer_connections::MONEROD_DEFAULT_OUT_PEERS,
+    };
+    for warning in crate::topology::validate_network_modes(
+        &config.agents,
+        &peer_mode,
+        topology.as_ref(),
+        &seed_node_list,
+        config.general.fallback_seeds,
+        out_peers,
+    )
+    .map_err(|e| color_eyre::eyre::eyre!(e))?
+    {
+        log::warn!("{}", warning);
+        println!("Warning: {}", warning);
     }
 
     // Informative print only: the real seed wiring (--add-priority-node) is
@@ -804,7 +847,12 @@ pub fn generate_agent_shadow_config(
     // process_user_agents allocates (and caches) every miner's IP against
     // network node 0, pinning all miners into node 0's subnet regardless of
     // their GML placement (docs/20260711_code_quality_review.md, P0 #1).
-    if seed_node_list.is_empty() {
+    if matches!(peer_mode, PeerMode::Hardcoded) {
+        println!(
+            "Peer mode Hardcoded: daemons dial only their {:?} template neighbours; no seed list",
+            topology.as_ref().unwrap_or(&Topology::Dag)
+        );
+    } else if seed_node_list.is_empty() {
         let miner_ids: Vec<&String> = config
             .agents
             .agents
@@ -818,8 +866,15 @@ pub fn generate_agent_shadow_config(
             miner_ids
         );
     } else {
-        println!("Using configured seed nodes: {:?}", seed_node_list);
+        println!(
+            "Using network.seed_nodes as seed sources (IPs assigned at host emission): {:?}",
+            seed_node_list
+        );
     }
+    // The seed list for P2P connections. process_user_agents takes the
+    // configured seed ids here and returns the seed list as ip:port (see
+    // build_peer_topology).
+    let mut seed_nodes: Vec<String> = seed_node_list.clone();
 
     // Create scripts directory for wrapper scripts (used by all agent types)
     let scripts_dir = output_path
@@ -852,8 +907,22 @@ pub fn generate_agent_shadow_config(
     // `<repo>/sibling_repos/monero` (or sibling layouts), with the
     // hardcoded constant as a fallback.
     let repo_dir = std::path::Path::new(&current_dir);
+    // Hardcoded mode has no discovery: a seed host would sit outside the
+    // template and dial into it, so none are injected (`custom` was rejected
+    // above).
+    let fallback_seeds_mode = if matches!(peer_mode, PeerMode::Hardcoded) {
+        if matches!(
+            config.general.fallback_seeds,
+            crate::config::FallbackSeedsMode::Auto
+        ) {
+            log::info!("Peer mode Hardcoded: no fallback-seed hosts are injected");
+        }
+        crate::config::FallbackSeedsMode::Off
+    } else {
+        config.general.fallback_seeds
+    };
     let (effective_agents, _seed_count) = prepare_fallback_seeds(
-        config.general.fallback_seeds,
+        fallback_seeds_mode,
         &config.agents,
         &mut ip_registry,
         repo_dir,
@@ -1060,6 +1129,16 @@ pub fn generate_agent_shadow_config(
             e
         )
     })?;
+
+    // A configured switch bandwidth is a property of the switch, so every
+    // host on it gets it, whatever emitted the host.
+    if let Some(link) = switch_link(&config.network)? {
+        let bits = link.bandwidth_bits.to_string();
+        for host in hosts.values_mut() {
+            host.bandwidth_down = Some(bits.clone());
+            host.bandwidth_up = Some(bits.clone());
+        }
+    }
 
     // Build Shadow's network graph from the configured network block.
     let shadow_graph =

@@ -303,32 +303,24 @@ impl Config {
         (n >= LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD).then_some(n)
     }
 
-    /// Validate peer configuration based on peer mode
+    /// Validate `peer_mode` against `seed_nodes` (a list of agent ids). The
+    /// checks that need the agents (unknown ids, template sizes, ...) are in
+    /// `topology::validate_network_modes`.
     fn validate_peer_config(
         peer_mode: &Option<PeerMode>,
         seed_nodes: &Option<Vec<String>>,
     ) -> Result<(), ValidationError> {
-        if let Some(mode) = peer_mode {
-            match mode {
-                PeerMode::Hardcoded | PeerMode::Hybrid => {
-                    if !seed_nodes.as_ref().is_some_and(|n| !n.is_empty()) {
-                        return Err(ValidationError::InvalidNetwork(format!(
-                            "seed_nodes must be provided and non-empty for peer_mode {:?}",
-                            mode
-                        )));
-                    }
-                }
-                PeerMode::Dynamic => {
-                    // For Dynamic, seed_nodes can be None or empty
-                }
-            }
-        }
-
-        // If seed_nodes is provided, ensure it's not empty
         if let Some(nodes) = seed_nodes {
             if nodes.is_empty() {
                 return Err(ValidationError::InvalidNetwork(
                     "seed_nodes cannot be an empty list".to_string(),
+                ));
+            }
+            if matches!(peer_mode, Some(PeerMode::Hardcoded)) {
+                return Err(ValidationError::InvalidNetwork(
+                    "seed_nodes cannot be used with peer_mode Hardcoded: that mode has no \
+                     peer discovery"
+                        .to_string(),
                 ));
             }
         }

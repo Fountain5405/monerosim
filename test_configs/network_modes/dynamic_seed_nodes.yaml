@@ -1,0 +1,81 @@
+# Network-mode integration config: peer_mode Dynamic with network.seed_nodes.
+#
+# relay-001 and relay-002 replace the miners as the seed list: relay-003,
+# relay-004, user-001 and user-002 get --seed-node for both (and none for the
+# miners); relay-001 and relay-002 get --add-priority-node to both miners.
+# The miners keep their ring link.
+# Template members, in agent order: miner-001, miner-002, relay-001..004,
+# user-001, user-002 (the agents that run a daemon). Every agent has an
+# explicit start_time: the run is short, and without one a non-miner daemon
+# starts at 2 h.
+general:
+  stop_time: 40m
+  simulation_seed: 12345
+  bootstrap_end_time: 20m
+  enable_dns_server: true
+  shadow_log_level: warning
+  progress: true
+  runahead: 100ms
+  process_threads: 2
+  native_preemption: true
+  daemon_defaults:
+    log-level: 1
+    max-log-file-size: 0
+    db-sync-mode: fastest
+    no-zmq: true
+    non-interactive: true
+  wallet_defaults:
+    log-level: 1
+network:
+  path: gml_processing/1200_nodes_caida_with_loops.gml
+  peer_mode: Dynamic
+  seed_nodes: [relay-001, relay-002]
+agents:
+  miner-001:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.autonomous_miner
+    start_time: 0s
+    hashrate: 50
+    can_receive_distributions: true
+  miner-002:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.autonomous_miner
+    start_time: 1s
+    hashrate: 50
+    can_receive_distributions: true
+  relay-001:
+    daemon: monerod
+    start_time: 60s
+  relay-002:
+    daemon: monerod
+    start_time: 61s
+  relay-003:
+    daemon: monerod
+    start_time: 62s
+  relay-004:
+    daemon: monerod
+    start_time: 63s
+  user-001:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+    start_time: 120s
+    transaction_interval: 120
+    activity_start_time: 14400
+    can_receive_distributions: true
+  user-002:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+    start_time: 130s
+    transaction_interval: 120
+    activity_start_time: 14520
+    can_receive_distributions: true
+  miner-distributor:
+    script: agents.miner_distributor
+    wait_time: 4200
+  simulation-monitor:
+    script: agents.simulation_monitor
+    poll_interval: 300

@@ -14,8 +14,8 @@ use crate::process::{
 };
 use crate::shadow::{ExpectedFinalState, ShadowHost};
 use crate::topology::{
-    build_peer_topology, distribute_agents_across_topology, generate_topology_connections,
-    runs_poolable_daemon, PeerTopology, Topology,
+    build_peer_topology, distribute_agents_across_topology, runs_poolable_daemon, PeerTopology,
+    Topology,
 };
 use crate::utils::binary::resolve_binary_path_for_shadow;
 use crate::utils::duration::parse_duration_to_seconds;
@@ -515,14 +515,15 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
         miners,
         seed_nodes,
         regular_agents,
-        all_agent_ips,
         miner_connections,
         seed_connections,
+        template_connections,
         agent_endpoints,
     } = build_peer_topology(
         &user_agents,
         &agent_node_assignments,
         peer_mode,
+        topology,
         gml_graph,
         using_gml_topology,
         subnet_manager,
@@ -1058,45 +1059,66 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
             .unwrap_or(false);
         let peer_args: Vec<String> = {
             let mut pa: Vec<String> = Vec::new();
-            // Initial fixed connections for miners / seeds. Eclipsed agents
-            // have no ring/seed links (build_peer_topology skipped them);
-            // their only peering comes from the `peers:` pins below.
-            if is_miner && !is_eclipsed {
-                if let Some(conns) = miner_connections.get(*agent_id) {
-                    for conn in conns {
-                        pa.push(conn.clone());
+            let hardcoded = matches!(peer_mode, PeerMode::Hardcoded);
+            // Hardcoded / Hybrid wire fixed links with flags cuprated's config
+            // cannot express (it takes a seed list only).
+            if !matches!(peer_mode, PeerMode::Dynamic)
+                && template_connections.contains_key(*agent_id)
+                && node_impl_assignment.contains_key(*agent_id)
+            {
+                return Err(color_eyre::eyre::eyre!(
+                    "Agent '{}': peer_mode {:?} is not supported with cuprated nodes \
+                     (general.node_implementations): cuprated has no exclusive or priority \
+                     peers",
+                    agent_id,
+                    peer_mode
+                ));
+            }
+            // Dynamic and Hybrid: the miner ring, the seed list and the
+            // seed-to-miner links. Hardcoded has none of them: its graph is
+            // the template (plus `peers.exclusive` pins) and nothing else.
+            if !hardcoded {
+                // Initial fixed connections for miners / seeds. Eclipsed agents
+                // have no ring/seed links (build_peer_topology skipped them);
+                // their only peering comes from the `peers:` pins below.
+                if is_miner && !is_eclipsed {
+                    if let Some(conns) = miner_connections.get(*agent_id) {
+                        for conn in conns {
+                            pa.push(conn.clone());
+                        }
+                    }
+                } else if is_seed_node || seed_nodes.iter().any(|e| e.is_seed_node && e.index == i)
+                {
+                    if let Some(conns) = seed_connections.get(*agent_id) {
+                        for conn in conns {
+                            pa.push(conn.clone());
+                        }
                     }
                 }
-            } else if is_seed_node || seed_nodes.iter().any(|e| e.is_seed_node && e.index == i) {
-                if let Some(conns) = seed_connections.get(*agent_id) {
-                    for conn in conns {
-                        pa.push(conn.clone());
+                // The seed list for regular agents: the miners, or the agents
+                // of network.seed_nodes. Eclipsed agents bootstrap nowhere: no
+                // --seed-node list, no topology links — whoever they talk to
+                // must be pinned explicitly via `peers:`.
+                let is_actual_seed_node = seed_nodes.iter().any(|e| e.index == i);
+                if !is_miner && !is_actual_seed_node && !is_eclipsed {
+                    for seed_node in seed_agents.iter() {
+                        if !seed_node.starts_with(&format!("{}:", agent_ip)) {
+                            pa.push(format!("--seed-node={}", seed_node));
+                        }
                     }
                 }
             }
-            // Peer connections for regular agents. Eclipsed agents bootstrap
-            // nowhere: no --seed-node list, no topology links — whoever they
-            // talk to must be pinned explicitly via `peers:`.
-            let is_actual_seed_node = seed_nodes.iter().any(|e| e.index == i);
-            if !is_miner && !is_actual_seed_node && !is_eclipsed {
-                for seed_node in seed_agents.iter() {
-                    if !seed_node.starts_with(&format!("{}:", agent_ip)) {
-                        let peer_arg = if matches!(peer_mode, PeerMode::Dynamic) {
-                            format!("--seed-node={}", seed_node)
-                        } else {
-                            format!("--add-priority-node={}", seed_node)
-                        };
-                        pa.push(peer_arg);
-                    }
-                }
-                if matches!(peer_mode, PeerMode::Hybrid) {
-                    if let Some(topo) = topology {
-                        let topology_connections =
-                            generate_topology_connections(topo, i, &all_agent_ips, &agent_ip);
-                        for conn in topology_connections {
-                            pa.push(conn);
-                        }
-                    }
+            // Topology-template links (members only; none in Dynamic mode).
+            // Hardcoded: exclusive, so monerod dials nothing else. Hybrid:
+            // priority, a persistent link next to normal discovery.
+            if let Some(neighbours) = template_connections.get(*agent_id) {
+                let flag = if hardcoded {
+                    "--add-exclusive-node"
+                } else {
+                    "--add-priority-node"
+                };
+                for endpoint in neighbours {
+                    pa.push(format!("{}={}", flag, endpoint));
                 }
             }
             // Explicit `peers:` pins — agent-id references resolved to
@@ -1143,6 +1165,11 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                         pa.push(format!("--add-priority-node={}", endpoint));
                     }
                 }
+            }
+            // Hardcoded / Hybrid: a template link can repeat a ring, seed or
+            // pin link. Dynamic output keeps its historical repeats.
+            if !matches!(peer_mode, PeerMode::Dynamic) {
+                crate::topology::peer_connections::dedup_keep_first(&mut pa);
             }
             pa
         };
