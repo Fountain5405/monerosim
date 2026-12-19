@@ -8,9 +8,12 @@
 # A run lives for its whole life in <archive base>/<run_id>/ where
 # run_id = YYYYmmdd_HHMMSS_<name>[_N]. Resolution order (resolve_run_dir):
 #   1. explicit argument   2. $MONEROSIM_RUN_DIR   3. newest under the base.
-# State (run_dir_state): live (.owner_pid names a process that exists AND,
-# when a start-time token is present, still has that start time),
+# State (run_dir_state): live (.owner_pid, the run's run_sim.sh, OR
+# .shadow_pid, the run's Shadow, names a process that exists AND, when a
+# start-time token is present, still has that start time),
 # complete (summary.txt present), incomplete (neither).
+# Both pid files hold "<pid> <starttime>". A run whose run_sim.sh died while
+# its Shadow runs on is live; `./run_sim.sh --finish <run_dir>` archives it.
 
 # Guard against double-sourcing.
 if [[ -n "${MONEROSIM_RUN_DIR_LIB_SOURCED:-}" ]]; then
@@ -46,14 +49,24 @@ write_owner_pid() {
     echo "$$ $(proc_starttime "$$")" > "$1"
 }
 
-# run_dir_is_live DIR -> 0 iff DIR/.owner_pid names a process that exists.
+# write_pid_file FILE PID -> write "<pid> <starttime>" for PID into FILE
+# (run_sim.sh: .shadow_pid). A PID that is already gone gets start time 0,
+# which no process has, so the file reads as dead instead of matching a
+# later process that reuses the pid.
+write_pid_file() {
+    local start
+    start=$(proc_starttime "$2")
+    echo "$2 ${start:-0}" > "$1"
+}
+
+# pid_file_is_live FILE -> 0 iff FILE names a process that exists.
 # /proc rather than `kill -0` so another user's run counts as live. A second
 # token (process start time, field 22 of /proc/<pid>/stat) guards against
 # pid reuse: when present, the pid must ALSO still have that exact start
 # time. Legacy single-token files fall back to existence-only.
-run_dir_is_live() {
+pid_file_is_live() {
     local line pid start
-    line=$(cat "$1/.owner_pid" 2>/dev/null) || return 1
+    line=$(cat "$1" 2>/dev/null) || return 1
     read -r pid start <<< "$line"
     [[ "$pid" =~ ^[0-9]+$ ]] || return 1
     [[ -d "/proc/$pid" ]] || return 1
@@ -61,6 +74,32 @@ run_dir_is_live() {
     # Malformed start token: fall back to existence-only (parity with run_dirs.py).
     [[ "$start" =~ ^[0-9]+$ ]] || return 0
     [[ "$(proc_starttime "$pid")" == "$start" ]]
+}
+
+# run_dir_owner_is_live DIR -> 0 iff DIR's run_sim.sh (.owner_pid) is alive.
+run_dir_owner_is_live() { pid_file_is_live "$1/.owner_pid"; }
+
+# run_dir_shadow_pid DIR -> echo the pid of DIR's Shadow (.shadow_pid) if it
+# is alive; rc 1 and nothing otherwise. The one way to find a run's Shadow.
+run_dir_shadow_pid() {
+    local pid
+    pid_file_is_live "$1/.shadow_pid" || return 1
+    read -r pid _ < "$1/.shadow_pid"
+    echo "$pid"
+}
+
+# run_dir_signal_shadow DIR SIGNAL -> send SIGNAL to DIR's Shadow; rc 1 if it
+# has none alive. Shadow runs in its own session (setsid), so neither a
+# process-group signal nor `pgrep -s <run_sim.sh's session>` reaches it.
+run_dir_signal_shadow() {
+    local pid
+    pid=$(run_dir_shadow_pid "$1") || return 1
+    kill -s "$2" "$pid"
+}
+
+# run_dir_is_live DIR -> 0 iff DIR's run_sim.sh OR its Shadow is alive.
+run_dir_is_live() {
+    pid_file_is_live "$1/.owner_pid" || pid_file_is_live "$1/.shadow_pid"
 }
 
 # run_dir_state DIR -> echo live | complete | incomplete

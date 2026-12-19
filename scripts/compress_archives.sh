@@ -75,7 +75,11 @@ for run in "${RUNS[@]}"; do
     run="${run%/}"
     [[ -d "$run/daemon_logs" || -d "$run/shadow.data/hosts" ]] || continue
     if run_dir_is_live "$run"; then
-        echo "Skipping $run: run is LIVE (owner pid $(awk '{print $1}' "$run/.owner_pid"))" >&2
+        if run_dir_owner_is_live "$run"; then
+            echo "Skipping $run: run is LIVE (owner pid $(awk '{print $1}' "$run/.owner_pid"))" >&2
+        else
+            echo "Skipping $run: run is LIVE (Shadow pid $(run_dir_shadow_pid "$run") still running; its run_sim.sh is gone)" >&2
+        fi
         continue
     fi
 

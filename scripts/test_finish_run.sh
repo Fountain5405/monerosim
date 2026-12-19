@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# test_finish_run.sh - `run_sim.sh --finish <run_dir>` against a fake run: a
+# run dir + /tmp namespace as run_sim.sh leaves them when it dies after
+# launching Shadow, with a stand-in process as the Shadow in .shadow_pid.
+#   refusals:   run_sim.sh still alive / already archived / no .shadow_pid /
+#               not a run dir / no value
+#   happy path: --finish waits while the stand-in lives (owning the run
+#               meanwhile, archiving nothing), then runs the real end of a
+#               run: daemon logs archived, namespace removed, exit 0
+#   dead on arrival: Shadow already gone and its log incomplete -> archived,
+#               exit 1, exit code recorded as -1
+# No Shadow, no simulation. The stand-in is the only process signalled.
+#
+# Usage: ./scripts/test_finish_run.sh [path/to/run_sim.sh]
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RUN_SIM=$(readlink -f "${1:-$SCRIPT_DIR/../run_sim.sh}")
+# shellcheck source=run_dir_lib.sh
+source "$SCRIPT_DIR/run_dir_lib.sh"
+T=$(mktemp -d "${TMPDIR:-/tmp}/finishtest.XXXX")
+STANDIN=""; FINISHER=""
+trap '[[ -n "$STANDIN" ]] && kill "$STANDIN" 2>/dev/null; [[ -n "$FINISHER" ]] && kill "$FINISHER" 2>/dev/null; rm -rf "$T"' EXIT
+fails=0
+pass(){ echo "  PASS $*"; }
+fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
+check(){ local what="$1"; shift; if "$@"; then pass "$what"; else fail "$what"; fi; }
+export MONEROSIM_ARCHIVE_BASE="$T/archive"
+unset MONEROSIM_RUN_DIR MONEROSIM_DAEMON_DATA_DIR MONEROSIM_SHARED_DIR
+
+# mk_run ID -> a launched-but-unarchived run; sets RUN and NS.
+mk_run() {
+    local id="$1"
+    RUN="$T/archive/$id"; NS="$T/tmp/monerosim-$id"
+    mkdir -p "$RUN/shadow_output" "$RUN/shadow.data/hosts/miner-001" \
+             "$NS/monero-miner-001/fake/lmdb" "$NS/shared/monitoring"
+    echo "a log line" > "$NS/monero-miner-001/bitmonero.log"
+    echo db > "$NS/monero-miner-001/fake/lmdb/data.mdb"
+    echo '{}' > "$NS/shared/agent_registry.json"
+    echo "x --data-dir=$NS/monero-miner-001 y" > "$RUN/shadow_output/shadow_agents.yaml"
+    cp "$RUN/shadow_output/shadow_agents.yaml" "$RUN/shadow_agents.yaml"
+    echo "general: {stop_time: 1h}" > "$RUN/input_config.yaml"
+    echo "999999 1" > "$RUN/.owner_pid"; echo "999999 1" > "$NS/.owner_pid"
+    cat > "$RUN/shadow_output/run_env.sh" <<ENV
+MONEROSIM_RUN_ID="$id"
+MONEROSIM_RUN_DIR="$RUN"
+MONEROSIM_SHADOW_DATA_DIR="$RUN/shadow.data"
+MONEROSIM_SHADOW_OUTPUT_DIR="$RUN/shadow_output"
+MONEROSIM_DAEMON_DATA_DIR="$NS"
+MONEROSIM_SHARED_DIR="$NS/shared"
+MONEROSIM_CLOCK_MODE="bootfast"
+MONEROSIM_DAEMON_STDOUT="discard"
+MONEROSIM_RUN_TMP_DIR="$NS"
+MONEROSIM_RUN_NAME="${id#*_*_}"
+MONEROSIM_START_TIME="$(( $(date +%s) - 120 ))"
+MONEROSIM_STOP_TIME_SECS="3600"
+MONEROSIM_NO_ARCHIVE="false"
+MONEROSIM_NO_CLEAN="false"
+MONEROSIM_RUN_ANALYZE="false"
+MONEROSIM_BLOCKCHAIN_ARCHIVE_PCT=""
+ENV
+}
+standin() { setsid sleep 600 & STANDIN=$!; }
+refuses() {   # refuses WHAT RC PATTERN args...
+    local what="$1" rc_want="$2" pat="$3" out rc; shift 3
+    out=$(timeout 60 bash "$RUN_SIM" "$@" 2>&1); rc=$?
+    if [[ $rc -eq $rc_want ]] && grep -q -- "$pat" <<<"$out"; then pass "$what (rc $rc)"
+    else fail "$what: rc=$rc, wanted $rc_want and /$pat/; output: $(tail -3 <<<"$out")"; fi
+}
+
+echo "== refusals"
+mk_run 20260101_000000_refuse
+standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"
+write_owner_pid "$RUN/.owner_pid"       # this test shell plays a live run_sim.sh
+refuses "run_sim.sh still alive" 1 "still alive" --finish "$RUN"
+echo "999999 1" > "$RUN/.owner_pid"
+touch "$RUN/summary.txt"
+refuses "already archived" 1 "already archived" --finish "$RUN"
+rm "$RUN/summary.txt"; rm "$RUN/.shadow_pid"
+refuses "no .shadow_pid" 1 "no .shadow_pid" --finish "$RUN"
+refuses "not a directory" 2 "not a directory" --finish "$T/archive/nope"
+refuses "--finish without a value" 2 "--finish needs a value" --finish
+check "refusals archived nothing" [ -f "$NS/monero-miner-001/bitmonero.log" ]
+check "refusals left the stand-in alone" kill -0 "$STANDIN"
+kill "$STANDIN"; wait "$STANDIN" 2>/dev/null; STANDIN=""
+
+echo "== happy path: waits for Shadow, then archives"
+mk_run 20260101_000100_happy
+standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"; cp "$RUN/.shadow_pid" "$NS/.shadow_pid"
+echo "Progress: 50%" > "$RUN/shadow_run.log"
+# Relative to the caller's directory, not to the checkout.
+( cd "$T/archive" && exec bash "$RUN_SIM" --finish 20260101_000100_happy ) > "$T/finish.out" 2>&1 &
+FINISHER=$!
+sleep 5
+check "--finish is still waiting while Shadow lives" kill -0 "$FINISHER"
+check "nothing archived yet" [ -f "$NS/monero-miner-001/bitmonero.log" ]
+check "no daemon_logs/ yet" [ ! -e "$RUN/daemon_logs" ]
+check "--finish owns the run meanwhile (.owner_pid)" [ "$(cut -d' ' -f1 "$RUN/.owner_pid" 2>/dev/null)" = "$FINISHER" ]
+refuses "a second --finish meanwhile" 1 "still alive" --finish "$RUN"
+printf 'Finished simulation\n** Shadow completed successfully\n' >> "$RUN/shadow_run.log"
+kill "$STANDIN"; wait "$STANDIN" 2>/dev/null; STANDIN=""
+for _ in $(seq 90); do kill -0 "$FINISHER" 2>/dev/null || break; sleep 1; done
+if kill -0 "$FINISHER" 2>/dev/null; then fail "--finish still running 90 s after Shadow exited"; rc=-1
+else wait "$FINISHER"; rc=$?; FINISHER=""; fi
+check "--finish exits 0 (rc=$rc)" [ "$rc" -eq 0 ]
+check "daemon log archived" [ -n "$(find "$RUN/daemon_logs" -name 'bitmonero.log*' 2>/dev/null)" ]
+check "namespace removed" [ ! -e "$NS" ]
+check ".shadow_pid removed from the run dir" [ ! -e "$RUN/.shadow_pid" ]
+check "summary printed" grep -q "Simulation Results" "$T/finish.out"
+check "exit code inferred 0" grep -q "Exit code: *0" "$T/finish.out"
+[[ $fails -eq 0 ]] || tail -25 "$T/finish.out"
+refuses "finishing it again" 1 "no .shadow_pid" --finish "$RUN"
+
+echo "== Shadow already gone, log incomplete: archived, reported failed"
+mk_run 20260101_000200_crashed
+standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"
+kill "$STANDIN"; wait "$STANDIN" 2>/dev/null; STANDIN=""
+echo "Progress: 50%" > "$RUN/shadow_run.log"
+out=$(timeout 120 bash "$RUN_SIM" --finish "$RUN" 2>&1); rc=$?
+check "exits 1 (rc=$rc)" [ "$rc" -eq 1 ]
+grep -q "Exit code: *-1" <<<"$out" && pass "exit code recorded as -1" || fail "exit code: $(grep 'Exit code' <<<"$out")"
+check "daemon log archived" [ -n "$(find "$RUN/daemon_logs" -name 'bitmonero.log*' 2>/dev/null)" ]
+check "namespace removed" [ ! -e "$NS" ]
+
+echo "== $fails failure(s)"
+exit $fails

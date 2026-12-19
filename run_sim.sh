@@ -24,6 +24,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/scripts/scratch_lib.sh"
 
 # Script location
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CALLER_DIR="$PWD"         # relative --config / --finish paths are the caller's
 cd "$SCRIPT_DIR"
 
 # Activate the virtual environment if not already active
@@ -35,6 +36,7 @@ fi
 # CLI Parsing
 # ============================================================
 CONFIG=""
+FINISH_DIR=""             # --finish: run dir whose Shadow to wait for, then archive
 RUN_NAME=""
 DATA_BASE=""              # --data-dir: base under which <run_id>/shadow.data is placed (scratch volume)
 RUN_DIR=""                # == ARCHIVE_DIR; the run's only home for its whole life
@@ -78,7 +80,17 @@ Usage: ./run_sim.sh --config <path.yaml> [options]
 Run a MoneroSim simulation end-to-end and archive all results.
 
 Options:
-  --config <path>        Monerosim config file (required)
+  --config <path>        Monerosim config file (required). A relative path is
+                         taken from the directory you call run_sim.sh in, else
+                         from the checkout.
+  --finish <run_dir>     Take over a run whose run_sim.sh is gone (Ctrl-C in
+                         the monitor, a dropped SSH session, SIGTERM) while its
+                         Shadow ran on: wait for that Shadow to exit, then do
+                         the normal end of a run (archive, summary, exit
+                         status) with the options the run was started with.
+                         Needs no --config. Refuses while the run's run_sim.sh
+                         is alive, and for a run that is already archived or
+                         never started Shadow.
   --name <name>          Run name (default: derived from config filename)
   --reachable <frac>     Fraction of non-seed nodes reachable, [0.0-1.0]. 1.0 =
                          all reachable (default). Lower = mainnet-like NAT
@@ -187,29 +199,49 @@ EOF
 
 ORIG_ARGS=("$@")
 
+# Every option that takes a value checks it has one ("<option> needs a
+# value", exit 2) instead of dying on bash's "$2: unbound variable". The
+# check is spelled out in each branch: scripts/test_scratch_pool.sh evals
+# this loop on its own.
+# --config / --finish: a relative path is the caller's, since we already
+# cd'ed to the checkout. One that only exists relative to the checkout keeps
+# working (the documented `--config test_configs/x.yaml` from anywhere).
 while [[ $# -gt 0 ]]; do
     case $1 in
         --config)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
             CONFIG="$2"
+            [[ "$CONFIG" != /* && -e "${CALLER_DIR:-$PWD}/$CONFIG" ]] && CONFIG="${CALLER_DIR:-$PWD}/$CONFIG"
+            shift 2
+            ;;
+        --finish)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
+            FINISH_DIR="$2"
+            [[ "$FINISH_DIR" != /* && -e "${CALLER_DIR:-$PWD}/$FINISH_DIR" ]] && FINISH_DIR="${CALLER_DIR:-$PWD}/$FINISH_DIR"
             shift 2
             ;;
         --name)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
             RUN_NAME="$2"
             shift 2
             ;;
         --reachable)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
             REACHABLE="$2"
             shift 2
             ;;
         --turnover-session)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
             TURNOVER_SESSION="$2"
             shift 2
             ;;
         --turnover-downtime)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
             TURNOVER_DOWNTIME="$2"
             shift 2
             ;;
         --turnover-max-session)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
             TURNOVER_MAX_SESSION="$2"
             shift 2
             ;;
@@ -228,10 +260,12 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --archive-dir)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
             ARCHIVE_BASE="$2"
             shift 2
             ;;
         --run-dir-file)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
             RUN_DIR_FILE="$2"
             shift 2
             ;;
@@ -264,10 +298,12 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --archive-blockchain)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
             BLOCKCHAIN_ARCHIVE_PCT="$2"
             shift 2
             ;;
         --data-dir)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
             DATA_BASE="$2"
             shift 2
             ;;
@@ -295,6 +331,7 @@ while [[ $# -gt 0 ]]; do
             else SCRATCH_REQUEST="env"; shift; fi
             ;;
         --zfs-scratch-min-free)
+            [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
             SCRATCH_MIN_FREE="$2"
             shift 2
             ;;
@@ -313,7 +350,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ -z "$CONFIG" ]]; then
+if [[ -z "$CONFIG" && -z "$FINISH_DIR" ]]; then
     echo -e "${YELLOW}Error: --config is required${NC}"
     echo "Run './run_sim.sh --help' for usage."
     exit 1
@@ -576,22 +613,72 @@ cleanup_ramdisk_pre_shadow() {
     fi
 }
 
-# Detached watchdog: waits for SHADOW_PID to exit (regardless of why
-# run_sim.sh ends), then unmounts the ramdisk and rmdirs the mount point.
-# Survives Ctrl-C of run_sim.sh because shadow is in its own setsid session.
+# INT/TERM handler: say what is still running, then EXIT (130 / 143). It must
+# never return: a handler that returns resumes the script where the signal
+# found it, and bash's `wait` returns >128 the moment a trapped signal
+# arrives, so the code after `wait "$SHADOW_PID"` would run with Shadow alive.
+# Cleanup belongs in the EXIT trap, which `exit` runs.
+on_signal() {
+    if shadow_is_running; then
+        echo ""
+        echo -e "${YELLOW}run_sim.sh stopped. Simulation still running (PID: $SHADOW_PID).${NC}"
+        echo "Resume monitoring: tail -f $SHADOW_LOG"
+        echo "Check status:      ./scripts/check_sim.sh $RUN_DIR"
+        echo "Archive when done: ./run_sim.sh --finish $RUN_DIR"
+        echo "                   (waits for Shadow to exit, then archives and prints the summary)"
+        echo "Kill simulation:   kill $SHADOW_PID"
+    fi
+    exit "$1"
+}
+
+install_signal_traps() {
+    trap 'on_signal 130' INT
+    trap 'on_signal 143' TERM
+}
+
+# True while this run's Shadow exists: SHADOW_PID with the start time recorded
+# at launch (SHADOW_START), so a reused pid is not mistaken for it.
+shadow_is_running() {
+    [[ -n "${SHADOW_PID:-}" && -d "/proc/$SHADOW_PID" ]] \
+        && [[ "$(proc_starttime "$SHADOW_PID")" == "${SHADOW_START:-}" ]]
+}
+
+# Body of the detached ramdisk watchdog (start_ramdisk_watchdog runs it in a
+# session of its own, so it outlives run_sim.sh). The ramdisk holds the
+# daemons' data dirs, which the end of the run archives, so "Shadow exited" is
+# not the moment to unmount: that raced archive_results. Wait until Shadow
+# (pid, start time checked) AND the run's owner are gone. The owner is
+# whatever .owner_pid in the run dir names: this run_sim.sh, or a later
+# `run_sim.sh --finish`. Then unmount, unless the run's namespace is marked
+# .keep (--no-clean, or a failed archive whose only copy is on the ramdisk):
+# that stays mounted until the next launch's sweep_orphan_ramdisks.
+# Args: shadow_pid shadow_start run_dir namespace_dir ramdisk_path
+ramdisk_watchdog() {
+    local shadow_pid="$1" shadow_start="$2" run_dir="$3" ns_dir="$4" path="$5"
+    while { [[ -d "/proc/$shadow_pid" ]] && [[ "$(proc_starttime "$shadow_pid")" == "$shadow_start" ]]; } \
+            || pid_file_is_live "$run_dir/.owner_pid"; do
+        sleep "${RAMDISK_WATCHDOG_POLL:-5}"
+    done
+    [[ -n "$ns_dir" && -f "$ns_dir/.keep" ]] && return 0
+    sleep 2  # let any final fsync settle
+    sudo umount -l "$path" 2>/dev/null
+    rmdir "$path" 2>/dev/null
+}
+
+# Detached watchdog: unmounts the ramdisk and rmdirs the mount point once the
+# run is over (see ramdisk_watchdog), regardless of why run_sim.sh ends.
+# Survives Ctrl-C of run_sim.sh because, like shadow, it is in its own
+# setsid session.
 start_ramdisk_watchdog() {
     local shadow_pid="$1"
     local path="$2"
-    setsid bash -c "
-        while kill -0 $shadow_pid 2>/dev/null; do sleep 5; done
-        sleep 2  # let any final fsync settle
-        sudo umount -l '$path' 2>/dev/null
-        rmdir '$path' 2>/dev/null
-    " </dev/null >/dev/null 2>&1 &
+    setsid bash -c "$(declare -f proc_starttime pid_file_is_live ramdisk_watchdog)
+        ramdisk_watchdog \"\$@\"" ramdisk_watchdog \
+        "$shadow_pid" "${SHADOW_START:-0}" "$RUN_DIR" "$RUN_TMP_DIR" "$path" </dev/null >/dev/null 2>&1 &
     disown
     # Watchdog now owns cleanup; the pre-shadow trap path becomes a no-op.
     RAMDISK_MOUNTED=false
-    log_ok "Ramdisk watchdog detached (cleanup will fire when shadow PID $shadow_pid exits)"
+    log_ok "Ramdisk watchdog detached (cleanup fires once shadow PID $shadow_pid and this run_sim.sh are gone)"
 }
 
 # Top-level orchestrator: mount the ramdisk. build_and_generate hands its path
@@ -606,7 +693,11 @@ setup_ramdisk() {
     # success and trap setup can't leak the mount. cleanup_ramdisk_pre_shadow
     # checks RAMDISK_MOUNTED, which is only set true after mount succeeds,
     # so it's a no-op until mount completes.
-    trap 'cleanup_ramdisk_pre_shadow' EXIT INT TERM
+    # EXIT only. On INT/TERM the handlers of install_signal_traps exit, which
+    # runs this. As an INT/TERM handler it would return, and the script would
+    # carry on: before launch onto the unmounted mountpoint, after launch
+    # into archiving a simulation that is still running.
+    trap 'cleanup_ramdisk_pre_shadow' EXIT
 
     mount_ramdisk "$RAMDISK_REQUEST"
     # Now $RAMDISK_PATH is set and RAMDISK_MOUNTED=true.
@@ -1249,23 +1340,33 @@ build_and_generate() {
     # Dirs without an .owner_pid breadcrumb could be a manual generator
     # invocation we can't reason about. Live concurrent runs are the point
     # of the namespacing.
-    local stale opid stale_size
+    local stale opid stale_size stale_id
     for stale in "$RUN_TMP_ROOT"/monerosim-*/; do
         [[ -d "$stale" ]] || continue
         [[ "${stale%/}" == "$RUN_TMP_DIR" ]] && continue
+        stale_id="${stale%/}"; stale_id="${stale_id##*/monerosim-}"
         opid=$(cat "${stale}.owner_pid" 2>/dev/null || true)
         opid="${opid%% *}"    # first token (pid) only, for display
-        if [[ -f "${stale}.keep" ]]; then
+        if grep -q '^kept after failed archive' "${stale}.keep" 2>/dev/null; then
+            log_warn "Leaving ${stale} (kept because archiving failed, see the run's log; copy the data out, then rm -rf it)"
+        elif [[ -f "${stale}.keep" ]]; then
             log_warn "Leaving ${stale} (kept by --no-clean; rm -rf it when you're done)"
         elif [[ -z "$opid" && -f "${stale}.generated_by" ]]; then
             log_info "Leaving ${stale} (bare 'monerosim --config' namespace; scripts/sweep_stale_runs.sh reclaims it)"
         elif [[ -z "$opid" ]]; then
             log_warn "Leaving ${stale} (no .owner_pid — not created by run_sim.sh; remove manually if stale)"
-        elif run_dir_is_live "${stale%/}"; then
+        elif run_dir_owner_is_live "${stale%/}"; then
             log_info "Leaving ${stale} (owner pid $opid alive — concurrent run)"
+        elif run_dir_is_live "${stale%/}"; then
+            log_warn "Leaving ${stale} (its Shadow is still running, its run_sim.sh, pid $opid, is gone)"
+            log_warn "  Archive it when Shadow exits with: ./run_sim.sh --finish <run_dir>   (run ${stale_id})"
+        elif [[ -f "${stale}.shadow_pid" ]]; then
+            stale_size=$(du -sh "$stale" 2>/dev/null | cut -f1 || true)
+            log_warn "Leaving ${stale} (${stale_size:-?}; run_sim.sh, pid $opid, and Shadow are gone — never archived, raw daemon logs + shared/ still inside)"
+            log_warn "  Archive it with: ./run_sim.sh --finish <run_dir>   (run ${stale_id})"
         else
             stale_size=$(du -sh "$stale" 2>/dev/null | cut -f1 || true)
-            log_warn "Leaving ${stale} (${stale_size:-?}; owner pid $opid gone — crashed/killed run, raw daemon logs + shared/ still inside)"
+            log_warn "Leaving ${stale} (${stale_size:-?}; owner pid $opid gone — failed before Shadow started)"
             log_warn "  Reclaim with: scripts/sweep_stale_runs.sh --delete   (lists first without --delete)"
         fi
     done
@@ -1503,6 +1604,18 @@ plan_and_launch_shadow() {
     log_info "Starting Shadow (data dir: $DATA_DIR)..."
     setsid "${launch[@]}" "$SHADOW_BIN" "${par_args[@]}" -d "$DATA_DIR" "$SHADOW_OUTPUT/shadow_agents.yaml" > "$SHADOW_LOG" 2>&1 9<&- &
     SHADOW_PID=$!
+    # .shadow_pid ("<pid> <starttime>", like .owner_pid) in the run dir and
+    # the /tmp namespace: the run stays live for every tool while Shadow
+    # lives, whatever happens to this run_sim.sh, and check_sim.sh, the scale
+    # ladder and --finish find Shadow through it. setsid and taskset exec, so
+    # $! is Shadow itself; the start time is that of the fork, unchanged.
+    SHADOW_START=$(proc_starttime "$SHADOW_PID")
+    write_pid_file "$RUN_DIR/.shadow_pid" "$SHADOW_PID" \
+        || log_warn "Could not write $RUN_DIR/.shadow_pid"
+    if [[ -n "$RUN_TMP_DIR" && -d "$RUN_TMP_DIR" ]]; then
+        write_pid_file "$RUN_TMP_DIR/.shadow_pid" "$SHADOW_PID" \
+            || log_warn "Could not write $RUN_TMP_DIR/.shadow_pid"
+    fi
 
     # Return (releasing the lock) once the new Shadow is visible to the next
     # launch's planner: its comm is "shadow" from exec on, with the taskset
@@ -1542,6 +1655,17 @@ run_simulation() {
     fi
     START_TIME=$(date +%s)
     START_TIME_FMT=$(date '+%Y-%m-%d %H:%M:%S')
+    # What --finish needs to end this run the way this process would have.
+    {
+        echo "MONEROSIM_RUN_TMP_DIR=\"$RUN_TMP_DIR\""
+        echo "MONEROSIM_RUN_NAME=\"$RUN_NAME\""
+        echo "MONEROSIM_START_TIME=\"$START_TIME\""
+        echo "MONEROSIM_STOP_TIME_SECS=\"${STOP_TIME_SECS:-}\""
+        echo "MONEROSIM_NO_ARCHIVE=\"$NO_ARCHIVE\""
+        echo "MONEROSIM_NO_CLEAN=\"$NO_CLEAN\""
+        echo "MONEROSIM_RUN_ANALYZE=\"$RUN_ANALYZE\""
+        echo "MONEROSIM_BLOCKCHAIN_ARCHIVE_PCT=\"$BLOCKCHAIN_ARCHIVE_PCT\""
+    } >> "$SHADOW_OUTPUT/run_env.sh" || log_warn "Could not record the run's options in run_env.sh (--finish will not work)"
 
     log_ok "Shadow started (PID: $SHADOW_PID)"
     log_ok "Log: $SHADOW_LOG"
@@ -1566,12 +1690,7 @@ run_simulation() {
         [[ -z "$SCRATCH_MOUNT" ]] || { start_scratch_watch "$SHADOW_PID" & SCRATCH_WATCH_PID=$!; }
     fi
 
-    # Wait for Shadow and capture exit code
-    # Shadow often exits with code 1 when processes are still running at stop time,
-    # which is expected behavior, so we don't let set -e kill us here.
-    SHADOW_EXIT=0
-    SIM_FAILED=false
-    wait "$SHADOW_PID" 2>/dev/null || SHADOW_EXIT=$?
+    wait_for_shadow
 
     # Stop memory monitor
     sleep 1
@@ -1580,6 +1699,31 @@ run_simulation() {
     [[ -z "${SCRATCH_WATCH_PID:-}" ]] || kill "$SCRATCH_WATCH_PID" 2>/dev/null || true
 
     END_TIME=$(date +%s)
+    report_simulation_end
+}
+
+# Wait for Shadow (our child) and capture its exit code in SHADOW_EXIT.
+# Shadow often exits with code 1 when processes are still running at stop time,
+# which is expected behavior, so we don't let set -e kill us here.
+# `wait` also returns (>128) when a trapped signal interrupts it; the
+# handlers exit, but nothing after this function may ever run with Shadow
+# alive (it archives and deletes the daemons' files), so go on only once the
+# pid (start time checked) is really gone. The loop body runs only if a
+# `wait` came back while Shadow lived; a reaped Shadow has no /proc entry.
+wait_for_shadow() {
+    SHADOW_EXIT=0
+    wait "$SHADOW_PID" 2>/dev/null || SHADOW_EXIT=$?
+    while shadow_is_running; do
+        SHADOW_EXIT=0
+        wait "$SHADOW_PID" 2>/dev/null || SHADOW_EXIT=$?
+        shadow_is_running && sleep 1
+    done
+}
+
+# Shadow has exited: set WALL_DURATION and SIM_FAILED from START_TIME,
+# END_TIME, SHADOW_EXIT and the Shadow log. Shared with --finish.
+report_simulation_end() {
+    SIM_FAILED=false
     WALL_DURATION=$((END_TIME - START_TIME))
 
     echo ""
@@ -1709,15 +1853,15 @@ live_progress_monitor() {
     echo -e "${DIM}Press Ctrl+C to stop monitor (simulation continues in background)${NC}"
     echo ""
 
-    # Trap SIGINT: stop the monitor and exit, leaving Shadow running
-    trap 'echo ""
-echo -e "${YELLOW}Monitor stopped. Simulation still running (PID: $shadow_pid).${NC}"
-echo "Resume monitoring: tail -f $shadow_log"
-echo "Check status:      ./scripts/check_sim.sh $ARCHIVE_DIR"
-echo "Kill simulation:   kill $shadow_pid"
-kill "$MONITOR_PID" 2>/dev/null || true
+    # INT/TERM: stop the monitor and exit, leaving Shadow running. on_signal
+    # prints how to follow the run and how to archive it (--finish), then
+    # exits 130 / 143: the run is not finished, so not 0.
+    trap 'kill "$MONITOR_PID" 2>/dev/null || true
 rm -f "$prev_sizes_file"
-exit 0' INT
+on_signal 130' INT
+    trap 'kill "$MONITOR_PID" 2>/dev/null || true
+rm -f "$prev_sizes_file"
+on_signal 143' TERM
 
     while kill -0 "$shadow_pid" 2>/dev/null; do
         # Clear previous display
@@ -1954,8 +2098,8 @@ exit 0' INT
         sleep "$MONITOR_INTERVAL"
     done
 
-    # Reset trap
-    trap - INT
+    # Back to the handlers main installed
+    install_signal_traps
 
     # Clean up temp file
     rm -f "$prev_sizes_file"
@@ -2052,6 +2196,7 @@ archive_results() {
         log_err "Free disk space or fix the archive path, then copy the data out by hand and rm -rf those directories."
         # A dead owner pid would make the next launch's sweep delete the kept dir.
         if [[ -n "$RUN_TMP_DIR" && -d "$RUN_TMP_DIR" ]]; then
+            # The next launch's stale-run report tells this from --no-clean by the first words.
             echo "kept after failed archive (${failed_steps[*]}): run $RUN_ID, $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RUN_TMP_DIR/.keep" || true
         fi
         return 0
@@ -2669,6 +2814,12 @@ main() {
     echo "╚══════════════════════════════════════╝"
     echo -e "${NC}"
 
+    install_signal_traps
+    if [[ -n "$FINISH_DIR" ]]; then
+        finish_run
+        return
+    fi
+
     if [[ "$PREFLIGHT_ONLY" == true ]]; then
         # Skip sweep_orphan_ramdisks too — it could unmount a ramdisk used
         # by another in-flight run if its lsof check races.
@@ -2690,6 +2841,12 @@ main() {
     fi
     build_and_generate
     run_simulation
+    end_of_run
+}
+
+# Everything after Shadow has exited: archive (or the --no-archive cleanup),
+# summary, exit status. Shared by a normal run and --finish.
+end_of_run() {
     if [[ "$NO_ARCHIVE" == true ]]; then
         log_step "Phase 5: Archive skipped (--no-archive)"
         log_warn "shadow.data/, daemon bitmonero.log files, peerlist_dump.jsonl,"
@@ -2716,6 +2873,9 @@ main() {
     fi
     print_summary
 
+    # The run is over: --finish has nothing left to do here.
+    rm -f "$RUN_DIR/.shadow_pid"
+
     # Propagate simulation failure to the caller. run_sim.sh previously warned
     # about a non-zero Shadow exit and then fell off the end returning 0, so
     # setup.sh's `if ./run_sim.sh ...` printed "Test simulation completed
@@ -2727,6 +2887,89 @@ main() {
     if [[ "${ARCHIVE_FAILED:-false}" == true ]]; then
         exit 1
     fi
+}
+
+# --finish <run_dir>: take over a run whose run_sim.sh is gone. Wait for its
+# Shadow (.shadow_pid, start time checked) to exit, then end_of_run with the
+# paths and options the run recorded in shadow_output/run_env.sh.
+finish_run() {
+    local dir="$FINISH_DIR" env_file line shadow_was_running=false
+    [[ -d "$dir" ]] || { log_err "--finish: not a directory: $dir"; exit 2; }
+    dir=$(readlink -f "$dir")
+    env_file="$dir/shadow_output/run_env.sh"
+
+    if run_dir_owner_is_live "$dir"; then
+        read -r line < "$dir/.owner_pid"
+        log_err "--finish: this run's run_sim.sh is still alive (pid ${line%% *}); it will archive the run itself."
+        exit 1
+    fi
+    if [[ -f "$dir/summary.txt" ]]; then
+        log_err "--finish: $dir is already archived (summary.txt exists)."
+        exit 1
+    fi
+    if [[ ! -f "$dir/.shadow_pid" ]]; then
+        log_err "--finish: no .shadow_pid in $dir: the run never started Shadow, was already finished, or was started by a run_sim.sh from before --finish existed."
+        exit 1
+    fi
+    # shellcheck source=/dev/null
+    [[ -f "$env_file" ]] && source "$env_file"
+    if [[ -z "${MONEROSIM_START_TIME:-}" || -z "${MONEROSIM_RUN_ID:-}" ]]; then
+        log_err "--finish: $env_file is missing or does not record the run's options."
+        exit 1
+    fi
+
+    RUN_DIR="$dir"; ARCHIVE_DIR="$dir"
+    RUN_ID="$MONEROSIM_RUN_ID"
+    RUN_NAME="$MONEROSIM_RUN_NAME"
+    DATA_DIR="$MONEROSIM_SHADOW_DATA_DIR"
+    SHADOW_OUTPUT="$dir/shadow_output"
+    DAEMON_DATA_BASE="$MONEROSIM_DAEMON_DATA_DIR"
+    SHARED_DIR="$MONEROSIM_SHARED_DIR"
+    RUN_TMP_DIR="$MONEROSIM_RUN_TMP_DIR"
+    SHADOW_LOG="$dir/shadow_run.log"
+    CONFIG="$dir/input_config.yaml"
+    START_TIME="$MONEROSIM_START_TIME"
+    STOP_TIME_SECS="${MONEROSIM_STOP_TIME_SECS:-0}"
+    NO_ARCHIVE="${MONEROSIM_NO_ARCHIVE:-false}"
+    NO_CLEAN="${MONEROSIM_NO_CLEAN:-false}"
+    RUN_ANALYZE="${MONEROSIM_RUN_ANALYZE:-false}"
+    BLOCKCHAIN_ARCHIVE_PCT="${MONEROSIM_BLOCKCHAIN_ARCHIVE_PCT:-}"
+    export MONEROSIM_RUN_DIR="$RUN_DIR"
+    read -r SHADOW_PID SHADOW_START < "$dir/.shadow_pid"
+
+    # This process owns the run now: other tools see it live through
+    # .owner_pid, and a second --finish refuses.
+    write_owner_pid "$dir/.owner_pid"
+    [[ -n "$RUN_TMP_DIR" && -f "$RUN_TMP_DIR/.owner_pid" ]] && write_owner_pid "$RUN_TMP_DIR/.owner_pid"
+
+    log_step "Finishing run $RUN_ID"
+    if shadow_is_running; then
+        shadow_was_running=true
+        log_info "Waiting for Shadow (PID $SHADOW_PID) to exit. Follow it with: tail -f $SHADOW_LOG"
+        while shadow_is_running; do
+            sleep 2
+        done
+    fi
+    # Wall time ends when Shadow did: now if we watched it go, else the last
+    # write to its log.
+    END_TIME=$(date +%s)
+    if [[ "$shadow_was_running" != true ]]; then
+        END_TIME=$(stat -c %Y "$SHADOW_LOG" 2>/dev/null || echo "$END_TIME")
+    fi
+    # Shadow was not this process's child, so its exit status is not ours to
+    # collect. Shadow's own last line settles success; a log that reached the
+    # end of the simulation otherwise means its usual exit 1 (processes still
+    # running at stop time); anything else is a failure of unknown status.
+    if tail -n 5 "$SHADOW_LOG" 2>/dev/null | grep -q '^\*\* Shadow completed successfully'; then
+        SHADOW_EXIT=0
+    elif grep -q "Finished simulation\|managed processes in unexpected final state" "$SHADOW_LOG" 2>/dev/null; then
+        SHADOW_EXIT=1
+    else
+        SHADOW_EXIT=-1
+        log_warn "Shadow's exit status is unknown (it was not this process's child) and its log does not reach the end of the simulation: recorded as -1."
+    fi
+    report_simulation_end
+    end_of_run
 }
 
 main

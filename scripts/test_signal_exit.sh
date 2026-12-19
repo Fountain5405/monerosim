@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# test_signal_exit.sh - a signal must not let run_sim.sh fall through to the
+# code after Shadow while Shadow lives.
+#
+# A driver script built from run_sim.sh's real functions (install_signal_traps,
+# on_signal, shadow_is_running, wait_for_shadow, cleanup_ramdisk_pre_shadow)
+# and its real ramdisk trap line launches a stand-in Shadow the way run_sim.sh
+# does (setsid ... &), waits for it, then writes an "after Shadow" marker,
+# which stands for archive_results. The driver receives TERM or INT:
+#   - it must exit 143 / 130, run its EXIT trap, name --finish, and NOT write
+#     the marker, while the stand-in lives on;
+#   - before launch, a signal must end the script (no launch after cleanup);
+#   - undisturbed, it writes the marker with the stand-in's exit status.
+# Also: wait_for_shadow does not return while the pid is alive even when
+# `wait` itself comes back early.
+#
+# Usage: ./scripts/test_signal_exit.sh [path/to/run_sim.sh]
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RUN_SIM=$(readlink -f "${1:-$SCRIPT_DIR/../run_sim.sh}")
+T=$(mktemp -d "${TMPDIR:-/tmp}/sigtest.XXXX")
+PIDS=()
+trap 'for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; rm -rf "$T"' EXIT
+fails=0
+pass(){ echo "  PASS $*"; }
+fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
+check(){ local what="$1"; shift; if "$@"; then pass "$what"; else fail "$what"; fi; }
+
+extract() { awk -v fn="^$1\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$RUN_SIM"; }
+{
+    echo 'set -euo pipefail'
+    echo "source '$SCRIPT_DIR/run_dir_lib.sh'"
+    echo 'YELLOW=""; NC=""; log_warn(){ echo "WARN: $*"; }'
+    echo 'sudo(){ :; }   # never reached: RAMDISK_PATH is a plain directory'
+    for fn in install_signal_traps on_signal shadow_is_running wait_for_shadow cleanup_ramdisk_pre_shadow; do
+        body=$(extract "$fn")
+        [[ -n "$body" ]] || { echo "FAIL cannot extract $fn from $RUN_SIM" >&2; exit 1; }
+        echo "$body"
+    done
+    # The trap setup_ramdisk installs, verbatim.
+    trapline=$(awk '/^setup_ramdisk\(\) \{/{f=1} f&&/^ *trap /{print; exit}' "$RUN_SIM")
+    [[ -n "$trapline" ]] || { echo "FAIL no trap line in setup_ramdisk" >&2; exit 1; }
+    cat <<DRIVER
+D="\$1"; MODE="\$2"
+RUN_DIR="\$D"; SHADOW_LOG="\$D/shadow_run.log"
+RAMDISK_MOUNTED=true; RAMDISK_PATH="\$D/ramdisk"; mkdir -p "\$RAMDISK_PATH"
+trap 'echo exit-trap-ran > "\$D/exit_trap"' EXIT      # replaced just below when the ramdisk trap is EXIT
+cleanup_ramdisk_pre_shadow_real=\$(declare -f cleanup_ramdisk_pre_shadow)
+eval "\${cleanup_ramdisk_pre_shadow_real/cleanup_ramdisk_pre_shadow/_cleanup}"
+cleanup_ramdisk_pre_shadow() { echo cleanup >> "\$D/cleanup_calls"; _cleanup; }
+install_signal_traps
+$trapline
+if [[ "\$MODE" == prelaunch ]]; then
+    echo ready > "\$D/ready"
+    sleep 30 & wait \$! || true      # "build & generate"; a returning handler falls out of here
+    echo launched > "\$D/launched_after_signal"
+    exit 0
+fi
+setsid \$3 > /dev/null 2>&1 &
+SHADOW_PID=\$!
+SHADOW_START=\$(proc_starttime "\$SHADOW_PID")
+echo "\$SHADOW_PID" > "\$D/standin_pid"
+RAMDISK_MOUNTED=false       # the watchdog owns the ramdisk from here on
+echo ready > "\$D/ready"
+wait_for_shadow
+echo "after-shadow exit=\$SHADOW_EXIT" > "\$D/after_shadow"
+DRIVER
+} > "$T/driver.sh" || exit 1
+bash -n "$T/driver.sh" || { echo "FAIL driver does not parse"; exit 1; }
+
+# run_case NAME MODE SIGNAL|none STANDIN_CMD -> starts the driver, signals it; sets D, rc
+run_case() {
+    local name="$1" mode="$2" sig="$3" cmd="$4" drv i
+    D="$T/$name"; mkdir -p "$D"
+    # A background job of a script starts with SIGINT ignored, and bash cannot
+    # trap a signal it inherited as ignored: give the driver the default back.
+    env --default-signal=INT bash "$T/driver.sh" "$D" "$mode" "$cmd" > "$D/out" 2>&1 &
+    drv=$!; PIDS+=("$drv")
+    for ((i = 0; i < 100; i++)); do [[ -f "$D/ready" ]] && break; sleep 0.1; done
+    [[ -f "$D/standin_pid" ]] && PIDS+=("$(cat "$D/standin_pid")")
+    sleep 0.3
+    [[ "$sig" == none ]] || kill -s "$sig" "$drv"
+    for ((i = 0; i < 100; i++)); do kill -0 "$drv" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$drv" 2>/dev/null; then rc=still-running; else wait "$drv"; rc=$?; fi
+}
+
+for sig in TERM INT; do
+    want=143; [[ $sig == INT ]] && want=130
+    echo "== $sig while waiting for Shadow"
+    run_case "wait_$sig" run "$sig" "sleep 600"
+    standin=$(cat "$D/standin_pid")
+    check "driver exited $want (rc=$rc)" [ "$rc" = "$want" ]
+    check "the code after Shadow did not run" [ ! -e "$D/after_shadow" ]
+    check "the stand-in Shadow is still alive" kill -0 "$standin"
+    check "the message names --finish" grep -q -- "--finish $D" "$D/out"
+    check "the EXIT cleanup ran once" [ "$(wc -l < "$D/cleanup_calls" 2>/dev/null)" = 1 ]
+    kill "$standin" 2>/dev/null
+done
+
+echo "== TERM before launch (ramdisk mounted)"
+run_case prelaunch prelaunch TERM "sleep 600"
+check "driver exited 143 (rc=$rc)" [ "$rc" = 143 ]
+check "nothing ran after the cleanup" [ ! -e "$D/launched_after_signal" ]
+check "the ramdisk cleanup ran once" [ "$(wc -l < "$D/cleanup_calls" 2>/dev/null)" = 1 ]
+check "the ramdisk mountpoint was removed" [ ! -d "$D/ramdisk" ]
+
+echo "== no signal: Shadow's exit status reaches the code after it"
+printf '#!/bin/bash\nsleep 1\nexit 7\n' > "$T/exit7.sh"; chmod +x "$T/exit7.sh"
+run_case clean run none "$T/exit7.sh"
+check "driver exited 0 (rc=$rc)" [ "$rc" = 0 ]
+check "after-Shadow code saw exit 7" grep -q "exit=7" "$D/after_shadow"
+
+echo "== wait_for_shadow holds while the pid lives, even if wait returns early"
+(
+    source "$SCRIPT_DIR/run_dir_lib.sh"
+    eval "$(extract shadow_is_running)"; eval "$(extract wait_for_shadow)"
+    setsid sleep 600 & other=$!       # a live process that is NOT this shell's child:
+    ( sleep 2; kill "$other" ) &      # `wait` on it returns 127 at once
+    SHADOW_PID=$other; SHADOW_START=$(proc_starttime "$other")
+    disown "$other"
+    t0=$SECONDS; wait_for_shadow
+    kill "$other" 2>/dev/null
+    (( SECONDS - t0 >= 1 )) && ! [[ -d /proc/$other ]]
+) && pass "returned only after the process was gone" || fail "returned while the process lived"
+
+echo "== $fails failure(s)"
+exit $fails

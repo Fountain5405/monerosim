@@ -10,10 +10,12 @@ Out-of-band tools resolve "which run" through resolve_run_dir():
     3. the newest run directory under the archive base
        ($MONEROSIM_ARCHIVE_BASE, default <checkout>/archived_runs).
 
-A run's state comes from two breadcrumbs run_sim.sh leaves:
+A run's state comes from the breadcrumbs run_sim.sh leaves:
     .owner_pid   -> "live" while /proc/<pid> exists AND, when .owner_pid's
                     second token (process start time) is present, that pid
                     still has that exact start time (guards against pid reuse)
+    .shadow_pid  -> same format, for the run's Shadow: also "live", so a run
+                    whose run_sim.sh died while Shadow runs on stays live
     summary.txt  -> "complete" (run_sim.sh writes it last)
     neither      -> "incomplete" (crashed, killed, or --no-archive)
 
@@ -34,6 +36,7 @@ ARCHIVE_BASE_ENV = "MONEROSIM_ARCHIVE_BASE"
 RUN_DIR_ENV = "MONEROSIM_RUN_DIR"
 RUN_ID_RE = re.compile(r"^(\d{8})_(\d{6})_")
 OWNER_PID_FILE = ".owner_pid"
+SHADOW_PID_FILE = ".shadow_pid"
 COMPLETE_MARKER = "summary.txt"
 RUN_ENV_FILE = Path("shadow_output") / "run_env.sh"
 TMP_PREFIX = "monerosim-"
@@ -87,38 +90,44 @@ def pid_alive(pid: int, proc_root: Path = Path("/proc"), start: Optional[int] = 
     return proc_start_time(pid, proc_root) == start
 
 
-def owner_pid(run_dir: Path) -> Optional[int]:
+def _pid_file(path: Path) -> tuple[Optional[int], Optional[int]]:
+    """(pid, start time) from a "<pid> <starttime>" file; None for a token
+    that is missing or malformed (a legacy file has no start time)."""
     try:
-        text = (run_dir / OWNER_PID_FILE).read_text().strip()
+        tokens = path.read_text().split()
     except OSError:
-        return None
-    tokens = text.split()
-    if not tokens:
-        return None
-    try:
-        return int(tokens[0])
-    except ValueError:
-        return None
+        return None, None
+    out: list[Optional[int]] = []
+    for tok in (tokens + ["", ""])[:2]:
+        try:
+            out.append(int(tok))
+        except ValueError:
+            out.append(None)
+    return out[0], out[1]
+
+
+def owner_pid(run_dir: Path) -> Optional[int]:
+    return _pid_file(run_dir / OWNER_PID_FILE)[0]
 
 
 def owner_start(run_dir: Path) -> Optional[int]:
     """The recorded process start time (second token of .owner_pid), or None
     for legacy single-token files or an unreadable/malformed one."""
-    try:
-        tokens = (run_dir / OWNER_PID_FILE).read_text().split()
-    except OSError:
-        return None
-    if len(tokens) < 2:
-        return None
-    try:
-        return int(tokens[1])
-    except ValueError:
-        return None
+    return _pid_file(run_dir / OWNER_PID_FILE)[1]
+
+
+def live_pid(run_dir: Path, proc_root: Path = Path("/proc")) -> Optional[int]:
+    """The pid that keeps this run live: its run_sim.sh (.owner_pid) if that
+    is alive, else its Shadow (.shadow_pid) if that is alive, else None."""
+    for name in (OWNER_PID_FILE, SHADOW_PID_FILE):
+        pid, start = _pid_file(run_dir / name)
+        if pid is not None and pid_alive(pid, proc_root, start):
+            return pid
+    return None
 
 
 def run_state(run_dir: Path, proc_root: Path = Path("/proc")) -> str:
-    pid = owner_pid(run_dir)
-    if pid is not None and pid_alive(pid, proc_root, owner_start(run_dir)):
+    if live_pid(run_dir, proc_root) is not None:
         return STATE_LIVE
     if (run_dir / COMPLETE_MARKER).is_file():
         return STATE_COMPLETE
@@ -228,16 +237,18 @@ def list_live_runs(
     exclude_pid: Optional[int] = None,
     proc_root: Path = Path("/proc"),
 ) -> list[LiveRun]:
-    """Every run whose owner pid is alive, other than exclude_pid, found via
-    <base>/*/.owner_pid and <tmp_root>/monerosim-*/.owner_pid, deduplicated
-    by run id and sorted by run id."""
+    """Every live run (run_sim.sh or Shadow alive, see live_pid) other than
+    the one owned by exclude_pid, found via <base>/*/ and
+    <tmp_root>/monerosim-*/, deduplicated by run id and sorted by run id.
+    LiveRun.pid is the run_sim.sh pid, or the Shadow pid when run_sim.sh is
+    gone."""
     found: dict[str, LiveRun] = {}
     if base.is_dir():
         for d in sorted(base.iterdir()):
             if not d.is_dir() or not is_run_dir_name(d.name):
                 continue
-            pid = owner_pid(d)
-            if pid is None or pid == exclude_pid or not pid_alive(pid, proc_root, owner_start(d)):
+            pid = live_pid(d, proc_root)
+            if pid is None or (exclude_pid is not None and owner_pid(d) == exclude_pid):
                 continue
             tmp = tmp_root / f"{TMP_PREFIX}{d.name}"
             if not tmp.is_dir():
@@ -251,8 +262,8 @@ def list_live_runs(
             run_id = d.name[len(TMP_PREFIX):]
             if run_id in found or not d.is_dir():
                 continue
-            pid = owner_pid(d)
-            if pid is None or pid == exclude_pid or not pid_alive(pid, proc_root, owner_start(d)):
+            pid = live_pid(d, proc_root)
+            if pid is None or (exclude_pid is not None and owner_pid(d) == exclude_pid):
                 continue
             found[run_id] = LiveRun(run_id, pid, "tmp", None, d, run_id_started(run_id))
     return [found[k] for k in sorted(found)]

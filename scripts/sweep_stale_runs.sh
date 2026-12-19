@@ -14,7 +14,8 @@
 # moment it exits) as long as they hold no daemon data; one that does (a
 # sim run by hand against that config) is treated like a kept dir.
 #
-# Skipped always: dirs with a live owner (concurrent run), dirs marked .keep,
+# Skipped always: dirs with a live owner (concurrent run) or a live Shadow
+# (.shadow_pid: a run whose run_sim.sh died under it), dirs marked .keep,
 # dirs with neither breadcrumb (not created by us), and dirs we don't own.
 #
 # Usage: scripts/sweep_stale_runs.sh [--delete] [--include-kept] [ROOT]
@@ -34,7 +35,7 @@ for arg in "$@"; do
     case "$arg" in
         --delete) DELETE=true ;;
         --include-kept) INCLUDE_KEPT=true ;;
-        -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) echo "unknown option: $arg" >&2; exit 2 ;;
         *) ROOT="$arg" ;;
     esac
@@ -64,8 +65,13 @@ for d in "$ROOT"/monerosim-*/; do
         fi
         why="generator namespace, no run_sim.sh owner"
     else
-        if run_dir_is_live "$d"; then
+        if run_dir_owner_is_live "$d"; then
             echo "live   $d  (owner pid $opid)"
+            continue
+        fi
+        if spid=$(run_dir_shadow_pid "$d"); then
+            # run_sim.sh is gone but the simulation is running in these dirs.
+            echo "live   $d  (Shadow pid $spid still running; its run_sim.sh, pid $opid, is gone: ./run_sim.sh --finish <run_dir> archives it)"
             continue
         fi
         if [[ -f "$d/.keep" && "$INCLUDE_KEPT" != true ]]; then
@@ -73,6 +79,7 @@ for d in "$ROOT"/monerosim-*/; do
             continue
         fi
         why="owner pid $opid gone"
+        [[ -f "$d/.shadow_pid" ]] && why+="; Shadow gone too, never archived: ./run_sim.sh --finish <run_dir> archives it"
     fi
     candidates=$((candidates + 1))
     if [[ "$DELETE" == true ]]; then
