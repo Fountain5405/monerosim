@@ -29,8 +29,9 @@ done
 
 RED=""; YELLOW=""; BOLD=""; NC=""
 
-# Stand-in python3: logs its arguments, writes "<level>|message about <level>" to
-# --status-file and prints the level found in $T/level ("fail" = exit 1).
+# Stand-in python3: logs its arguments, reads the active levels from $T/level
+# (most severe first; "fail" = exit 1), writes one "<level>|message about
+# <level>" line each to --status-file, as mem-sample does, and prints the first.
 mkdir "$T/bin"
 cat > "$T/bin/python3" <<'SHIM'
 #!/bin/bash
@@ -38,8 +39,8 @@ echo "$*" >> "$SHIM_LOG"
 level=$(cat "$SHIM_LEVEL")
 [[ "$level" == fail ]] && exit 1
 while [[ $# -gt 0 ]]; do [[ "$1" == --status-file ]] && sf=$2; shift; done
-echo "$level|message about $level" > "$sf"
-echo "$level"
+for l in $level; do echo "$l|message about $l"; done > "$sf"
+echo "${level%% *}"
 SHIM
 chmod +x "$T/bin/python3"
 export SHIM_LOG="$T/shim.log" SHIM_LEVEL="$T/level"
@@ -77,6 +78,27 @@ grep -q "NOT ADVANCING" "$T/stderr" && pass "stalled banner says so" || fail "st
 watch disk 2
 grep -q "DISK NEARLY FULL" "$T/stderr" && pass "disk banner says so" || fail "disk banner: $(cat "$T/stderr")"
 [[ $(grep -c DISK "$T/alerts") -eq 1 ]] && pass "a persisting alert is logged once, not every sample" || fail "alerts: $(cat "$T/alerts")"
+
+echo "== a standing disk alert does not hide a stall (each condition is logged on its own)"
+# Disk low from the first sample; the sim clock freezes later and recovers.
+echo disk > "$SHIM_LEVEL"; : > "$SHIM_LOG"; rm -f "$T/status" "$T/alerts"
+sleep 30 & SLEEPER=$!
+( PATH="$T/bin:$PATH"; MEMORY_SAMPLE_INTERVAL=1; SHOW_MONITOR=false
+  STOP_TIME_SECS=21600; DATA_DIR="$T/shadow.data"; RUN_TMP_ROOT="$T/tmproot"
+  start_memory_monitor "$SLEEPER" "$T/m.csv" "$T/shadow.log" "$T/status" "$T/alerts" ) > "$T/stdout" 2> "$T/stderr" &
+mon=$!
+sleep 2.5; echo "disk stalled" > "$SHIM_LEVEL"
+sleep 2.5; stalled_banners=$(grep -c "NOT ADVANCING" "$T/stderr")
+echo disk > "$SHIM_LEVEL"
+sleep 2.5; echo ok > "$SHIM_LEVEL"
+sleep 2.5
+kill "$SLEEPER" 2>/dev/null; wait "$SLEEPER" 2>/dev/null; SLEEPER=""; wait "$mon" 2>/dev/null
+[[ $(grep -c " DISK: " "$T/alerts") -eq 1 ]] && pass "the disk alert is logged once" || fail "alerts: $(cat "$T/alerts")"
+[[ $(grep -c " STALLED: message about stalled" "$T/alerts") -eq 1 ]] && pass "the stall is logged when it starts, under the standing disk alert" || fail "alerts: $(cat "$T/alerts")"
+[[ "$stalled_banners" -eq 1 ]] && pass "and gets its banner" || fail "stall banners: $stalled_banners"
+[[ $(grep -c " STALLED CLEARED" "$T/alerts") -eq 1 ]] && pass "the end of the stall is logged" || fail "alerts: $(cat "$T/alerts")"
+[[ $(grep -c " DISK CLEARED" "$T/alerts") -eq 1 ]] && pass "the end of the disk alert is logged" || fail "alerts: $(cat "$T/alerts")"
+[[ "$(grep -n "STALLED: \|STALLED CLEARED\|DISK CLEARED" "$T/alerts" | cut -d: -f1 | tr '\n' ' ')" == "2 3 4 " ]] && pass "in the order they happened" || fail "alerts: $(cat "$T/alerts")"
 
 echo "== a sampler that cannot run is reported once"
 watch fail 3

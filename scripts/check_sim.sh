@@ -435,13 +435,15 @@ if [ -n "${RUN_DIR:-}" ]; then
     fi
     MEM_STATUS_FILE="$RUN_DIR/memory_status"
     if [ -s "$MEM_STATUS_FILE" ]; then
-        MEM_STATUS=$(head -1 "$MEM_STATUS_FILE")
-        case "${MEM_STATUS%%|*}" in
-            critical) log_err "MEMORY CRITICAL: ${MEM_STATUS#*|}" ;;
-            warn)     log_warn "Memory warning: ${MEM_STATUS#*|}" ;;
-            stalled)  log_err "SIM STALLED: ${MEM_STATUS#*|}" ;;
-            disk)     log_err "DISK LOW: ${MEM_STATUS#*|}" ;;
-        esac
+        # One line per active condition, most severe first: show them all.
+        while IFS= read -r MEM_STATUS; do
+            case "${MEM_STATUS%%|*}" in
+                critical) log_err "MEMORY CRITICAL: ${MEM_STATUS#*|}" ;;
+                warn)     log_warn "Memory warning: ${MEM_STATUS#*|}" ;;
+                stalled)  log_err "SIM STALLED: ${MEM_STATUS#*|}" ;;
+                disk)     log_err "DISK LOW: ${MEM_STATUS#*|}" ;;
+            esac
+        done < "$MEM_STATUS_FILE"
     fi
     if [ -s "$RUN_DIR/memory_alerts.log" ]; then
         log_warn "Memory alerts ($(wc -l < "$RUN_DIR/memory_alerts.log") total), latest 3:"

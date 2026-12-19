@@ -76,3 +76,14 @@ def test_every_memory_status_level_is_shown(tmp_path):
     (run / "memory_status").write_text("ok|\n")
     r = _check([str(run)])
     assert "STALLED" not in r.stdout + r.stderr and "DISK LOW" not in r.stdout + r.stderr
+
+
+def test_every_active_condition_is_shown(tmp_path):
+    """memory_status has one line per active condition: a standing disk alert
+    must not hide a stall (or the other way round)."""
+    run = _fixture_run(tmp_path / "both")
+    (run / "memory_samples.csv").write_text("ts,rss\n1,2\n")
+    (run / "memory_status").write_text("disk|m-disk\nstalled|m-stalled\nwarn|m-warn\n")
+    r = _check([str(run)])
+    out = r.stdout + r.stderr
+    assert "DISK LOW: m-disk" in out and "STALLED: m-stalled" in out and "Memory warning: m-warn" in out

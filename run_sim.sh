@@ -1824,7 +1824,14 @@ start_memory_monitor() {
     # full). It runs with or without the live monitor (--no-monitor), so every
     # alert reaches the alerts file. The file keeps its memory_alerts.log name:
     # check_sim.sh and study tooling read it.
-    local level prev_level="ok" last_alert=0 now msg sampler_warned=false
+    #
+    # Memory, stall and disk are independent conditions: the status file has
+    # one "<level>|<message>" line for each that is active, and each is logged
+    # on its own, when it starts (or its level changes), every 30 min while it
+    # lasts, and when it clears. A standing disk alert used to hide a stall,
+    # which is the full-disk hang the stall alert exists for.
+    local level now lv msg kind sampler_warned=false
+    local -A prev=() cur=() last=()       # condition -> level now / before, -> time of its last alert line
     local -a sample_args=(--stop-secs "${STOP_TIME_SECS:-0}")
     [[ -n "${DATA_DIR:-}" ]] && sample_args+=(--disk-path "$DATA_DIR")
     sample_args+=(--disk-path "$RUN_TMP_ROOT")
@@ -1832,26 +1839,37 @@ start_memory_monitor() {
         if ! level=$(python3 scripts/run_sim_helpers.py mem-sample \
             --root-pid "$shadow_pid" --shadow-log "$shadow_log" \
             --csv "$csv_file" --status-file "$status_file" "${sample_args[@]}" 2>/dev/null); then
-            level="ok"
             # Say so once: a sampler that cannot run must not look like a healthy run.
             if [[ "$sampler_warned" != true ]]; then
                 sampler_warned=true
                 echo "$(date '+%Y-%m-%d %H:%M:%S') SAMPLER: mem-sample failed; memory, stall and disk alerts are not working" >> "$alerts_file"
             fi
+            # Nothing was judged: the status file is stale, so no condition starts or clears.
+            sleep "$MEMORY_SAMPLE_INTERVAL"
+            continue
         fi
         now=$(date +%s)
-        # Record alerts on every escalation and every 30 min while they last.
-        if [[ "$level" != "ok" ]] && { [[ "$level" != "$prev_level" ]] || (( now - last_alert >= 1800 )); }; then
-            msg=$(cut -d'|' -f2- "$status_file" 2>/dev/null)
-            echo "$(date '+%Y-%m-%d %H:%M:%S') ${level^^}: $msg" >> "$alerts_file"
-            last_alert=$now
-            # The live monitor shows the banner itself; without it the terminal
-            # is idle in `wait`, so shout there.
-            if [[ "$SHOW_MONITOR" != true ]]; then
-                print_memory_banner "$level" "$msg" >&2
+        cur=()
+        while IFS='|' read -r lv msg; do
+            [[ -n "$lv" && "$lv" != ok ]] || continue
+            kind=$lv; [[ "$lv" == warn || "$lv" == critical ]] && kind=memory
+            cur[$kind]=$lv
+            if [[ "${prev[$kind]:-}" != "$lv" ]] || (( now - ${last[$kind]:-0} >= 1800 )); then
+                echo "$(date '+%Y-%m-%d %H:%M:%S') ${lv^^}: $msg" >> "$alerts_file"
+                last[$kind]=$now
+                # The live monitor shows the banners itself; without it the
+                # terminal is idle in `wait`, so shout there.
+                if [[ "$SHOW_MONITOR" != true ]]; then
+                    print_memory_banner "$lv" "$msg" >&2
+                fi
             fi
-        fi
-        prev_level=$level
+        done < <(cat "$status_file" 2>/dev/null)
+        for kind in "${!prev[@]}"; do
+            [[ -n "${cur[$kind]:-}" ]] \
+                || echo "$(date '+%Y-%m-%d %H:%M:%S') ${prev[$kind]^^} CLEARED: the $kind condition is over" >> "$alerts_file"
+        done
+        prev=()
+        for kind in "${!cur[@]}"; do prev[$kind]=${cur[$kind]}; done
         sleep "$MEMORY_SAMPLE_INTERVAL"
     done
 }
@@ -2035,14 +2053,14 @@ on_signal 143' TERM
         else
             output+="Memory:     (waiting for first sample)\n"; lines=$((lines + 1))
         fi
-        local mem_status="" mem_level="" mem_msg=""
-        [[ -s "$ARCHIVE_DIR/memory_status" ]] && mem_status=$(head -1 "$ARCHIVE_DIR/memory_status")
-        mem_level=${mem_status%%|*}
-        mem_msg=${mem_status#*|}
-        if [[ -n "$mem_level" && "$mem_level" != "ok" ]]; then
-            local banner
-            banner=$(print_memory_banner "$mem_level" "$mem_msg")
-            output+="${banner}\n"; lines=$((lines + $(printf '%s\n' "$banner" | wc -l)))
+        # One banner per active condition (memory, stall, disk): none hides another.
+        local mem_level="" mem_msg="" banner
+        if [[ -s "$ARCHIVE_DIR/memory_status" ]]; then
+            while IFS='|' read -r mem_level mem_msg; do
+                [[ -n "$mem_level" && "$mem_level" != "ok" ]] || continue
+                banner=$(print_memory_banner "$mem_level" "$mem_msg")
+                output+="${banner}\n"; lines=$((lines + $(printf '%s\n' "$banner" | wc -l)))
+            done < "$ARCHIVE_DIR/memory_status"
         fi
 
         # Free disk space

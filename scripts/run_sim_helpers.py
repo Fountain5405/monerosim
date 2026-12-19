@@ -1106,8 +1106,9 @@ def mem_stall_status(rows: list[dict], window_s: int = 1800,
 
 
 # Alert levels, mildest first. mem_stall_status owns ok/warn/critical (memory
-# pressure); stall_status adds 'stalled', disk_status adds 'disk'. A status line
-# holds one level, the worst, with every message.
+# pressure); stall_status adds 'stalled', disk_status adds 'disk'. The status
+# file has one line per active condition, the most severe first (status_lines):
+# the conditions are independent, and a standing one must not hide another.
 ALERT_RANK = {'ok': 0, 'warn': 1, 'stalled': 2, 'critical': 3, 'disk': 4}
 
 # Sim time that has not moved for this many wall minutes is a hang. Shadow logs a
@@ -1202,12 +1203,21 @@ def combine_status(parts: Iterable[tuple[str, str]]) -> tuple[str, str]:
             ' ; '.join(m for _, m in parts))
 
 
+def status_lines(parts: Iterable[tuple[str, str]]) -> list[str]:
+    """'<level>|<message>' for every non-ok part, most severe first; ['ok|'] if none."""
+    active = sorted(((lv, m) for lv, m in parts if lv != 'ok'),
+                    key=lambda p: -ALERT_RANK[p[0]])
+    return [f'{lv}|{m}' for lv, m in active] or ['ok|']
+
+
 def cmd_mem_sample(args: argparse.Namespace) -> int:
     """Append one sample to --csv (writing the header first if the file is
-    new) and write the current status to --status-file as '<level>|<message>':
+    new) and write the current status to --status-file, one '<level>|<message>'
+    line per active condition, most severe first ('ok|' when there is none):
     memory pressure (mem_stall_status), a frozen sim clock (stall_status) and a
     nearly full disk (disk_status, one --disk-path per place the run writes).
-    Prints the level on stdout for run_sim.sh."""
+    Prints the most severe level on stdout; run_sim.sh reads the file to log
+    each condition when it starts and when it clears."""
     csv_path = Path(args.csv)
     sample = collect_mem_sample(args.root_pid, args.shadow_log)
     new = not csv_path.exists() or csv_path.stat().st_size == 0
@@ -1216,7 +1226,7 @@ def cmd_mem_sample(args: argparse.Namespace) -> int:
             fh.write(MEM_CSV_HEADER + '\n')
         fh.write(','.join(str(sample[k]) for k in MEM_CSV_FIELDS) + '\n')
     rows = load_mem_samples(str(csv_path))
-    level, msg = combine_status([
+    lines = status_lines([
         mem_stall_status(rows),
         stall_status(rows, int(args.stall_minutes * 60), args.stop_secs),
         disk_status(args.disk_path, args.disk_min_gb, args.disk_min_frac),
@@ -1224,9 +1234,9 @@ def cmd_mem_sample(args: argparse.Namespace) -> int:
     if args.status_file:
         tmp = args.status_file + '.tmp'
         with open(tmp, 'w') as fh:
-            fh.write(f'{level}|{msg}\n')
+            fh.write('\n'.join(lines) + '\n')
         os.replace(tmp, args.status_file)
-    print(level)
+    print(lines[0].split('|', 1)[0])
     return 0
 
 

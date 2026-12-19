@@ -142,6 +142,39 @@ def test_mem_sample_disk_level_from_the_command_line(tmp_path, capsys):
     assert capsys.readouterr().out.strip() == 'ok'
 
 
+def test_a_standing_disk_alert_does_not_hide_a_stall(tmp_path, capsys, monkeypatch):
+    """Low disk and a frozen sim clock together (the full-disk hang): the status
+    file has one line per active condition, most severe first, each with its
+    own message, so run_sim.sh can log each when it starts."""
+    import scripts.run_sim_helpers as helpers
+    now = 2_000_000
+    lines = [MEM_CSV_HEADER]
+    for i in range(40):  # 20 min of 30 s samples, sim time stuck at 100 s
+        row = dict.fromkeys(MEM_CSV_FIELDS, 0)
+        row.update(timestamp='t', epoch=now - 30 * (40 - i), sim_s=100,
+                   ram_total_mb=1000, avail_mb=900)
+        lines.append(','.join(str(row[k]) for k in MEM_CSV_FIELDS))
+    (tmp_path / 'm.csv').write_text('\n'.join(lines) + '\n')
+    (tmp_path / 'shadow.log').write_text('Progress: 1% - simulated: 00:01:40.0/06:00:00\n')
+    monkeypatch.setattr(helpers, 'disk_status',
+                        lambda *a, **k: _disk({'/data': (4000, 15, 1)}))
+    args = _sample_args(tmp_path, '--stall-minutes', '15', '--disk-path', '/data')
+    assert args.func(args) == 0
+    assert capsys.readouterr().out.strip() == 'disk'          # the most severe
+    status = (tmp_path / 'status').read_text().splitlines()
+    assert [ln.split('|')[0] for ln in status] == ['disk', 'stalled']
+    assert 'DISK NEARLY FULL' in status[0] and 'stuck' not in status[0]
+    assert '00:01:40' in status[1] and 'DISK' not in status[1]
+
+
+def test_status_lines_one_per_condition_worst_first():
+    from scripts.run_sim_helpers import status_lines
+    assert status_lines([('ok', ''), ('ok', '')]) == ['ok|']
+    assert status_lines([('warn', 'RAM low'), ('stalled', 'stuck'), ('disk', 'full')]) == [
+        'disk|full', 'stalled|stuck', 'warn|RAM low']
+    assert status_lines([('critical', 'oom'), ('stalled', 'stuck')]) == ['critical|oom', 'stalled|stuck']
+
+
 # ---- "Processes:" counts only this run's tree ----
 
 def test_proc_counts_cover_only_shadows_tree(tmp_path, capsys):
