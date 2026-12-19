@@ -270,3 +270,50 @@ fn a_process_starting_after_the_stop_fails_generation() {
     let ok = agents.replace("4200", "3000");
     generate(&doc("", &ok)).0.expect("wait_time 3000 s < 1 h");
 }
+
+// ------------------------------------------- review P-1: phase args and env
+
+#[test]
+fn numbers_and_bools_in_phase_args_and_env_become_strings() {
+    // `["--out-peers", 8]` used to emit a bare `--out-peers`, and
+    // `{FOO: 1}` lost FOO, without a word.
+    let agents = "  relay-001:\n    daemon_0: monerod\n    daemon_0_start: 0s\n    \
+                  daemon_0_args: [\"--out-peers\", 8, \"--limit-rate-up=100\", true, 1.5]\n    \
+                  daemon_0_env: {FOO: 1, BAR: baz, FLAG: true}\n    \
+                  wallet_0: monero-wallet-rpc\n    wallet_0_start: 0s\n    wallet_0_args: [\"--x\", 3]\n";
+    let c = load(&doc("", agents)).expect("scalar args load");
+    let a = &c.agents.agents["relay-001"];
+    let d = &a.daemon_phases.as_ref().unwrap()[&0];
+    assert_eq!(
+        d.args.as_deref(),
+        Some(&["--out-peers", "8", "--limit-rate-up=100", "true", "1.5"].map(String::from)[..])
+    );
+    let env = d.env.as_ref().unwrap();
+    assert_eq!(env["FOO"], "1");
+    assert_eq!(env["BAR"], "baz");
+    assert_eq!(env["FLAG"], "true");
+    let w = &a.wallet_phases.as_ref().unwrap()[&0];
+    assert_eq!(w.args.as_deref(), Some(&["--x", "3"].map(String::from)[..]));
+}
+
+#[test]
+fn phase_args_and_env_that_are_not_scalars_are_errors() {
+    for (field, bad) in [
+        ("daemon_0_args", "[\"--a\", {x: 1}]"),
+        ("daemon_0_args", "[\"--a\", [1, 2]]"),
+        ("daemon_0_args", "[\"--a\", null]"),
+        ("daemon_0_args", "\"--a\""),
+        ("daemon_0_env", "{FOO: [1]}"),
+        ("daemon_0_env", "{FOO: {a: 1}}"),
+        ("daemon_0_env", "\"FOO=1\""),
+    ] {
+        let agents = format!(
+            "  relay-001:\n    daemon_0: monerod\n    daemon_0_start: 0s\n    {field}: {bad}\n"
+        );
+        let e = load_err(&doc("", &agents));
+        assert!(
+            e.contains("relay-001") && e.contains(field),
+            "{field}: {bad}: {e}"
+        );
+    }
+}

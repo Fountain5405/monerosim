@@ -567,6 +567,17 @@ fn check_extra_keys(extra: &BTreeMap<String, serde_yaml::Value>) -> Result<(), S
     Ok(())
 }
 
+/// A string, number or bool as the string it is written as (`8` -> "8",
+/// `true` -> "true"); `None` for null, a list or a map.
+fn scalar_string(value: &serde_yaml::Value) -> Option<String> {
+    match value {
+        serde_yaml::Value::String(s) => Some(s.clone()),
+        serde_yaml::Value::Number(n) => Some(n.to_string()),
+        serde_yaml::Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
 /// Parse phase fields for a single phase type (daemon or wallet) from flat YAML keys.
 ///
 /// Matches keys like `{prefix}_{N}`, `{prefix}_{N}_args`, etc. against the
@@ -598,21 +609,35 @@ fn parse_typed_phases<P: Phase>(
                 .or_default()
                 .set_path(path.to_string());
         } else if let Some(caps) = re_args.captures(key) {
-            if let Some(args) = value.as_sequence() {
-                let args: Vec<String> = args
-                    .iter()
-                    .filter_map(|v| v.as_str().map(String::from))
-                    .collect();
-                phases.entry(phase_num(&caps)).or_default().set_args(args);
-            }
+            let seq = value
+                .as_sequence()
+                .ok_or_else(|| format!("`{key}` must be a list of arguments"))?;
+            let args = seq
+                .iter()
+                .map(|v| {
+                    scalar_string(v).ok_or_else(|| {
+                        format!("`{key}`: an argument must be a string, number or bool, got: {v:?}")
+                    })
+                })
+                .collect::<Result<Vec<String>, String>>()?;
+            phases.entry(phase_num(&caps)).or_default().set_args(args);
         } else if let Some(caps) = re_env.captures(key) {
-            if let Some(env_map) = value.as_mapping() {
-                let env: BTreeMap<String, String> = env_map
-                    .iter()
-                    .filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string())))
-                    .collect();
-                phases.entry(phase_num(&caps)).or_default().set_env(env);
-            }
+            let map = value
+                .as_mapping()
+                .ok_or_else(|| format!("`{key}` must be a map of environment variables"))?;
+            let env = map
+                .iter()
+                .map(|(k, v)| {
+                    let name = k.as_str().ok_or_else(|| {
+                        format!("`{key}`: a variable name must be a string, got: {k:?}")
+                    })?;
+                    let val = scalar_string(v).ok_or_else(|| {
+                        format!("`{key}`: `{name}` must be a string, number or bool, got: {v:?}")
+                    })?;
+                    Ok((name.to_string(), val))
+                })
+                .collect::<Result<BTreeMap<String, String>, String>>()?;
+            phases.entry(phase_num(&caps)).or_default().set_env(env);
         } else if let Some(caps) = re_start.captures(key) {
             let start = duration_value(value).map_err(|e| format!("`{key}`: {e}"))?;
             phases.entry(phase_num(&caps)).or_default().set_start(start);
