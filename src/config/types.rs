@@ -470,10 +470,14 @@ pub struct GeneralConfig {
     /// Fraction of non-seed/miner nodes that run `--hide-my-port` (the daemon
     /// flag: monerod stops advertising its P2P port, but still accepts inbound
     /// if dialed). Independent of `reachable_fraction` (which is now the
-    /// physical firewall). Default 0.0 = nobody hidden. Hidden nodes are drawn
-    /// from the same seeded ordering as the firewalled set, so when
+    /// physical firewall): it is a fraction of the same pool, however many
+    /// nodes are firewalled. Default 0.0 = nobody hidden. Hidden nodes are
+    /// drawn from the same seeded ordering as the firewalled set, so when
     /// `hidden_fraction <= 1 - reachable_fraction` every hidden node is also
-    /// firewalled (a node hides because it is unreachable).
+    /// firewalled (a node hides because it is unreachable). With
+    /// `reachable_by_role` the hidden nodes are taken from the firewalled ones
+    /// first, then from the other eligible nodes, so they nest inside the
+    /// firewalled set whenever they fit in it.
     #[serde(default = "default_hidden_fraction")]
     pub hidden_fraction: f64,
 

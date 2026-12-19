@@ -69,3 +69,42 @@ fn prefix_sharing_colocates_relays_and_keeps_the_pin_exclusive() {
     let total_shared: usize = shared.iter().map(|(_, v)| v.len()).sum();
     assert_eq!(total_shared, 20, "all 20 relays must be accounted for");
 }
+
+#[test]
+fn a_listed_seed_is_never_moved_by_prefix_sharing() {
+    // Review I-1: an agent in network.seed_nodes is the bootstrap backbone,
+    // like an is_seed_node-flagged one, so prefix sharing leaves it alone.
+    std::env::set_var("MONEROSIM_SKIP_SIM_BINARY_CHECK", "1");
+    let tmp = TempDir::new().unwrap();
+    let output_yaml = tmp.path().join("shadow_agents.yaml");
+    let shared_dir = tmp.path().join("shared");
+    std::fs::create_dir_all(&shared_dir).unwrap();
+    std::fs::create_dir_all(tmp.path().join("scripts")).unwrap();
+    let yaml = std::fs::read_to_string("tests/fixtures/prefix_sharing.yaml")
+        .unwrap()
+        .replace(
+            "  peer_mode: Dynamic\n",
+            "  peer_mode: Dynamic\n  seed_nodes: [relay-01]\n",
+        );
+    let config_path = tmp.path().join("config.yaml");
+    std::fs::write(&config_path, yaml).unwrap();
+    let mut config = config_loader::load_config(&config_path).unwrap();
+    config.general.shared_dir = shared_dir.to_string_lossy().to_string();
+    orchestrator::generate_agent_shadow_config(&config, &output_yaml)
+        .expect("orchestrator generates");
+
+    let doc: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(&output_yaml).unwrap()).unwrap();
+    let hosts = doc.get("hosts").and_then(|h| h.as_mapping()).unwrap();
+    let node = |name: &str| hosts[name]["network_node_id"].as_u64().unwrap();
+    let seed_node = node("relay-01");
+    let sharing: Vec<&str> = hosts
+        .keys()
+        .filter_map(|k| k.as_str())
+        .filter(|n| n.starts_with("relay-") && *n != "relay-01" && node(n) == seed_node)
+        .collect();
+    assert!(
+        sharing.is_empty(),
+        "relay-01 shares its node with {sharing:?}"
+    );
+}

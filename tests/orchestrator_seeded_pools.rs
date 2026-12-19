@@ -1,8 +1,10 @@
 // tests/orchestrator_seeded_pools.rs
 //
 // The seeded pools (cuprate, turnover, reachability, hidden) hold only agents
-// that run a local daemon (review 2026-12-18, GEN-4), and a hidden node is
-// always a firewalled one (GEN-15).
+// that run a local daemon (review 2026-12-18, GEN-4). An agent listed in
+// network.seed_nodes is in none of them. hidden_fraction keeps its meaning
+// (a fraction of the pool, independent of reachable_fraction); with
+// reachable_by_role the hidden nodes are drawn from the firewalled ones first.
 use monerosim::{config_loader, orchestrator};
 use std::collections::BTreeSet;
 use tempfile::TempDir;
@@ -160,7 +162,7 @@ fn reachability_pool_holds_only_agents_with_a_daemon() {
 }
 
 #[test]
-fn hidden_nodes_are_always_firewalled() {
+fn hidden_nodes_come_from_the_firewalled_ones_first() {
     // Relays are all reachable by override; users (with daemons) are half blocked.
     let mut agents: Vec<(String, &str)> = vec![("miner-001".to_string(), MINER)];
     for i in 1..=6 {
@@ -168,9 +170,10 @@ fn hidden_nodes_are_always_firewalled() {
         agents.push((format!("user-{:03}", i), USER));
     }
     let refs: Vec<(&str, &str)> = agents.iter().map(|(id, b)| (id.as_str(), *b)).collect();
+    // 0.2 of each role is 1 node, 2 hidden in all: fewer than the 3 firewalled.
     let g = generate(&config_yaml(
         "  fallback_seeds: off\n  reachable_fraction: 0.5\n  \
-         reachable_by_role: {relay: 1.0}\n  hidden_fraction: 0.5\n",
+         reachable_by_role: {relay: 1.0}\n  hidden_fraction: 0.2\n",
         "{type: 1_gbit_switch}",
         &refs,
     ))
@@ -182,9 +185,92 @@ fn hidden_nodes_are_always_firewalled() {
         blocked.iter().all(|h| h.starts_with("user-")),
         "{blocked:?}"
     );
-    assert!(!hidden.is_empty());
+    assert_eq!(hidden.len(), 2, "{hidden:?}");
     assert!(
         hidden.is_subset(&blocked),
         "hidden {hidden:?} blocked {blocked:?}"
     );
+
+    // More hidden than firewalled (0.5 of 12 is 6 > 3): the firewalled ones
+    // are all hidden, the rest come from the other eligible nodes.
+    let g = generate(&config_yaml(
+        "  fallback_seeds: off\n  reachable_fraction: 0.5\n  \
+         reachable_by_role: {relay: 1.0}\n  hidden_fraction: 0.5\n",
+        "{type: 1_gbit_switch}",
+        &refs,
+    ))
+    .unwrap();
+    let hidden = g.hosts_where(|g, h| g.args(h).iter().any(|a| a == "--hide-my-port"));
+    assert_eq!(hidden.len(), 6, "{hidden:?}");
+    assert!(
+        blocked.is_subset(&hidden),
+        "hidden {hidden:?} blocked {blocked:?}"
+    );
+}
+
+#[test]
+fn hidden_fraction_does_not_depend_on_reachable_fraction() {
+    // reachable_fraction unset (1.0): nothing is firewalled, and half of the
+    // 4 relays still run --hide-my-port.
+    let agents: Vec<(String, &str)> = (1..=4)
+        .map(|i| (format!("relay-{:03}", i), RELAY))
+        .chain([("miner-001".to_string(), MINER)])
+        .collect();
+    let refs: Vec<(&str, &str)> = agents.iter().map(|(id, b)| (id.as_str(), *b)).collect();
+    let g = generate(&config_yaml(
+        "  fallback_seeds: off\n  hidden_fraction: 0.5\n",
+        "{type: 1_gbit_switch}",
+        &refs,
+    ))
+    .unwrap();
+    let blocked = g.hosts_where(|g, h| g.hosts()[h].get("blocked_inbound_ports").is_some());
+    let hidden = g.hosts_where(|g, h| g.args(h).iter().any(|a| a == "--hide-my-port"));
+    assert!(blocked.is_empty(), "{blocked:?}");
+    assert_eq!(hidden.len(), 2, "{hidden:?}");
+}
+
+#[test]
+fn a_listed_seed_is_in_none_of_the_seeded_pools() {
+    // Review I-1. relay-001 is the only listed seed; every other relay is
+    // firewalled, hidden, cycling and cuprate, the seed none of them.
+    let mut agents: Vec<(String, &str)> = vec![("miner-001".to_string(), MINER)];
+    for i in 1..=6 {
+        agents.push((format!("relay-{:03}", i), RELAY));
+    }
+    let refs: Vec<(&str, &str)> = agents.iter().map(|(id, b)| (id.as_str(), *b)).collect();
+    let network = "{type: 1_gbit_switch, seed_nodes: [relay-001]}";
+    let is_daemon = |a: &String| a.ends_with("/monerod") || a.ends_with("/cuprated");
+    let check = |name: &str, set: &BTreeSet<String>| {
+        assert_eq!(set.len(), 5, "{name}: {set:?}");
+        assert!(!set.contains("relay-001"), "listed seed in {name}: {set:?}");
+    };
+
+    // A cuprate node takes no --hide-my-port, so the cuprate pool has a run
+    // of its own.
+    let g = generate(
+        &config_yaml(
+            "  fallback_seeds: off\n  reachable_fraction: 0.0\n  hidden_fraction: 1.0\n  \
+             turnover: {mean_session: 5m, mean_downtime: 1m, fraction: 1.0, min_session: 60s}\n",
+            network,
+            &refs,
+        )
+        .replace("stop_time: 3h", "stop_time: 6h"),
+    )
+    .unwrap();
+    let blocked = g.hosts_where(|g, h| g.hosts()[h].get("blocked_inbound_ports").is_some());
+    let hidden = g.hosts_where(|g, h| g.args(h).iter().any(|a| a == "--hide-my-port"));
+    let cycling = g.hosts_where(|g, h| g.args(h).iter().filter(|a| is_daemon(a)).count() > 1);
+    check("blocked", &blocked);
+    check("hidden", &hidden);
+    check("cycling", &cycling);
+
+    let g = generate(&config_yaml(
+        "  fallback_seeds: off\n  experimental_cuprate_boot: true\n  \
+         node_implementations: {cuprated: 1.0}\n",
+        network,
+        &refs,
+    ))
+    .unwrap();
+    let cuprated = g.hosts_where(|g, h| g.args(h).iter().any(|a| a.ends_with("/cuprated")));
+    check("cuprated", &cuprated);
 }

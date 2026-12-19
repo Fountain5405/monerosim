@@ -116,6 +116,7 @@ fn compute_node_impl_set(
     user_agents: &[(&String, &AgentConfig)],
     seed: u64,
     fractions: &BTreeMap<String, f64>,
+    listed_seeds: &[String],
 ) -> HashMap<String, String> {
     let mut assignment = HashMap::new();
     if fractions
@@ -126,7 +127,7 @@ fn compute_node_impl_set(
     }
     let mut eligible: Vec<String> = Vec::new();
     for (id, cfg) in user_agents {
-        if !runs_poolable_daemon(cfg) {
+        if !runs_poolable_daemon(id, cfg, listed_seeds) {
             // No local daemon to swap; miners mine via generateblocks and
             // seeds are the bootstrap backbone: both monerod only.
             continue;
@@ -158,29 +159,18 @@ fn compute_node_impl_set(
     assignment
 }
 
-/// Decide which non-seed agents are unreachable. This set drives BOTH the
-/// synthetic firewall (`blocked_inbound_ports`) and, via a second call with
-/// `hidden_fraction`, the `--hide-my-port` set. Roles: `user` (has a wallet) and
-/// `relay` (daemon-only). Seeds and miners are always reachable and excluded
-/// entirely (bootstrap backbone); so are nodes that pin `hide-my-port: false`
-/// (always-reachable hubs — see [`is_pinned_reachable`]). `reachable` is the
-/// global fraction; `by_role` overrides it per role (override semantics, NOT
-/// multiply). For each role, `round((1 - r) * count)` agents are marked
-/// unreachable, chosen deterministically by seeded hash so runs reproduce.
-///
-/// BREAKING (2026-09-23): the sort key is now `finalize_hash(seeded_hash(...))`
-/// instead of the raw FNV-1a value — see [`compute_node_impl_set`]'s doc for
-/// why (contiguous id blocks, not a uniform sample). Same seed still
-/// reproduces the same set, but the set itself differs from prior runs.
-fn compute_unreachable_set(
+/// The agents a reachability draw picks from, by role (`user` has a wallet,
+/// `relay` is daemon-only): the poolable daemons, minus the nodes that pin
+/// `hide-my-port: false` (always-reachable hubs, see [`is_pinned_reachable`]).
+/// Each role's ids are in the seeded order the firewall selection uses.
+fn reachability_pool_by_role(
     user_agents: &[(&String, &AgentConfig)],
     seed: u64,
-    reachable: f64,
-    by_role: Option<&BTreeMap<String, f64>>,
-) -> HashSet<String> {
-    let mut by_role_ids: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    listed_seeds: &[String],
+) -> BTreeMap<&'static str, Vec<String>> {
+    let mut by_role_ids: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
     for (id, cfg) in user_agents {
-        if !runs_poolable_daemon(cfg) {
+        if !runs_poolable_daemon(id, cfg, listed_seeds) {
             continue; // seeds + miners always reachable; no daemon, no P2P port
         }
         if is_pinned_reachable(cfg) {
@@ -189,24 +179,88 @@ fn compute_unreachable_set(
         let role = if cfg.has_wallet() { "user" } else { "relay" };
         by_role_ids.entry(role).or_default().push(id.to_string());
     }
+    for ids in by_role_ids.values_mut() {
+        ids.sort_by_key(|id| finalize_hash(seeded_hash(seed, id)));
+    }
+    by_role_ids
+}
 
+/// How many of `len` agents a draw at reachable fraction `reachable` marks
+/// unreachable: `round((1 - r) * len)`, `r` clamped to [0, 1].
+fn count_unreachable(reachable: f64, len: usize) -> usize {
+    let r = reachable.clamp(0.0, 1.0);
+    if r >= 1.0 {
+        return 0; // every node stays reachable
+    }
+    (((1.0 - r) * len as f64).round() as usize).min(len)
+}
+
+/// Decide which non-seed agents are unreachable. This set drives the
+/// synthetic firewall (`blocked_inbound_ports`); [`compute_hidden_set`] draws
+/// the `--hide-my-port` set from the same seeded order. Roles: `user` (has a
+/// wallet) and `relay` (daemon-only). Seeds (flagged or listed in
+/// `network.seed_nodes`) and miners are always reachable and excluded
+/// entirely (bootstrap backbone); so are nodes that pin `hide-my-port: false`
+/// (always-reachable hubs - see [`is_pinned_reachable`]). `reachable` is the
+/// global fraction; `by_role` overrides it per role (override semantics, NOT
+/// multiply). For each role, `round((1 - r) * count)` agents are marked
+/// unreachable, chosen deterministically by seeded hash so runs reproduce.
+///
+/// BREAKING (2026-09-23): the sort key is now `finalize_hash(seeded_hash(...))`
+/// instead of the raw FNV-1a value - see [`compute_node_impl_set`]'s doc for
+/// why (contiguous id blocks, not a uniform sample). Same seed still
+/// reproduces the same set, but the set itself differs from prior runs.
+fn compute_unreachable_set(
+    user_agents: &[(&String, &AgentConfig)],
+    seed: u64,
+    reachable: f64,
+    by_role: Option<&BTreeMap<String, f64>>,
+    listed_seeds: &[String],
+) -> HashSet<String> {
     let mut unreachable = HashSet::new();
-    for (role, mut ids) in by_role_ids {
+    for (role, ids) in reachability_pool_by_role(user_agents, seed, listed_seeds) {
         let r = by_role
             .and_then(|m| m.get(role))
             .copied()
-            .unwrap_or(reachable)
-            .clamp(0.0, 1.0);
-        if r >= 1.0 {
-            continue; // every node of this role stays reachable
-        }
-        ids.sort_by_key(|id| finalize_hash(seeded_hash(seed, id)));
-        let n_unreach = (((1.0 - r) * ids.len() as f64).round() as usize).min(ids.len());
-        for id in ids.into_iter().take(n_unreach) {
-            unreachable.insert(id);
-        }
+            .unwrap_or(reachable);
+        let n = count_unreachable(r, ids.len());
+        unreachable.extend(ids.into_iter().take(n));
     }
     unreachable
+}
+
+/// Decide which agents run `--hide-my-port`: `hidden_fraction` of the same
+/// pool the firewall draws from, whatever `reachable_fraction` is.
+///
+/// The count is `compute_unreachable_set(.., 1 - hidden_fraction, None)`'s.
+/// Without `reachable_by_role` the set is that call's set: the first
+/// `round(hidden_fraction * count)` agents of each role in the seeded order,
+/// so it lies inside the firewalled set when `hidden_fraction <= 1 -
+/// reachable_fraction`. With `reachable_by_role` the roles' firewalled counts
+/// differ from that count's split, so the set is the first `k` agents of the
+/// firewalled ones in seeded order followed by the other eligible ones in
+/// seeded order: inside the firewalled set whenever `k` fits in it.
+fn compute_hidden_set(
+    user_agents: &[(&String, &AgentConfig)],
+    seed: u64,
+    hidden_fraction: f64,
+    by_role: Option<&BTreeMap<String, f64>>,
+    unreachable: &HashSet<String>,
+    listed_seeds: &[String],
+) -> HashSet<String> {
+    let drawn =
+        compute_unreachable_set(user_agents, seed, 1.0 - hidden_fraction, None, listed_seeds);
+    if by_role.map_or(true, |m| m.is_empty()) {
+        return drawn;
+    }
+    let mut eligible: Vec<String> = reachability_pool_by_role(user_agents, seed, listed_seeds)
+        .into_values()
+        .flatten()
+        .collect();
+    // The sort is stable: firewalled first, each group in seeded order.
+    eligible.sort_by_key(|id| finalize_hash(seeded_hash(seed, id)));
+    eligible.sort_by_key(|id| !unreachable.contains(id));
+    eligible.into_iter().take(drawn.len()).collect()
 }
 
 /// Map a seeded hash to a uniform float in (0, 1), nudged off the exact
@@ -247,12 +301,13 @@ fn compute_turnover_set(
     user_agents: &[(&String, &AgentConfig)],
     seed: u64,
     fraction: f64,
+    listed_seeds: &[String],
 ) -> HashSet<String> {
     let frac = fraction.clamp(0.0, 1.0);
     let mut set = HashSet::new();
     let mut eligible: Vec<String> = Vec::new();
     for (id, cfg) in user_agents {
-        if !runs_poolable_daemon(cfg) {
+        if !runs_poolable_daemon(id, cfg, listed_seeds) {
             // Miners and seeds stay always-on (bootstrap backbone); an agent
             // with no local daemon has nothing to cycle.
             continue;
@@ -427,6 +482,10 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
         })
         .collect();
 
+    // The agents listed in network.seed_nodes are seeds like the
+    // `is_seed_node`-flagged ones: they stay out of every seeded pool.
+    let listed_seeds: Vec<String> = seed_agents.clone();
+
     // Get agent distribution across GML nodes if available AND we're actually using GML topology
     //
     // Note on AS numbers: The GML topology uses synthetic AS numbers (0 to N-1) that are
@@ -491,6 +550,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
             gml.nodes.len(),
             simulation_seed,
             prefix_sharing,
+            &listed_seeds,
         );
     }
 
@@ -547,6 +607,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
         simulation_seed,
         reachable_fraction,
         reachable_by_role,
+        &listed_seeds,
     );
     if !unreachable_agents.is_empty() {
         log::info!(
@@ -557,22 +618,24 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
         );
     }
 
-    // Nodes that additionally run --hide-my-port. compute_unreachable_set
-    // returns the first (1 - reachable) agents of each role by seeded hash, so
-    // passing (1 - hidden_fraction) selects the first `hidden_fraction` of
-    // them in the SAME order. Only nodes that are actually firewalled (after
-    // the reachable_by_role overrides) are kept, so hidden ⊆ firewalled
-    // always. Default hidden_fraction 0.0 => empty set.
-    let mut hidden_agents =
-        compute_unreachable_set(&user_agents, simulation_seed, 1.0 - hidden_fraction, None);
-    hidden_agents.retain(|id| unreachable_agents.contains(id));
+    // Nodes that additionally run --hide-my-port: hidden_fraction of the same
+    // pool, independent of reachable_fraction (see compute_hidden_set).
+    // Default hidden_fraction 0.0 => empty set.
+    let hidden_agents = compute_hidden_set(
+        &user_agents,
+        simulation_seed,
+        hidden_fraction,
+        reachable_by_role,
+        &unreachable_agents,
+        &listed_seeds,
+    );
 
     // Deterministically select which NODES cycle offline/online (turnover) and
     // pre-parse the turnover timing knobs once. See compute_turnover_set + the
     // per-session emission in the daemon loop below. Empty / None when turnover
     // is disabled (no [general.turnover] and no --turnover-* flag).
     let turnover_set = match turnover {
-        Some(c) => compute_turnover_set(&user_agents, simulation_seed, c.fraction),
+        Some(c) => compute_turnover_set(&user_agents, simulation_seed, c.fraction, &listed_seeds),
         None => HashSet::new(),
     };
     // Per-agent `turnover: true|false` overrides, tallied for the summary log
@@ -581,8 +644,8 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
     let (turnover_forced_in, turnover_forced_out) = {
         let mut forced_in = 0usize;
         let mut forced_out = 0usize;
-        for (_, cfg) in &user_agents {
-            if !runs_poolable_daemon(cfg) {
+        for (id, cfg) in &user_agents {
+            if !runs_poolable_daemon(id, cfg, &listed_seeds) {
                 continue;
             }
             match cfg.turnover {
@@ -596,8 +659,12 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
 
     // Assign alternate node implementations (e.g. cuprate) to eligible relay
     // nodes. Empty node_implementations => empty map => every node is monerod.
-    let node_impl_assignment =
-        compute_node_impl_set(&user_agents, simulation_seed, node_implementations);
+    let node_impl_assignment = compute_node_impl_set(
+        &user_agents,
+        simulation_seed,
+        node_implementations,
+        &listed_seeds,
+    );
     if !node_impl_assignment.is_empty() {
         log::info!(
             "Node implementations: {} node(s) assigned a non-monerod implementation",
@@ -2097,13 +2164,13 @@ mod turnover_tests {
 
         // fraction 0.0: forced-in ignores fraction — hub is still selected,
         // and nothing else is (no sampling happens at fraction 0.0).
-        let set0 = compute_turnover_set(&refs, 42, 0.0);
+        let set0 = compute_turnover_set(&refs, 42, 0.0, &[]);
         assert!(set0.contains(&hub_id), "forced-in must ignore fraction=0.0");
         assert_eq!(set0.len(), 1, "only the forced-in hub, no sampling at 0.0");
 
         // fraction 0.5: hub still present (forced), and the sampled count
         // among the 10 unset plain relays equals round(0.5 * 10) = 5.
-        let set = compute_turnover_set(&refs, 42, 0.5);
+        let set = compute_turnover_set(&refs, 42, 0.5, &[]);
         assert!(set.contains(&hub_id), "forced-in must be present at 0.5 too");
         let sampled_unset = set.iter().filter(|id| *id != &hub_id).count();
         assert_eq!(sampled_unset, 5, "round(0.5 * 10 unset-eligible) == 5");
@@ -2117,7 +2184,7 @@ mod turnover_tests {
         let plain = cfg("daemon: monerod\nscript: agents.relay\n");
         let agents = vec![(&excluded_id, &excluded), (&plain_id, &plain)];
 
-        let set = compute_turnover_set(&agents, 42, 1.0);
+        let set = compute_turnover_set(&agents, 42, 1.0, &[]);
         assert!(
             !set.contains(&excluded_id),
             "turnover: false must exclude even at fraction=1.0"
@@ -2136,7 +2203,7 @@ mod turnover_tests {
         );
         let agents = vec![(&miner_id, &miner)];
 
-        let set = compute_turnover_set(&agents, 42, 1.0);
+        let set = compute_turnover_set(&agents, 42, 1.0, &[]);
         assert!(
             !set.contains(&miner_id),
             "miners are always excluded from turnover, `turnover: true` notwithstanding"
@@ -2159,7 +2226,7 @@ mod turnover_tests {
 
         let seed = 12345u64;
         let fraction = 0.6;
-        let actual = compute_turnover_set(&refs, seed, fraction);
+        let actual = compute_turnover_set(&refs, seed, fraction, &[]);
 
         assert!(!actual.contains(&hub_id), "pinned-reachable stays excluded when unset");
 
@@ -2227,7 +2294,7 @@ mod finalize_hash_tests {
         let refs: Vec<(&String, &AgentConfig)> =
             ids.iter().map(|(id, cfg)| (id, cfg)).collect();
 
-        let unreachable = compute_unreachable_set(&refs, 12345, 0.85, None);
+        let unreachable = compute_unreachable_set(&refs, 12345, 0.85, None, &[]);
         // reachable=0.85 => round((1-0.85)*790) == 119 unreachable.
         assert_eq!(unreachable.len(), 119, "expected round(15% of 790) selected");
 
@@ -2270,7 +2337,7 @@ mod finalize_hash_tests {
         // (relay vs user) inside compute_unreachable_set, so check via the
         // turnover set instead: it treats all non-seed/non-miner ids as one
         // pool, which is what this test wants to exercise.
-        let selected = compute_turnover_set(&refs, 777, 0.13);
+        let selected = compute_turnover_set(&refs, 777, 0.13, &[]);
         assert_eq!(selected.len(), 100, "expected 13% of 770 == 100 selected");
 
         for prefix in ["medium-a", "medium-b", "medium-c", "relay"] {
@@ -2284,6 +2351,101 @@ mod finalize_hash_tests {
         }
     }
 
+    /// Main's hidden-set computation, kept verbatim as the oracle: each role's
+    /// first `round(hidden_fraction * count)` agents in the seeded order.
+    fn main_hidden_set(
+        ids: &[(String, AgentConfig)],
+        seed: u64,
+        hidden_fraction: f64,
+    ) -> HashSet<String> {
+        let mut out = HashSet::new();
+        for wallet in [false, true] {
+            let mut role: Vec<&String> = ids
+                .iter()
+                .filter(|(_, c)| c.has_wallet() == wallet)
+                .map(|(id, _)| id)
+                .collect();
+            let r = (1.0 - hidden_fraction).clamp(0.0, 1.0);
+            if r >= 1.0 {
+                continue;
+            }
+            role.sort_by_key(|id| finalize_hash(seeded_hash(seed, id)));
+            let n = (((1.0 - r) * role.len() as f64).round() as usize).min(role.len());
+            out.extend(role.into_iter().take(n).cloned());
+        }
+        out
+    }
+
+    fn mixed_roles() -> Vec<(String, AgentConfig)> {
+        let mut ids: Vec<(String, AgentConfig)> = (1..=23)
+            .map(|i| (format!("relay-{i:03}"), relay_cfg()))
+            .collect();
+        ids.extend((1..=14).map(|i| (format!("user-{i:03}"), user_cfg())));
+        ids
+    }
+
+    #[test]
+    fn hidden_set_without_by_role_is_mains_set_for_every_fraction_pair() {
+        let ids = mixed_roles();
+        let refs: Vec<(&String, &AgentConfig)> = ids.iter().map(|(id, c)| (id, c)).collect();
+        for seed in [7u64, 12345] {
+            for reachable in [1.0, 0.85, 0.5, 0.2, 0.0] {
+                // hidden > 1 - reachable is included (0.5 and 0.9 against 0.85).
+                for hidden in [0.0, 0.1, 0.15, 0.3, 0.5, 0.9, 1.0] {
+                    let fw = compute_unreachable_set(&refs, seed, reachable, None, &[]);
+                    let got = compute_hidden_set(&refs, seed, hidden, None, &fw, &[]);
+                    assert_eq!(
+                        got,
+                        main_hidden_set(&ids, seed, hidden),
+                        "seed {seed} reachable {reachable} hidden {hidden}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hidden_set_with_by_role_nests_in_the_firewalled_set_when_it_fits() {
+        let ids = mixed_roles();
+        let refs: Vec<(&String, &AgentConfig)> = ids.iter().map(|(id, c)| (id, c)).collect();
+        let by_role = BTreeMap::from([("relay".to_string(), 1.0)]);
+        let fw = compute_unreachable_set(&refs, 7, 0.5, Some(&by_role), &[]);
+        assert_eq!(fw.len(), 7, "half of the 14 users");
+        assert!(fw.iter().all(|id| id.starts_with("user-")));
+        for hidden in [0.1, 0.2, 0.3] {
+            let k = main_hidden_set(&ids, 7, hidden).len();
+            let got = compute_hidden_set(&refs, 7, hidden, Some(&by_role), &fw, &[]);
+            assert_eq!(got.len(), k, "hidden {hidden}: main's count");
+            if k <= fw.len() {
+                assert!(got.is_subset(&fw), "hidden {hidden}: {got:?} not in {fw:?}");
+            }
+        }
+        // More than the firewalled nodes: all of them, plus others.
+        let got = compute_hidden_set(&refs, 7, 0.9, Some(&by_role), &fw, &[]);
+        assert_eq!(got.len(), main_hidden_set(&ids, 7, 0.9).len());
+        assert!(fw.is_subset(&got));
+    }
+
+    #[test]
+    fn listed_seeds_are_in_no_pool() {
+        let ids = mixed_roles();
+        let refs: Vec<(&String, &AgentConfig)> = ids.iter().map(|(id, c)| (id, c)).collect();
+        let seeds = vec!["relay-001".to_string(), "user-001".to_string()];
+        let all = BTreeMap::from([("cuprated".to_string(), 1.0)]);
+        let sets = [
+            compute_unreachable_set(&refs, 3, 0.0, None, &seeds),
+            compute_hidden_set(&refs, 3, 1.0, None, &HashSet::new(), &seeds),
+            compute_turnover_set(&refs, 3, 1.0, &seeds),
+            compute_node_impl_set(&refs, 3, &all, &seeds)
+                .into_keys()
+                .collect(),
+        ];
+        for set in sets {
+            assert_eq!(set.len(), ids.len() - 2, "{set:?}");
+            assert!(!set.contains("relay-001") && !set.contains("user-001"));
+        }
+    }
+
     #[test]
     fn determinism_same_seed_same_set_different_seed_differs() {
         let ids: Vec<(String, AgentConfig)> =
@@ -2291,15 +2453,15 @@ mod finalize_hash_tests {
         let refs: Vec<(&String, &AgentConfig)> =
             ids.iter().map(|(id, cfg)| (id, cfg)).collect();
 
-        let a = compute_turnover_set(&refs, 42, 0.3);
-        let b = compute_turnover_set(&refs, 42, 0.3);
+        let a = compute_turnover_set(&refs, 42, 0.3, &[]);
+        let b = compute_turnover_set(&refs, 42, 0.3, &[]);
         assert_eq!(a, b, "same seed must reproduce the same set");
 
-        let c = compute_turnover_set(&refs, 43, 0.3);
+        let c = compute_turnover_set(&refs, 43, 0.3, &[]);
         assert_ne!(c, a, "different seed must (overwhelmingly likely) differ");
 
-        let impl_a = compute_node_impl_set(&refs, 42, &BTreeMap::from([("cuprated".into(), 0.3)]));
-        let impl_b = compute_node_impl_set(&refs, 42, &BTreeMap::from([("cuprated".into(), 0.3)]));
+        let impl_a = compute_node_impl_set(&refs, 42, &BTreeMap::from([("cuprated".into(), 0.3)]), &[]);
+        let impl_b = compute_node_impl_set(&refs, 42, &BTreeMap::from([("cuprated".into(), 0.3)]), &[]);
         assert_eq!(impl_a, impl_b, "same seed must reproduce the same node-impl assignment");
     }
 }

@@ -36,15 +36,17 @@ const REGION_ORDER: [AsRegion; 7] = [
 /// `reachable_by_role` and `hidden_fraction` (review 2026-12-18, GEN-4).
 ///
 /// An agent is in a pool only if it runs a local daemon and is neither a
-/// miner nor flagged `is_seed_node` (the bootstrap backbone). A wallet-only
-/// or script-only agent has no daemon to swap, cycle, firewall or move, so
-/// it must not take a slot. Each pool adds its own exclusions on top.
-pub fn runs_poolable_daemon(cfg: &AgentConfig) -> bool {
+/// miner nor a seed (the bootstrap backbone): flagged `is_seed_node`, or
+/// listed by id in `network.seed_nodes` (`listed_seeds`). A wallet-only or
+/// script-only agent has no daemon to swap, cycle, firewall or move, so it
+/// must not take a slot. Each pool adds its own exclusions on top.
+pub fn runs_poolable_daemon(id: &str, cfg: &AgentConfig, listed_seeds: &[String]) -> bool {
     let is_seed = cfg
         .attributes
         .as_ref()
         .map(|a| a.get("is_seed_node").map_or(false, |v| v == "true"))
-        .unwrap_or(false);
+        .unwrap_or(false)
+        || listed_seeds.iter().any(|s| s == id);
     cfg.has_local_daemon() && !cfg.is_miner() && !is_seed
 }
 
@@ -55,7 +57,8 @@ pub fn runs_poolable_daemon(cfg: &AgentConfig) -> bool {
 /// `assignments[i]` is the GML node id for `user_agents[i]` (index-parallel),
 /// as produced by the base distribution. Eligible = has a local daemon
 /// (`AgentConfig::has_local_daemon`), is not a miner, is not a seed host
-/// (`attributes.is_seed_node == "true"`), and does not pin `topology_node`
+/// (`attributes.is_seed_node == "true"` or listed in `listed_seeds`, the
+/// agent ids of `network.seed_nodes`), and does not pin `topology_node`
 /// (checked directly on the agent's own config, since this runs before pins
 /// are applied). Script-only and wallet-only-remote agents have no local
 /// daemon and are never eligible.
@@ -75,6 +78,7 @@ pub fn apply_prefix_sharing(
     total_nodes: usize,
     seed: u64,
     config: &PrefixSharingConfig,
+    listed_seeds: &[String],
 ) {
     if total_nodes == 0 || assignments.is_empty() {
         return;
@@ -87,14 +91,14 @@ pub fn apply_prefix_sharing(
         .collect();
 
     let mut eligible: Vec<usize> = Vec::new();
-    for (i, (_, cfg)) in user_agents.iter().enumerate() {
+    for (i, (id, cfg)) in user_agents.iter().enumerate() {
         if i >= assignments.len() {
             continue;
         }
         if cfg.topology_node.is_some() {
             continue; // pinned agents are never selected
         }
-        if !runs_poolable_daemon(cfg) {
+        if !runs_poolable_daemon(id, cfg, listed_seeds) {
             continue;
         }
         eligible.push(i);
@@ -191,7 +195,7 @@ mod tests {
         let refs = as_refs(&ids, &cfgs);
         let mut assignments: Vec<u32> = (0..10).collect();
         let before = assignments.clone();
-        apply_prefix_sharing(&mut assignments, &refs, 1200, 42, &ps(0.0, 11));
+        apply_prefix_sharing(&mut assignments, &refs, 1200, 42, &ps(0.0, 11), &[]);
         assert_eq!(assignments, before);
     }
 
@@ -204,7 +208,7 @@ mod tests {
         let refs = as_refs(&ids, &cfgs);
         let mut assignments: Vec<u32> = (0..100).collect();
         let before = assignments.clone();
-        apply_prefix_sharing(&mut assignments, &refs, 1200, 7, &ps(0.55, 11));
+        apply_prefix_sharing(&mut assignments, &refs, 1200, 7, &ps(0.55, 11), &[]);
 
         // Count how many distinct original agents now share each final node.
         let mut per_node: HashMap<u32, Vec<usize>> = HashMap::new();
@@ -241,7 +245,7 @@ mod tests {
             .iter()
             .map(|&n| get_region_for_node(n as usize, 1200))
             .collect();
-        apply_prefix_sharing(&mut assignments, &refs, 1200, 99, &ps(1.0, 4));
+        apply_prefix_sharing(&mut assignments, &refs, 1200, 99, &ps(1.0, 4), &[]);
         let after_regions: Vec<AsRegion> = assignments
             .iter()
             .map(|&n| get_region_for_node(n as usize, 1200))
@@ -264,7 +268,7 @@ mod tests {
         // node 3 — exactly the pinned node id — so it must never be picked as
         // a chunk target.
         let mut assignments: Vec<u32> = (0..10).collect();
-        apply_prefix_sharing(&mut assignments, &refs, 1200, 5, &ps(1.0, 9));
+        apply_prefix_sharing(&mut assignments, &refs, 1200, 5, &ps(1.0, 9), &[]);
 
         // pin-agent (index 0) is excluded from selection: unmoved by this pass.
         assert_eq!(assignments[0], 0);
@@ -288,7 +292,7 @@ mod tests {
 
         let mut assignments: Vec<u32> = (0..10).collect();
         let before = assignments.clone();
-        apply_prefix_sharing(&mut assignments, &refs, 1200, 11, &ps(1.0, 4));
+        apply_prefix_sharing(&mut assignments, &refs, 1200, 11, &ps(1.0, 4), &[]);
 
         assert_eq!(assignments[0], before[0], "miner untouched");
         assert_eq!(assignments[1], before[1], "seed host untouched");
@@ -300,13 +304,13 @@ mod tests {
         let refs = as_refs(&ids, &cfgs);
 
         let mut a1: Vec<u32> = (0..40).collect();
-        apply_prefix_sharing(&mut a1, &refs, 1200, 123, &ps(0.5, 4));
+        apply_prefix_sharing(&mut a1, &refs, 1200, 123, &ps(0.5, 4), &[]);
         let mut a2: Vec<u32> = (0..40).collect();
-        apply_prefix_sharing(&mut a2, &refs, 1200, 123, &ps(0.5, 4));
+        apply_prefix_sharing(&mut a2, &refs, 1200, 123, &ps(0.5, 4), &[]);
         assert_eq!(a1, a2, "same seed must reproduce the same result");
 
         let mut a3: Vec<u32> = (0..40).collect();
-        apply_prefix_sharing(&mut a3, &refs, 1200, 456, &ps(0.5, 4));
+        apply_prefix_sharing(&mut a3, &refs, 1200, 456, &ps(0.5, 4), &[]);
         assert_ne!(a1, a3, "different seed should (almost certainly) differ");
     }
 
@@ -323,7 +327,7 @@ mod tests {
 
         let mut assignments: Vec<u32> = (0..9).collect();
         let before = assignments.clone();
-        apply_prefix_sharing(&mut assignments, &refs, 1200, 3, &ps(1.0, 4));
+        apply_prefix_sharing(&mut assignments, &refs, 1200, 3, &ps(1.0, 4), &[]);
         assert_eq!(assignments[0], before[0], "remote-daemon agent untouched");
     }
 }
