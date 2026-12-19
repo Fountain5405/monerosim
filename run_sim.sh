@@ -627,6 +627,11 @@ on_signal() {
         echo "Archive when done: ./run_sim.sh --finish $RUN_DIR"
         echo "                   (waits for Shadow to exit, then archives and prints the summary)"
         echo "Kill simulation:   kill $SHADOW_PID"
+        if [[ -n "${RAMDISK_PATH:-}" ]]; then
+            echo "Ramdisk:           $RAMDISK_PATH stays mounted until --finish has archived the run."
+            echo "                   Run --finish before the next launch on this box: a launch unmounts"
+            echo "                   every ramdisk of yours that no process has open."
+        fi
     fi
     exit "$1"
 }
@@ -649,9 +654,15 @@ shadow_is_running() {
 # not the moment to unmount: that raced archive_results. Wait until Shadow
 # (pid, start time checked) AND the run's owner are gone. The owner is
 # whatever .owner_pid in the run dir names: this run_sim.sh, or a later
-# `run_sim.sh --finish`. Then unmount, unless the run's namespace is marked
-# .keep (--no-clean, or a failed archive whose only copy is on the ramdisk):
-# that stays mounted until the next launch's sweep_orphan_ramdisks.
+# `run_sim.sh --finish`. Then unmount, unless
+#   - the run's namespace is marked .keep (--no-clean, or a failed archive
+#     whose only copy is on the ramdisk), or
+#   - the run dir still has its .shadow_pid: end_of_run removes it, so the
+#     owner died before archiving finished and the ramdisk holds the only
+#     copy of the daemon data. `run_sim.sh --finish` archives it and then
+#     unmounts (finish_unmount_ramdisk).
+# A mount left this way stays until then, or until a later launch's
+# sweep_orphan_ramdisks finds no process using it.
 # Args: shadow_pid shadow_start run_dir namespace_dir ramdisk_path
 ramdisk_watchdog() {
     local shadow_pid="$1" shadow_start="$2" run_dir="$3" ns_dir="$4" path="$5"
@@ -660,6 +671,7 @@ ramdisk_watchdog() {
         sleep "${RAMDISK_WATCHDOG_POLL:-5}"
     done
     [[ -n "$ns_dir" && -f "$ns_dir/.keep" ]] && return 0
+    [[ -f "$run_dir/.shadow_pid" ]] && return 0
     sleep 2  # let any final fsync settle
     sudo umount -l "$path" 2>/dev/null
     rmdir "$path" 2>/dev/null
@@ -678,7 +690,22 @@ start_ramdisk_watchdog() {
     disown
     # Watchdog now owns cleanup; the pre-shadow trap path becomes a no-op.
     RAMDISK_MOUNTED=false
-    log_ok "Ramdisk watchdog detached (cleanup fires once shadow PID $shadow_pid and this run_sim.sh are gone)"
+    log_ok "Ramdisk watchdog detached (unmounts once shadow PID $shadow_pid is gone and the run is archived)"
+}
+
+# End of a `--finish` on a --ramdisk run: the watchdog left the mount for us
+# (see ramdisk_watchdog). Unmount it now that the run is archived, unless the
+# namespace is marked .keep (--no-clean, or archiving failed).
+finish_unmount_ramdisk() {
+    [[ -n "$FINISH_DIR" && -n "${RAMDISK_PATH:-}" ]] || return 0
+    mountpoint -q "$RAMDISK_PATH" 2>/dev/null || return 0
+    if [[ -n "$RUN_TMP_DIR" && -f "$RUN_TMP_DIR/.keep" ]]; then
+        log_warn "Ramdisk $RAMDISK_PATH stays mounted ($(head -n 1 "$RUN_TMP_DIR/.keep"))."
+        log_warn "  Unmount it when you are done: sudo umount $RAMDISK_PATH && rmdir $RAMDISK_PATH"
+        return 0
+    fi
+    sudo umount -l "$RAMDISK_PATH" 2>/dev/null || true
+    rmdir "$RAMDISK_PATH" 2>/dev/null || true
 }
 
 # Top-level orchestrator: mount the ramdisk. build_and_generate hands its path
@@ -1682,6 +1709,7 @@ run_simulation() {
         echo "MONEROSIM_NO_CLEAN=\"$NO_CLEAN\""
         echo "MONEROSIM_RUN_ANALYZE=\"$RUN_ANALYZE\""
         echo "MONEROSIM_BLOCKCHAIN_ARCHIVE_PCT=\"$BLOCKCHAIN_ARCHIVE_PCT\""
+        echo "MONEROSIM_RAMDISK_PATH=\"$RAMDISK_PATH\""
     } >> "$SHADOW_OUTPUT/run_env.sh" || log_warn "Could not record the run's options in run_env.sh (--finish will not work)"
 
     log_ok "Shadow started (PID: $SHADOW_PID)"
@@ -2472,8 +2500,16 @@ cleanup_tmp_monero() {
         # run and rm -rf's. Mark it kept so the next launch (any checkout)
         # leaves it alone. Written last, so a run that crashes never
         # hides behind the marker.
-        if [[ -n "$RUN_TMP_DIR" && -d "$RUN_TMP_DIR" && "$DAEMON_DATA_BASE" == "$RUN_TMP_DIR" ]]; then
+        # Under --ramdisk the daemon dirs are on the ramdisk, and the same
+        # marker tells the ramdisk watchdog and --finish to leave it mounted.
+        if [[ -n "$RUN_TMP_DIR" && -d "$RUN_TMP_DIR" ]] \
+                && [[ "$DAEMON_DATA_BASE" == "$RUN_TMP_DIR" || -n "${RAMDISK_PATH:-}" ]]; then
             echo "kept by --no-clean: run $RUN_ID, $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RUN_TMP_DIR/.keep"
+        fi
+        if [[ -n "${RAMDISK_PATH:-}" ]]; then
+            log_warn "The ramdisk stays mounted at $RAMDISK_PATH (it holds RAM until unmounted)."
+            log_warn "  Unmount it when you are done: sudo umount $RAMDISK_PATH && rmdir $RAMDISK_PATH"
+            log_warn "  A later launch unmounts it once no process has it open."
         fi
         return
     fi
@@ -2483,8 +2519,9 @@ cleanup_tmp_monero() {
     rm -rf "${DAEMON_DATA_BASE:?}"/monero-* 2>/dev/null || true
     # Namespaced run dir: with --full everything of value has been moved or
     # copied into the archive, so remove the whole per-run dir.
-    if [[ "$full" == true && -n "$RUN_TMP_DIR" && -d "$RUN_TMP_DIR" \
-          && "$DAEMON_DATA_BASE" == "$RUN_TMP_DIR" ]]; then
+    # (--ramdisk: the daemon dirs were elsewhere, the namespace is still ours.)
+    if [[ "$full" == true && -n "$RUN_TMP_DIR" && -d "$RUN_TMP_DIR" ]] \
+            && [[ "$DAEMON_DATA_BASE" == "$RUN_TMP_DIR" || -n "${RAMDISK_PATH:-}" ]]; then
         rm -rf "${RUN_TMP_DIR:?}" 2>/dev/null || true
     fi
     log_ok "Freed ~${tmp_size:-0} from $DAEMON_DATA_BASE/monero-*/"
@@ -2891,6 +2928,7 @@ end_of_run() {
 
     # The run is over: --finish has nothing left to do here.
     rm -f "$RUN_DIR/.shadow_pid"
+    finish_unmount_ramdisk
 
     # Propagate simulation failure to the caller. run_sim.sh previously warned
     # about a non-zero Shadow exit and then fell off the end returning 0, so
@@ -2950,7 +2988,20 @@ finish_run() {
     NO_CLEAN="${MONEROSIM_NO_CLEAN:-false}"
     RUN_ANALYZE="${MONEROSIM_RUN_ANALYZE:-false}"
     BLOCKCHAIN_ARCHIVE_PCT="${MONEROSIM_BLOCKCHAIN_ARCHIVE_PCT:-}"
+    RAMDISK_PATH="${MONEROSIM_RAMDISK_PATH:-}"
     export MONEROSIM_RUN_DIR="$RUN_DIR"
+    # The daemons' logs and chain data are what there is to archive. Without
+    # them a "finished" run would read complete and hold nothing.
+    if [[ -n "$RAMDISK_PATH" ]] && ! mountpoint -q "$RAMDISK_PATH" 2>/dev/null; then
+        log_err "--finish: this run's ramdisk $RAMDISK_PATH is not mounted any more: its daemon logs and chain data are gone."
+        log_err "  Nothing was archived. What is left of the run: $dir and ${RUN_TMP_DIR:-<no /tmp namespace>}"
+        exit 1
+    fi
+    if [[ ! -d "$DAEMON_DATA_BASE" ]]; then
+        log_err "--finish: this run's daemon data dir $DAEMON_DATA_BASE is missing: there are no daemon logs or chain data to archive."
+        log_err "  Nothing was archived. What is left of the run: $dir"
+        exit 1
+    fi
     read -r SHADOW_PID SHADOW_START < "$dir/.shadow_pid"
 
     # This process owns the run now: other tools see it live through
