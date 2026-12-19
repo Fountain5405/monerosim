@@ -439,6 +439,8 @@ if [ -n "${RUN_DIR:-}" ]; then
         case "${MEM_STATUS%%|*}" in
             critical) log_err "MEMORY CRITICAL: ${MEM_STATUS#*|}" ;;
             warn)     log_warn "Memory warning: ${MEM_STATUS#*|}" ;;
+            stalled)  log_err "SIM STALLED: ${MEM_STATUS#*|}" ;;
+            disk)     log_err "DISK LOW: ${MEM_STATUS#*|}" ;;
         esac
     fi
     if [ -s "$RUN_DIR/memory_alerts.log" ]; then

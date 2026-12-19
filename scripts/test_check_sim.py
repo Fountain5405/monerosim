@@ -59,3 +59,20 @@ def test_newest_run_under_archive_base(tmp_path):
 def test_no_run_is_an_error(tmp_path):
     r = _check([], env={"MONEROSIM_ARCHIVE_BASE": str(tmp_path / "none")})
     assert r.returncode != 0 and "no run directory" in r.stderr
+
+
+def test_every_memory_status_level_is_shown(tmp_path):
+    """run_sim.sh's sampler writes ok|warn|stalled|critical|disk to memory_status."""
+    shown = {"warn": "Memory warning: m-warn", "stalled": "STALLED: m-stalled",
+             "critical": "MEMORY CRITICAL: m-critical", "disk": "DISK LOW: m-disk"}
+    for level, text in shown.items():
+        run = _fixture_run(tmp_path / level)
+        (run / "memory_samples.csv").write_text("ts,rss\n1,2\n")
+        (run / "memory_status").write_text(f"{level}|m-{level}\n")
+        r = _check([str(run)])
+        out = r.stdout + r.stderr
+        assert text in out, f"{level}: {out}"
+    run = _fixture_run(tmp_path / "ok")
+    (run / "memory_status").write_text("ok|\n")
+    r = _check([str(run)])
+    assert "STALLED" not in r.stdout + r.stderr and "DISK LOW" not in r.stdout + r.stderr
