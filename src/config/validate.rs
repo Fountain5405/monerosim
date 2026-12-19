@@ -1,0 +1,165 @@
+//! One validation pass over a loaded `Config` (code review GEN-11).
+//!
+//! Runs before any generation work. Every message names the agent and the
+//! field, so a bad value is found from the message alone. Checks that need
+//! the agent's computed default start (an agent with no `start_time` that
+//! would start after `stop_time`) live where that default is computed, in
+//! `agent/user_agents.rs`.
+
+use crate::utils::duration::parse_duration_to_seconds;
+
+use super::phases::MIN_PHASE_GAP_SECONDS;
+use super::types::Config;
+
+/// Validate everything about `config` that does not need the topology or the
+/// installed binaries. Returns the first problem found.
+pub fn validate_config(config: &Config) -> Result<(), String> {
+    let general = &config.general;
+
+    let stop = duration("general.stop_time", &general.stop_time)?;
+
+    fraction("general.reachable_fraction", general.reachable_fraction)?;
+    fraction("general.hidden_fraction", general.hidden_fraction)?;
+    for (role, v) in general.reachable_by_role.iter().flatten() {
+        fraction(&format!("general.reachable_by_role.{role}"), *v)?;
+    }
+    for (implementation, v) in &general.node_implementations {
+        fraction(
+            &format!("general.node_implementations.{implementation}"),
+            *v,
+        )?;
+    }
+    if let Some(t) = &general.turnover {
+        fraction("general.turnover.fraction", t.fraction)?;
+        for (name, value) in [
+            ("mean_session", &t.mean_session),
+            ("mean_downtime", &t.mean_downtime),
+        ] {
+            let field = format!("general.turnover.{name}");
+            if duration(&field, value)? == 0 {
+                return Err(format!("{field}: must be > 0, got '{value}'"));
+            }
+        }
+        for (name, value) in [
+            ("min_session", &t.min_session),
+            ("max_session", &t.max_session),
+            ("min_downtime", &t.min_downtime),
+        ] {
+            if let Some(value) = value {
+                duration(&format!("general.turnover.{name}"), value)?;
+            }
+        }
+    }
+
+    for (id, agent) in &config.agents.agents {
+        host_name(id)?;
+
+        if let Some(start) = &agent.start_time {
+            let secs = duration(&format!("agent '{id}': start_time"), start)?;
+            if secs >= stop {
+                return Err(format!(
+                    "agent '{id}': start_time '{start}' is at or after general.stop_time \
+                     '{}': the agent would never run",
+                    general.stop_time
+                ));
+            }
+        }
+
+        if let Some(phases) = &agent.daemon_phases {
+            let rows: Vec<Row> = phases
+                .iter()
+                .map(|(n, p)| (*n, p.path.as_str(), p.start.as_deref(), p.stop.as_deref()))
+                .collect();
+            check_phases("daemon", id, &rows)?;
+        }
+        if let Some(phases) = &agent.wallet_phases {
+            let rows: Vec<Row> = phases
+                .iter()
+                .map(|(n, p)| (*n, p.path.as_str(), p.start.as_deref(), p.stop.as_deref()))
+                .collect();
+            check_phases("wallet", id, &rows)?;
+        }
+    }
+
+    Ok(())
+}
+
+fn fraction(field: &str, v: f64) -> Result<(), String> {
+    if (0.0..=1.0).contains(&v) {
+        Ok(())
+    } else {
+        Err(format!("{field}: must be in [0.0, 1.0], got {v}"))
+    }
+}
+
+fn duration(field: &str, value: &str) -> Result<u64, String> {
+    parse_duration_to_seconds(value).map_err(|e| format!("{field}: {e}"))
+}
+
+/// Shadow host names are DNS labels: lowercase letters, digits and `-`, not
+/// starting or ending with `-`, at most 63 characters.
+fn host_name(id: &str) -> Result<(), String> {
+    let ok_chars = id
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if id.is_empty() || id.len() > 63 || !ok_chars || id.starts_with('-') || id.ends_with('-') {
+        return Err(format!(
+            "agent '{id}': not a valid Shadow host name; use lowercase letters, digits and '-', \
+             not starting or ending with '-', at most 63 characters"
+        ));
+    }
+    Ok(())
+}
+
+/// (phase number, binary path, start, stop)
+type Row<'a> = (u32, &'a str, Option<&'a str>, Option<&'a str>);
+
+/// Checks shared by daemon and wallet phases: numbered 0, 1, 2, ... with no
+/// gaps; every phase has a binary and a start; every non-final phase has a
+/// stop; durations parse; each phase starts at least `MIN_PHASE_GAP_SECONDS`
+/// after the previous one stops.
+fn check_phases(kind: &str, id: &str, rows: &[Row]) -> Result<(), String> {
+    for (i, (num, ..)) in rows.iter().enumerate() {
+        if *num != i as u32 {
+            return Err(format!(
+                "agent '{id}': {kind} phases must be numbered 0, 1, 2, ... without gaps: \
+                 expected {kind}_{i}, found {kind}_{num}"
+            ));
+        }
+    }
+    let mut prev_stop: Option<(u32, u64)> = None;
+    for (i, (num, path, start, stop)) in rows.iter().enumerate() {
+        if path.is_empty() {
+            return Err(format!("agent '{id}': {kind}_{num} has no binary path"));
+        }
+        let Some(start) = start else {
+            return Err(format!("agent '{id}': {kind}_{num}_start is missing"));
+        };
+        let start_s = duration(&format!("agent '{id}': {kind}_{num}_start"), start)?;
+        if let Some((prev, prev_stop_s)) = prev_stop {
+            if start_s < prev_stop_s + MIN_PHASE_GAP_SECONDS {
+                return Err(format!(
+                    "agent '{id}': {kind}_{num}_start ({start}) is less than the minimum gap of \
+                     {MIN_PHASE_GAP_SECONDS}s after {kind}_{prev}_stop"
+                ));
+            }
+        }
+        prev_stop = None;
+        match stop {
+            Some(stop) => {
+                prev_stop = Some((
+                    *num,
+                    duration(&format!("agent '{id}': {kind}_{num}_stop"), stop)?,
+                ));
+            }
+            None if i + 1 < rows.len() => {
+                return Err(format!(
+                    "agent '{id}': {kind}_{num}_stop is missing (a phase that is followed by \
+                     another phase must have a stop time)"
+                ));
+            }
+            None => {}
+        }
+    }
+    Ok(())
+}

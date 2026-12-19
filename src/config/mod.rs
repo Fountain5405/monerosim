@@ -10,6 +10,7 @@
 //! - `phases`: `DaemonPhase`, `WalletPhase`, and `MIN_PHASE_GAP_SECONDS`.
 //! - `defaults`: serde `default = "..."` value functions.
 //! - `validation`: phase-validation logic (`validate_daemon_phases`).
+//! - `validate`: the one validation pass after load (`validate_config`).
 //! - `errors`: `PhaseValidationError` and `ValidationError`.
 //!
 //! All previously-public items are re-exported below so callers can keep
@@ -20,15 +21,17 @@ mod defaults;
 mod errors;
 mod phases;
 mod types;
+mod validate;
 mod validation;
 
 pub use agent_config::{AgentConfig, OptionValue};
 pub use errors::{PhaseValidationError, ValidationError};
 pub use phases::{DaemonPhase, WalletPhase, MIN_PHASE_GAP_SECONDS};
 pub use types::{
-    AgentDefinitions, Config, DaemonConfig, DaemonStdout, DaemonSelectionStrategy, Distribution,
+    AgentDefinitions, Config, DaemonConfig, DaemonSelectionStrategy, DaemonStdout, Distribution,
     DistributionStrategy, EmissionConfig, EmissionHeight, EmissionMode, FallbackSeedsMode,
     GeneralConfig, MiningConfig, MiningMode, Network, PeerMode, PerformanceConfig,
     PrefixSharingConfig, RegionWeights, Topology, TurnoverConfig,
 };
+pub use validate::validate_config;
 pub use validation::validate_daemon_phases;

@@ -1,4 +1,4 @@
-use crate::config::{validate_daemon_phases, Config};
+use crate::config::{validate_config, Config};
 use crate::utils::validation::{
     validate_agent_daemon_config, validate_chain_snapshot_config, validate_mining_config,
 };
@@ -31,6 +31,11 @@ pub fn load_config(config_path: &Path) -> Result<Config> {
         .validate()
         .wrap_err_with(|| format!("Invalid configuration in {}", config_path.display()))?;
 
+    // Value checks that need only the config itself: durations, fractions,
+    // agent ids, daemon and wallet phases (see config/validate.rs).
+    validate_config(&config)
+        .map_err(|e| eyre!("Invalid configuration in {}: {}", config_path.display(), e))?;
+
     // Validate agent configurations
     validate_agent_daemon_config(&config.agents.agents)
         .map_err(|e| eyre!("Agent configuration error: {}", e))?;
@@ -43,17 +48,6 @@ pub fn load_config(config_path: &Path) -> Result<Config> {
         &config.general.mining.chain_snapshot,
     )
     .map_err(|e| eyre!("Mining configuration error: {}", e))?;
-
-    // Validate daemon phase timing for agents with phases
-    for (agent_id, agent_config) in &config.agents.agents {
-        if let Some(phases) = &agent_config.daemon_phases {
-            if !phases.is_empty() {
-                validate_daemon_phases(agent_id, phases).map_err(|e| {
-                    eyre!("Phase configuration error in agent '{}': {}", agent_id, e)
-                })?;
-            }
-        }
-    }
 
     info!("Configuration validated successfully");
 

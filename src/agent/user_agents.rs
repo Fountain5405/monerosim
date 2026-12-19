@@ -850,25 +850,14 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
 
         // Parse start_time if present (e.g., "2h", "7200s", "30m"). We
         // keep this as Option so we can distinguish "user explicitly
-        // set 0s" from "user didn't set start_time at all" — the
-        // previous version coerced both to 0 and then bumped to a
-        // calculated default, silently overriding any user-supplied 0s
-        // or otherwise-default-looking value. A bad-format string is
-        // still treated as "not set" but emits a warning, since a hard
-        // parse error here would require plumbing config-validation
-        // upstream.
+        // set 0s" from "user didn't set start_time at all". An explicit value
+        // that does not parse is an error (config validation reports it
+        // first; this is the backstop for callers that skip it).
         let explicit_start_time: Option<u64> = match user_agent_config.start_time.as_ref() {
             None => None,
-            Some(s) => match parse_duration_to_seconds(s) {
-                Ok(v) => Some(v),
-                Err(e) => {
-                    log::warn!(
-                        "Agent '{}': could not parse start_time={:?} ({}); falling back to calculated default",
-                        agent_id, s, e
-                    );
-                    None
-                }
-            },
+            Some(s) => Some(parse_duration_to_seconds(s).map_err(|e| {
+                color_eyre::eyre::eyre!("Agent '{}': start_time '{}': {}", agent_id, s, e)
+            })?),
         };
 
         let base_start_time_seconds = if matches!(peer_mode, PeerMode::Dynamic) {
@@ -901,6 +890,25 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
         // supply one at all (or it failed to parse — see warning above).
         let effective_start_time = explicit_start_time.unwrap_or(base_start_time_seconds);
         let start_time_daemon = format!("{}s", effective_start_time);
+
+        // A default start at or after stop_time means the agent never runs.
+        // Agents whose phases carry their own start times do not use the
+        // default, and an explicit start_time is checked against stop_time
+        // by config validation.
+        if explicit_start_time.is_none()
+            && !user_agent_config.has_daemon_phases()
+            && !user_agent_config.has_wallet_phases()
+            && effective_start_time >= simulation_stop_secs
+        {
+            return Err(color_eyre::eyre::eyre!(
+                "Agent '{}' has no start_time, and its default start ({}s) is at or after \
+                 general.stop_time ({}s), so it would never run. Set start_time on the agent \
+                 or lengthen stop_time.",
+                agent_id,
+                effective_start_time,
+                simulation_stop_secs
+            ));
+        }
 
         // Wallet starts after daemon; agent starts after wallet
         let wallet_start_time =
