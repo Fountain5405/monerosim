@@ -1,5 +1,6 @@
-//! `general.python_venv` / per-agent `python_venv`: which interpreter and
-//! PYTHONPATH each generated Python wrapper gets.
+//! Generated Python wrappers: `general.python_venv` / per-agent `python_venv`
+//! (which interpreter and PYTHONPATH each wrapper gets), and the simulation
+//! monitor's `--stop-time`.
 use monerosim::{config_loader, orchestrator};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -183,4 +184,21 @@ fn missing_interpreter_is_an_error_naming_the_key() {
         err.contains("agents.simulation-monitor.python_venv"),
         "{err}"
     );
+}
+
+/// MEAS-13: the monitor is told the real stop time (in seconds) so it can poll
+/// once more before Shadow stops it; no other wrapper gets the flag.
+#[test]
+fn monitor_gets_the_stop_time_in_seconds() {
+    let (_tmp, scripts) = generate(&yaml("", "", "")).expect("generates"); // stop_time: 10m
+    let (exec, _) = lines(&scripts, "simulation-monitor_wrapper.sh");
+    let words = exec.split_whitespace().collect::<Vec<_>>();
+    let at = words.iter().position(|w| *w == "--stop-time").expect(&exec);
+    assert_eq!(words[at + 1], "600", "{exec}");
+    for w in WRAPPERS
+        .iter()
+        .filter(|w| **w != "simulation-monitor_wrapper.sh")
+    {
+        assert!(!lines(&scripts, w).0.contains("--stop-time"), "{w}");
+    }
 }

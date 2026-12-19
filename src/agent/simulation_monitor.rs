@@ -10,6 +10,7 @@ use crate::gml_parser::GmlGraph;
 use crate::ip::{get_agent_ip, AgentType, AsSubnetManager, GlobalIpRegistry};
 use crate::process::python_cmd::{effective_python_venv, flag, python_exec_line, python_path};
 use crate::shadow::ShadowHost;
+use crate::utils::duration::parse_duration_to_seconds;
 use crate::utils::script::write_wrapper_script;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -29,7 +30,8 @@ use std::path::Path;
 /// - `current_dir`: Current working directory
 /// - `python_venv`: `general.python_venv` (the agent's own `python_venv` overrides it)
 /// - `output_dir`: Shadow output directory for daemon logs and status file
-/// - `_stop_time`: Simulation stop time (unused)
+/// - `stop_time`: `general.stop_time`; passed to the monitor as `--stop-time <seconds>` so it
+///   can run one last poll before Shadow stops it
 /// - `gml_graph`: Optional GML topology graph
 /// - `using_gml_topology`: Whether GML topology is being used
 /// - `agent_offset`: Offset for IP allocation to avoid conflicts
@@ -46,7 +48,7 @@ pub fn process_simulation_monitor(
     current_dir: &str,
     python_venv: Option<&str>,
     output_dir: &Path,
-    _stop_time: &str,
+    stop_time: &str,
     gml_graph: Option<&GmlGraph>,
     using_gml_topology: bool,
     agent_offset: usize,
@@ -87,6 +89,9 @@ pub fn process_simulation_monitor(
         agent_args.extend(flag("--shared-dir", shared_dir.to_string_lossy()));
         agent_args.extend(flag("--output-dir", &output_dir_str));
         agent_args.extend(flag("--log-level", "DEBUG"));
+        let stop_secs = parse_duration_to_seconds(stop_time)
+            .map_err(|e| color_eyre::eyre::eyre!("Failed to parse stop_time '{stop_time}': {e}"))?;
+        agent_args.extend(flag("--stop-time", stop_secs));
 
         // Add configuration-specific arguments from AgentConfig fields
         if let Some(poll_interval) = simulation_monitor_config.poll_interval {

@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Set, Tuple
 
-from ..base_agent import BaseAgent, DEFAULT_SHARED_DIR
+from ..base_agent import BaseAgent, DEFAULT_SHARED_DIR, SHADOW_EPOCH
 from ..agent_discovery import AgentDiscovery
 from ..monero_rpc import MoneroRPC, WalletRPC, RPCError
 from ..shared_records import load_records, records_dir
@@ -26,6 +26,37 @@ from .alerts import check_alerts, write_alerts
 from .log_parser import consumable_length, parse_mining_events
 from .metadata import get_git_commit_hash, get_config_metadata
 from .status_paths import find_shadow_data_hosts
+
+
+# The last poll starts this long (sim seconds) before the stop time, at least.
+FINAL_POLL_MIN_LEAD_S = 30.0
+# A wake-up this much before the planned start still counts as the final poll
+# (Shadow's sleep granularity), so a hair-early wake never wastes a full poll.
+FINAL_POLL_SLACK_S = 1.0
+
+
+def final_poll_start(stop_epoch: float, last_cycle_s: float) -> float:
+    """Sim time (epoch seconds) at which the final poll starts.
+
+    One last poll runs before Shadow stops the process (Shadow stops it
+    without running its cleanup, so without this the last report is whatever
+    the previous regular poll saw, up to one poll interval stale). It must
+    finish before the stop, so it starts ``max(2 x last cycle, 30 s)`` early:
+    twice the duration of the latest cycle leaves room for a poll that is
+    slower than the last one (the chain and the node count only grow), and the
+    30 s floor covers a first cycle that was unusually fast.
+    """
+    return stop_epoch - max(2.0 * last_cycle_s, FINAL_POLL_MIN_LEAD_S)
+
+
+def next_poll_delay(now: float, poll_interval: float, final_at: Optional[float]) -> float:
+    """Seconds to sleep after a regular cycle: the poll interval, but never past
+    the final poll's start (a regular poll that would land after it is
+    replaced by the final poll). ``final_at`` is None when the stop time is
+    unknown."""
+    if final_at is None or now + poll_interval < final_at:
+        return poll_interval
+    return max(final_at - now, 0.0)
 
 
 def summarize_transaction_records(
@@ -83,6 +114,7 @@ class SimulationMonitorAgent(BaseAgent):
                  enable_alerts: bool = True,
                  detailed_logging: bool = False,
                  log_level: str = "INFO",
+                 stop_time: Optional[float] = None,
                  **kwargs):
         """
         Initialize the Simulation Monitor Agent.
@@ -96,6 +128,9 @@ class SimulationMonitorAgent(BaseAgent):
             enable_alerts: Whether to enable alert generation
             detailed_logging: Whether to enable detailed logging
             log_level: Logging level
+            stop_time: Simulation stop time in seconds since simulation start. When
+                set, one final poll runs shortly before it and writes the
+                final report with status "completed" (see ``final_poll_start``).
             **kwargs: Additional arguments passed to BaseAgent
         """
         super().__init__(agent_id=agent_id, shared_dir=shared_dir,
@@ -112,6 +147,9 @@ class SimulationMonitorAgent(BaseAgent):
         if self.detailed_logging:
             self.logger.setLevel(logging.DEBUG)
         self.cycle_count = 0
+        self.stop_epoch = SHADOW_EPOCH + stop_time if stop_time is not None else None
+        self._last_cycle_s = 0.0       # sim-time duration of the latest cycle
+        self._final_poll_done = False
 
         # Initialize agent discovery
         self.discovery = AgentDiscovery(str(self.shared_dir))
@@ -471,6 +509,12 @@ class SimulationMonitorAgent(BaseAgent):
             self.logger.error(f"Failed to initialize status file: {e}")
             raise
 
+    def _final_poll_at(self) -> Optional[float]:
+        """Sim time at which the final poll starts, or None without a stop time."""
+        if self.stop_epoch is None:
+            return None
+        return final_poll_start(self.stop_epoch, self._last_cycle_s)
+
     def run_iteration(self) -> float:
         """
         Main monitoring loop iteration.
@@ -478,8 +522,17 @@ class SimulationMonitorAgent(BaseAgent):
         Returns:
             float: Time to sleep before next iteration (in seconds)
         """
+        if self._final_poll_done:
+            # The final report is written; Shadow stops the process without
+            # running cleanup, so just wait for it (a later poll would
+            # overwrite the final report with a "running" one).
+            return self.poll_interval
+
         self.cycle_count += 1
         self.logger.debug(f"Starting monitoring cycle {self.cycle_count}")
+        cycle_start = time.time()
+        final_at = self._final_poll_at()
+        is_final = final_at is not None and cycle_start >= final_at - FINAL_POLL_SLACK_S
 
         try:
             # Periodically re-discover daemon log files to pick up late-joining agents
@@ -507,11 +560,19 @@ class SimulationMonitorAgent(BaseAgent):
             self._store_historical_data(node_data, network_metrics)
 
             self.logger.debug(f"Completed monitoring cycle {self.cycle_count}")
-            return self.poll_interval
 
         except Exception as e:
             self.logger.error(f"Error in monitoring cycle {self.cycle_count}: {e}", exc_info=True)
-            return self.poll_interval  # Return standard interval even on error
+
+        self._last_cycle_s = time.time() - cycle_start
+        if is_final:
+            self.logger.info(
+                f"Final poll (cycle {self.cycle_count}) done {self._last_cycle_s:.0f}s after it "
+                f"started, {self.stop_epoch - time.time():.0f}s before the stop time")
+            self._generate_final_report()
+            self._final_poll_done = True
+            return self.poll_interval
+        return next_poll_delay(time.time(), self.poll_interval, self._final_poll_at())
 
     def _collect_node_data(self) -> Dict[str, Any]:
         """
@@ -1610,6 +1671,11 @@ class SimulationMonitorAgent(BaseAgent):
                                'attribute actually controls alerting.')
         parser.add_argument('--detailed-logging', action='store_true', default=False,
                           help='Enable detailed logging')
+        parser.add_argument('--stop-time', type=float, default=None,
+                          help='Simulation stop time in seconds since simulation '
+                               'start. One last poll runs shortly before it and '
+                               'writes the final report (status "completed"); '
+                               'Shadow stops the process without running cleanup.')
 
         return parser
 
@@ -1639,7 +1705,8 @@ def main():
             output_dir=args.output_dir,
             status_file=args.status_file,
             enable_alerts=args.enable_alerts,
-            detailed_logging=args.detailed_logging
+            detailed_logging=args.detailed_logging,
+            stop_time=args.stop_time
         )
 
         agent.run()
