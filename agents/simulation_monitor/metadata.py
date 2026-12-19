@@ -37,7 +37,7 @@ def get_config_metadata(shared_dir: Path,
     full JSON contents of config_metadata.json) on first match, otherwise
     an empty dict.
     """
-    import yaml
+    from scripts import monerosim_yaml
 
     # Try common config file locations
     config_candidates = [
@@ -62,7 +62,7 @@ def get_config_metadata(shared_dir: Path,
                         return json.load(f)
                 else:
                     with open(config_path, 'r') as f:
-                        config = yaml.safe_load(f)
+                        config = monerosim_yaml.load(f)
                         if config and 'metadata' in config:
                             return config['metadata']
         except Exception as e:

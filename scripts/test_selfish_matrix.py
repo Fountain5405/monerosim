@@ -1237,3 +1237,25 @@ def test_sop146_attack_more_is_sop146_attack_with_samples_4_to_6():
         twin["agents"]["attacker-miner"]["attributes"]["sample"] = k
         assert cfg["agents"] == twin["agents"], cell
 
+
+
+def test_spec_with_unquoted_off_writes_a_config_the_generator_reads_as_off(
+        tmp_path, monkeypatch):
+    """Review I-3: load_spec read the spec as YAML 1.1, so a bare `off` (in
+    `general:` or as an axis label) became `false` and the generator rejected
+    the cell config. The spec is read like every other monerosim config."""
+    from scripts import monerosim_yaml
+    (tmp_path / "base.yaml").write_text(yaml.safe_dump(BASE))
+    spec_path = tmp_path / "spec.yaml"
+    spec_path.write_text(
+        f"name: t\nbase: {tmp_path / 'base.yaml'}\n"
+        "general:\n  fallback_seeds: off\n  mining: {chain_snapshot: off}\n"
+        "axes:\n  sw:\n    'on': {}\n    off: {}\n")
+    monkeypatch.setenv("MONEROSIM_MATRIX_WORKROOT", str(tmp_path / "mw"))
+    monkeypatch.setattr("sys.argv", ["selfish_matrix.py", str(spec_path), "--dry-run"])
+    import scripts.selfish_matrix as sm
+    assert sm.main() == 0
+    written = tmp_path / "mw" / "t" / "configs" / "off.yaml"
+    cfg = monerosim_yaml.load(written.read_text())
+    assert cfg["general"]["fallback_seeds"] == "off"
+    assert cfg["general"]["mining"]["chain_snapshot"] == "off"

@@ -201,3 +201,12 @@ def test_read_transaction_data_legacy_array_fallback(shared_dir):
     assert agent.transaction_stats["unique_tx_hashes"] == {"legacy-hash"}
     assert agent.transaction_stats["tx_created_by_node"] == {"legacy-writer": 1}
     assert agent.transaction_stats["total_created"] == 1
+
+
+def test_config_metadata_reads_the_config_as_yaml_1_2(tmp_path, monkeypatch):
+    """A bare `off` in the config's metadata block stays the string "off"
+    (the generator's reading), not the YAML 1.1 boolean False."""
+    from agents.simulation_monitor.metadata import get_config_metadata
+    (tmp_path / "config.yaml").write_text("metadata:\n  fallback_seeds: off\n")
+    monkeypatch.chdir(tmp_path)
+    assert get_config_metadata(tmp_path) == {"fallback_seeds": "off"}

@@ -94,7 +94,7 @@ def _sanitize(name: str) -> str:
 
 def load_spec(path) -> dict:
     with open(path) as f:
-        spec = yaml.safe_load(f)
+        spec = monerosim_yaml.load(f)
     for key in ("name", "base", "axes"):
         if key not in spec:
             raise SystemExit(f"spec missing required key: {key}")
@@ -136,7 +136,7 @@ def _agent_targets(cfg: dict) -> dict:
 def _merge_stanza(stanza: dict, overlay: dict, where: str) -> None:
     """Sub-dicts (attributes, daemon_options) merge; scalars override.
 
-    Copy-on-write: yaml.safe_load hands out ONE shared object for a YAML
+    Copy-on-write: the YAML loader hands out ONE shared object for a YAML
     anchor/alias, so updating the agent's sub-dict in place rewrote every
     agent sharing the alias (review 2026-09-26) — and re-emitting the shared
     object put anchors into the generated cell configs."""
