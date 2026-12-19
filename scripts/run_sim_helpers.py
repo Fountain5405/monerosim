@@ -1587,6 +1587,49 @@ def _parse_int_csv(s: str) -> list[int]:
     return [int(x) for x in s.split(',')]
 
 
+def cmd_my_live_runs(args: argparse.Namespace) -> int:
+    """One TSV line `run_id  pid  dir` per live run owned by the invoking user.
+
+    Consumed by scripts/build_lib.sh (guard_live_runs): setup.sh and update.sh
+    refuse to replace ~/.monerosim/bin under these. Unlike `live-runs` (every
+    user's runs, with disk estimates, for the preflight), this lists only this
+    user's runs (binaries are per user) and decides liveness with
+    run_dirs.run_state, the one place that knows every pid breadcrumb. It looks
+    in --archive-base (this checkout's run dirs) and in --tmp-root's
+    monerosim-<run_id> namespaces (runs started from any checkout);
+    run_id is the dedup key, pid is "-" when only a detached Shadow is alive.
+    """
+    uid = os.getuid()
+    found: dict[str, tuple[str, Path]] = {}
+
+    def consider(d: Path, run_id: str) -> None:
+        if run_id in found:
+            return
+        try:
+            if d.stat().st_uid != uid:
+                return
+        except OSError:
+            return
+        if run_dirs.run_state(d) == run_dirs.STATE_LIVE:
+            pid = run_dirs.owner_pid(d)
+            found[run_id] = ('-' if pid is None else str(pid), d)
+
+    base = Path(args.archive_base)
+    if base.is_dir():
+        for d in sorted(base.iterdir()):
+            if d.is_dir() and run_dirs.is_run_dir_name(d.name):
+                consider(d, d.name)
+    tmp = Path(args.tmp_root)
+    if tmp.is_dir():
+        for d in sorted(tmp.glob(f'{run_dirs.TMP_PREFIX}*')):
+            if d.is_dir():
+                consider(d, d.name[len(run_dirs.TMP_PREFIX):])
+    for run_id in sorted(found):
+        pid, d = found[run_id]
+        print(f'{run_id}\t{pid}\t{d}')
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog='run_sim_helpers',
@@ -1801,6 +1844,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_sp.add_argument('--binary', required=True)
     p_sp.set_defaults(func=cmd_sim_provenance_check)
+
+    # my-live-runs
+    p_mlr = sub.add_parser(
+        'my-live-runs',
+        help="TSV (run_id, pid, dir) of this user's live runs; setup.sh/update.sh refuse to replace binaries under them.",
+    )
+    p_mlr.add_argument('--archive-base', required=True)
+    p_mlr.add_argument('--tmp-root', default='/tmp')
+    p_mlr.set_defaults(func=cmd_my_live_runs)
 
     return p
 
