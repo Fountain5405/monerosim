@@ -2,34 +2,35 @@
   "scenario": "refactor_gate",
   "config": "test_configs/refactor_gate.yaml",
   "captured_from": [
-    "archived_runs/20260506_193346_refactor_gate",
-    "archived_runs/20260508_015955_refactor_gate"
+    "archived_runs/20261219_141904_refactor_gate",
+    "archived_runs/20261219_153846_refactor_gate"
   ],
-  "captured_at_commit": "3bf8562a",
-  "captured_at_date": "2026-05-08",
+  "captured_at_commit": "48d480f3",
+  "captured_at_date": "2026-12-19",
   "notes": [
-    "Bands derived from the two known successful refactor_gate runs (97d6dc82 on 2026-05-06 and 3bf8562a on 2026-05-08). Both finished with identical 4/4 success criteria, alerts=8, height=185, blocks_mined=184, tx_in_blocks_ratio between 0.832 and 0.846.",
-    "wall_time_seconds_max: 7200s (120m) is generous over the canonical ~5760-5820s. refactor_gate is ~6x larger than quickstart (511 vs 15 nodes); wall variance is correspondingly bigger.",
-    "max_alerts: 10 is generous over the canonical 8. Alerts are emitted by simulation_monitor for transient height-spread / sync-lag events; expect ~8 with a small tolerance.",
-    "all_nodes_within_height_range: 20 is generous over the observed spread of 0-19 in the prior run (relay-334 at -1 was an offline node, otherwise 17-block spread is normal at 511 nodes since relays start staggered out to 9420s).",
+    "Bands re-derived 2026-12-19 from two runs at 48d480f3 (20261219_141904 and 20261219_153846). The previous bands came from the May 2026 runs (3bf8562a), and every passing run from May to July 2026 had height 185, 184 blocks and 8 alerts. Since then the August block-time fix (ec973683: 2.0 min per block, was 2.8) raised heights and transaction counts, and batch 2 of the 2026-12-18 code review changed the monitor's alert count. tests/baselines/refactor_gate_run_history.csv lists every run.",
+    "Both 2026-12-19 runs: 4/4 success criteria, alerts=2, height=222, blocks_mined=221, height spread 12, tx created 1881 and 1879, tx_in_blocks_ratio 0.912, per-user minimum 11 txs. The margins below are the ones the May bands used.",
+    "wall_time_seconds_max: 7200s (120m) kept. Both runs took 4380s (73 min); on a shared box the limit is a hang canary, not a performance gate.",
+    "max_alerts: 4 over the canonical 2. alert_count is the monitor's recount over its poll history (agents/simulation_monitor/agent.py): each cycle adds one per condition it meets (sync < 90%, height variance > 10, no active miner, a node not responding). Both runs counted cycles 29 and 30 (sim 05:34 and 06:00), where height variance briefly reached 14-15 with every node synced; a real sync or mining regression trips many cycles.",
+    "block_height_min/blocks_mined_min: 210 / 210 is a 5% safety margin below the canonical 222/221. Block counts repeat exactly between runs of the same code: both runs hit 222/221, as every passing May-July run hit 185/184.",
+    "all_nodes_within_height_range: 20 kept, over the observed spread of 12 in both runs (relays start staggered out to 9420s, so a 10-20 block spread is normal at 511 nodes).",
     "wallets_funded_exact: 105 = 5 miners with can_receive_distributions: true + 100 users with can_receive_distributions: true. All 105 are senders in the per-agent tx breakdown.",
-    "per_user_tx_floor: 6 is the canary against the wallets-die-early regression. Observed minimum was 8 in both runs (a tight cluster at 8-17 txs/user). The floor is chosen to allow ~25% headroom while still catching a dramatic regression like the 'wallets send 3 txs and die' bug.",
+    "per_user_tx_floor: 8 is the canary against the wallets-die-early regression. Observed minimum was 11 in both runs (user-068). The floor allows ~25% headroom while still catching a dramatic regression like the 'wallets send 3 txs and die' bug.",
     "per_miner_tx_floor: 0 mirrors quickstart. Block-proposer luck under Poisson hashrate can leave a miner at 0 txs created at 511-node scale.",
-    "tx_created_min: 1300 is conservative below the observed 1462-1539. tx_in_blocks_ratio_min: 0.78 is conservative below the observed 0.832-0.846; the 5% margin tolerates a few extra not-yet-mined transactions when the sim halts at stop_time.",
-    "block_height_min/blocks_mined_min: 175 / 175 is a 5% safety margin below the canonical 185/184."
+    "tx_created_min: 1670 is 11% below the observed 1879-1881. tx_in_blocks_ratio_min: 0.85 is ~7% below the observed 0.912; the margin tolerates a few extra not-yet-mined transactions when the sim halts at stop_time."
   ],
   "expected": {
     "exit_code": 0,
     "all_success_criteria_pass": true,
-    "max_alerts": 10,
+    "max_alerts": 4,
     "wall_time_seconds_max": 7200,
-    "block_height_min": 175,
-    "blocks_mined_min": 175,
+    "block_height_min": 210,
+    "blocks_mined_min": 210,
     "all_nodes_within_height_range": 20,
-    "tx_created_min": 1300,
-    "tx_in_blocks_ratio_min": 0.78,
+    "tx_created_min": 1670,
+    "tx_in_blocks_ratio_min": 0.85,
     "wallets_funded_exact": 105,
-    "per_user_tx_floor": 6,
+    "per_user_tx_floor": 8,
     "per_miner_tx_floor": 0
   },
   "log_patterns_disallowed": [
