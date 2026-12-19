@@ -38,6 +38,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="$REPO/venv/bin/python"
 [[ -x $PY ]] || PY=python3
 ME="$(id -un)"
+# shellcheck source=run_dir_lib.sh
+source "$REPO/scripts/run_dir_lib.sh"
 MEM_TOTAL_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
 
 max_stop=""; min_avail=$(( MEM_TOTAL_MB / 50 > 1500 ? MEM_TOTAL_MB / 50 : 1500 ))
@@ -101,7 +103,10 @@ for scen in "$@"; do
     while IFS= read -r line; do note "  $line"; done < <(scripts/ksm_check.sh --quiet-ok --nodes "$daemons")
 
     echo "epoch,mem_avail_mb,swap_used_mb,ksm_sharing_pages,ksm_shared_pages,user_rss_mb,disk_free_gb,load1" > "$samples"
-    # Own session, so an abort can find this rung's shadow and nothing else.
+    # An abort signals this rung's Shadow and nothing else: run_sim.sh writes
+    # its run dir to $rdf and Shadow's "<pid> <starttime>" to .shadow_pid
+    # there. (Shadow is in a session of its own, not in run_sim.sh's.)
+    rm -f "$rdf"
     setsid ./run_sim.sh --config "$cfg" --bootfast --ksm --no-monitor --name "ladder_$rung" \
         --run-dir-file "$rdf" >> "$log" 2>&1 &
     rp=$!
@@ -118,11 +123,17 @@ for scen in "$@"; do
         if [[ -z $killed ]] && (( ma < min_avail || sw - sw0 > max_swap || df_ < min_disk )); then
             killed="mem_avail=${ma}MB swap=${sw}MB disk=${df_}GB"
             note "ABORT $rung: $killed"
-            pids=$(pgrep -s "$rp" -x shadow)
-            [[ -n $pids ]] && kill -INT $pids
-            sleep 60
-            pids=$(pgrep -s "$rp" -x shadow)
-            [[ -n $pids ]] && kill -KILL $pids
+            rd=$(cat "$rdf" 2>/dev/null)
+            if [[ -n $rd ]] && run_dir_signal_shadow "$rd" INT; then
+                # Up to 60 s to stop by itself, then SIGKILL.
+                for ((i = 0; i < 60; i++)); do
+                    run_dir_shadow_pid "$rd" > /dev/null || break
+                    sleep 1
+                done
+                run_dir_signal_shadow "$rd" KILL && note "  $rung: Shadow ignored SIGINT for 60 s, sent SIGKILL"
+            else
+                note "  $rung: no live Shadow to signal (run dir '${rd:-not allocated yet}')"
+            fi
         fi
         sleep 30
     done
