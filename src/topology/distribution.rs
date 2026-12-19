@@ -11,33 +11,47 @@
 //! rather than clustering in a single region.
 
 use log::{debug, info, warn};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::config::{DistributionStrategy, RegionWeights};
 use crate::ip::as_manager::calculate_region_boundaries;
+use crate::utils::seeded_hash::{finalize_hash, seeded_hash};
+
+/// Role key prefix of an agent id: the id with its trailing digits removed,
+/// then any trailing `-` or `_`.
+/// `relay-001` -> `relay`, `spy-a-003` -> `spy-a`, `alice` -> `alice`.
+fn group_prefix(id: &str) -> &str {
+    id.trim_end_matches(|c: char| c.is_ascii_digit())
+        .trim_end_matches(|c| c == '-' || c == '_')
+}
 
 /// Distributes agents across network topology nodes.
 ///
 /// # Arguments
 ///
 /// * `topology_path` - Optional path to GML topology file
-/// * `agent_count` - Number of agents to distribute
+/// * `agents` - `(agent id, is_miner)` of every agent to place, in the order
+///   the result is returned in (the Weighted strategy groups them by role)
 /// * `as_numbers` - Vector of AS numbers from GML (if available)
 /// * `strategy` - Distribution strategy to use (defaults to Global)
 /// * `weights` - Optional custom region weights (for Weighted strategy)
+/// * `seed` - `general.simulation_seed` (the Weighted strategy's shuffles)
 ///
 /// # Returns
 ///
 /// * Vector of node assignments (indices for GML, empty for switch)
 pub fn distribute_agents_across_topology(
     topology_path: Option<&Path>,
-    agent_count: usize,
+    agents: &[(&str, bool)],
     as_numbers: &[Option<String>],
     strategy: Option<&DistributionStrategy>,
     weights: Option<&RegionWeights>,
+    seed: u64,
 ) -> Vec<Option<usize>> {
     let strategy = strategy.unwrap_or(&DistributionStrategy::Global);
     let total_nodes = as_numbers.len();
+    let agent_count = agents.len();
 
     match topology_path {
         Some(path) => {
@@ -47,7 +61,7 @@ pub fn distribute_agents_across_topology(
                 path.display(),
                 strategy
             );
-            distribute_agents_gml(agent_count, total_nodes, strategy, weights)
+            distribute_agents_gml(agents, total_nodes, strategy, weights, seed)
         }
         None => {
             info!("Using switch-based topology with {} agents", agent_count);
@@ -61,20 +75,23 @@ pub fn distribute_agents_across_topology(
 ///
 /// # Arguments
 ///
-/// * `agent_count` - Number of agents to distribute
+/// * `agents` - `(agent id, is_miner)` of every agent to place
 /// * `total_nodes` - Total number of nodes in the GML topology
 /// * `strategy` - Distribution strategy to use
 /// * `weights` - Optional custom region weights
+/// * `seed` - `general.simulation_seed`
 ///
 /// # Returns
 ///
 /// * Vector of node assignments (indices in the GML file)
 fn distribute_agents_gml(
-    agent_count: usize,
+    agents: &[(&str, bool)],
     total_nodes: usize,
     strategy: &DistributionStrategy,
     weights: Option<&RegionWeights>,
+    seed: u64,
 ) -> Vec<Option<usize>> {
+    let agent_count = agents.len();
     if total_nodes == 0 {
         warn!("No topology nodes available for distribution");
         return vec![None; agent_count];
@@ -91,7 +108,7 @@ fn distribute_agents_gml(
         }
         DistributionStrategy::Weighted => {
             info!("Using weighted distribution with custom region weights");
-            distribute_weighted(agent_count, total_nodes, weights)
+            distribute_weighted(agents, total_nodes, weights, seed)
         }
     }
 }
@@ -147,17 +164,30 @@ fn distribute_global(agent_count: usize, total_nodes: usize) -> Vec<Option<usize
     assignments
 }
 
-/// Weighted distribution: use custom weights to determine how many agents
-/// go to each region.
+/// Weighted distribution: spread each role group over the regions in
+/// proportion to the weights.
+///
+/// Agents are grouped by role key `(id prefix, is_miner)` (see
+/// [`group_prefix`]). Within a group the members are ordered by a seeded hash
+/// of their id, then placed by systematic sampling: member `k` of `n` goes to
+/// the region whose cumulative-weight interval contains `(k + u) / n`, where
+/// `u` in `[0, 1)` is a seeded per-group offset. Every group's count per
+/// region is therefore within one of `n * weight`, a singleton group is a
+/// weighted draw, and region does not follow agent-id order. Zero-weight
+/// regions get nobody.
+///
+/// The node inside a region is `start + j % region_size` for the j-th agent
+/// placed there, with agents taken in seeded-hash order (not id order).
 fn distribute_weighted(
-    agent_count: usize,
+    agents: &[(&str, bool)],
     total_nodes: usize,
     weights: Option<&RegionWeights>,
+    seed: u64,
 ) -> Vec<Option<usize>> {
     let boundaries = calculate_region_boundaries(total_nodes);
 
     // Get weights or use defaults
-    let region_weights: [u32; 6] = match weights {
+    let mut region_weights: [u32; 6] = match weights {
         Some(w) => [
             w.north_america.unwrap_or(17),
             w.europe.unwrap_or(25),
@@ -168,71 +198,71 @@ fn distribute_weighted(
         ],
         None => [17, 25, 25, 17, 8, 8], // Default proportions
     };
-
+    if region_weights.iter().sum::<u32>() == 0 {
+        warn!("All region weights are zero; using the default proportions");
+        region_weights = [17, 25, 25, 17, 8, 8];
+    }
     let total_weight: u32 = region_weights.iter().sum();
 
-    // Calculate how many agents go to each region
-    let mut agents_per_region = [0usize; 6];
-    let mut assigned = 0;
+    // Cumulative upper bounds C_r of the region intervals, normalised to 1.
+    let mut cumulative = [0.0f64; 6];
+    let mut running = 0u32;
+    for r in 0..6 {
+        running += region_weights[r];
+        cumulative[r] = running as f64 / total_weight as f64;
+    }
+    // Last region with weight: the fallback for rounding at the top end.
+    let last_weighted = (0..6).rev().find(|&r| region_weights[r] > 0).unwrap_or(0);
 
-    for i in 0..6 {
-        let proportion = region_weights[i] as f64 / total_weight as f64;
-        let count = (agent_count as f64 * proportion).round() as usize;
-        agents_per_region[i] = count;
-        assigned += count;
+    let order_key = |id: &str| finalize_hash(seeded_hash(seed, &format!("region:{}", id)));
+
+    // Role groups, in key order, each holding indices into `agents`.
+    let mut groups: BTreeMap<(&str, bool), Vec<usize>> = BTreeMap::new();
+    for (i, &(id, is_miner)) in agents.iter().enumerate() {
+        groups
+            .entry((group_prefix(id), is_miner))
+            .or_default()
+            .push(i);
     }
 
-    // Adjust for rounding errors
-    while assigned < agent_count {
-        // Add to the largest region
-        let max_idx = region_weights
-            .iter()
-            .enumerate()
-            .max_by_key(|(_, &w)| w)
-            .map(|(i, _)| i)
-            .unwrap_or(0);
-        agents_per_region[max_idx] += 1;
-        assigned += 1;
-    }
-    while assigned > agent_count {
-        // Remove from the smallest non-zero region
-        let min_idx = agents_per_region
-            .iter()
-            .enumerate()
-            .filter(|(_, &c)| c > 0)
-            .min_by_key(|(_, &c)| c)
-            .map(|(i, _)| i)
-            .unwrap_or(0);
-        if agents_per_region[min_idx] > 0 {
-            agents_per_region[min_idx] -= 1;
-            assigned -= 1;
-        } else {
-            break;
+    let mut region_of = vec![0usize; agents.len()];
+    for ((prefix, is_miner), mut members) in groups {
+        members.sort_by_key(|&i| (order_key(agents[i].0), agents[i].0));
+        let n = members.len() as f64;
+        let key = format!("{}:{}", prefix, if is_miner { "miner" } else { "node" });
+        let u = (finalize_hash(seeded_hash(seed, &format!("region-offset:{}", key))) >> 11) as f64
+            / (1u64 << 53) as f64;
+        for (k, &i) in members.iter().enumerate() {
+            let x = (k as f64 + u) / n;
+            region_of[i] = (0..6)
+                .find(|&r| region_weights[r] > 0 && x < cumulative[r])
+                .unwrap_or(last_weighted);
         }
     }
 
-    // Assign agents to nodes within each region
-    let mut assignments = Vec::with_capacity(agent_count);
-
-    for (region_idx, &count) in agents_per_region.iter().enumerate() {
-        let (region, start, end) = boundaries[region_idx];
+    // Node within the region: agents in seeded-hash order, round-robin over
+    // the region's nodes.
+    let mut by_hash: Vec<usize> = (0..agents.len()).collect();
+    by_hash.sort_by_key(|&i| (order_key(agents[i].0), agents[i].0));
+    let mut region_counters = [0usize; 6];
+    let mut assignments = vec![None; agents.len()];
+    for i in by_hash {
+        let r = region_of[i];
+        let (region, start, end) = boundaries[r];
         let region_size = end.saturating_sub(start) + 1;
-
-        for j in 0..count {
-            let offset = j % region_size;
-            let node = start + offset;
-            assignments.push(Some(node));
-            debug!("Agent -> node {} ({:?})", node, region);
-        }
+        let node = start + region_counters[r] % region_size;
+        region_counters[r] += 1;
+        assignments[i] = Some(node);
+        debug!("Agent {} -> node {} ({:?})", agents[i].0, node, region);
     }
 
     // Log distribution summary
     info!("Weighted distribution summary:");
     for (i, (region, _, _)) in boundaries.iter().enumerate() {
-        if agents_per_region[i] > 0 {
+        if region_counters[i] > 0 {
             info!(
                 "  {:?}: {} agents (weight {})",
-                region, agents_per_region[i], region_weights[i]
+                region, region_counters[i], region_weights[i]
             );
         }
     }
@@ -305,7 +335,8 @@ mod tests {
             oceania: Some(0),
         };
 
-        let result = distribute_weighted(10, 1200, Some(&weights));
+        let owned = owned_agents(&[("relay", 10, false)]);
+        let result = distribute_weighted(&refs(&owned), 1200, Some(&weights), 7);
         assert_eq!(result.len(), 10);
 
         // All agents should be in North America (0-199) or Europe (200-499)
@@ -317,5 +348,169 @@ mod tests {
                 assert!(*n <= eu_end, "Node {} should be in NA or EU", n);
             }
         }
+    }
+
+    // ---- GEN-1: Weighted placement must not follow agent-id order ----
+
+    /// `(prefix, count, is_miner)` -> owned `(id, is_miner)` list in the
+    /// BTreeMap (alphabetical) order the generator feeds the distributor.
+    fn owned_agents(groups: &[(&str, usize, bool)]) -> Vec<(String, bool)> {
+        let mut v: Vec<(String, bool)> = Vec::new();
+        for &(prefix, n, miner) in groups {
+            for i in 1..=n {
+                v.push((format!("{}-{:03}", prefix, i), miner));
+            }
+        }
+        v.sort();
+        v
+    }
+
+    fn refs(v: &[(String, bool)]) -> Vec<(&str, bool)> {
+        v.iter().map(|(id, m)| (id.as_str(), *m)).collect()
+    }
+
+    fn region_index(node: usize, total_nodes: usize) -> usize {
+        calculate_region_boundaries(total_nodes)
+            .iter()
+            .position(|&(_, s, e)| node >= s && node <= e)
+            .expect("node inside some region")
+    }
+
+    fn na_eu_as_oc() -> RegionWeights {
+        RegionWeights {
+            north_america: Some(58),
+            europe: Some(30),
+            asia: Some(9),
+            south_america: Some(0),
+            africa: Some(0),
+            oceania: Some(3),
+        }
+    }
+
+    /// The mainnet replica's role mix (miner 5, relay 640, user 200, six spy
+    /// groups of 18, observer 20).
+    fn replica_groups() -> Vec<(&'static str, usize, bool)> {
+        vec![
+            ("miner", 5, true),
+            ("relay", 640, false),
+            ("user", 200, false),
+            ("spy-a", 18, false),
+            ("spy-b", 18, false),
+            ("spy-c", 18, false),
+            ("spy-d", 18, false),
+            ("spy-e", 18, false),
+            ("spy-f", 18, false),
+            ("observer", 20, false),
+        ]
+    }
+
+    #[test]
+    fn weighted_every_role_group_is_within_one_of_the_weights() {
+        let weights = na_eu_as_oc();
+        let w = [0.58, 0.30, 0.09, 0.0, 0.0, 0.03];
+        let total_nodes = 5000;
+        let owned = owned_agents(&replica_groups());
+        for seed in [0u64, 1, 42, 12345] {
+            let out = distribute_weighted(&refs(&owned), total_nodes, Some(&weights), seed);
+            assert_eq!(out.len(), owned.len());
+            for (prefix, n, _) in replica_groups() {
+                let mut counts = [0usize; 6];
+                for (i, (id, _)) in owned.iter().enumerate() {
+                    if group_prefix(id) == prefix {
+                        counts[region_index(out[i].unwrap(), total_nodes)] += 1;
+                    }
+                }
+                for r in 0..6 {
+                    let want = n as f64 * w[r];
+                    assert!(
+                        (counts[r] as f64 - want).abs() <= 1.0,
+                        "seed {seed} group {prefix}: region {r} has {} want {want:.2} ({counts:?})",
+                        counts[r]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn weighted_placement_is_not_in_agent_id_order() {
+        // Old behaviour: alphabetically first agents all in NA, last ones in
+        // the last non-zero region. The first 40 ids of one role must now
+        // span several regions.
+        let owned = owned_agents(&[("relay", 640, false)]);
+        let out = distribute_weighted(&refs(&owned), 5000, Some(&na_eu_as_oc()), 42);
+        let first: std::collections::HashSet<usize> = out[..40]
+            .iter()
+            .map(|n| region_index(n.unwrap(), 5000))
+            .collect();
+        assert!(
+            first.len() >= 2,
+            "first 40 relays all in one region: {first:?}"
+        );
+    }
+
+    #[test]
+    fn weighted_singleton_is_a_weighted_draw_not_the_heaviest_region() {
+        // One agent per call, 300 seeds: NA (58%) must not win every time.
+        let owned = vec![("solo".to_string(), false)];
+        let mut counts = [0usize; 6];
+        for seed in 0..300u64 {
+            let out = distribute_weighted(&refs(&owned), 5000, Some(&na_eu_as_oc()), seed);
+            counts[region_index(out[0].unwrap(), 5000)] += 1;
+        }
+        assert!(counts[0] > 120 && counts[0] < 230, "NA {counts:?}");
+        assert!(counts[1] > 50, "EU {counts:?}");
+        assert_eq!(counts[3] + counts[4], 0, "zero-weight regions got agents");
+    }
+
+    #[test]
+    fn weighted_depends_on_the_seed() {
+        let owned = owned_agents(&[("relay", 100, false)]);
+        let a = distribute_weighted(&refs(&owned), 5000, Some(&na_eu_as_oc()), 1);
+        let b = distribute_weighted(&refs(&owned), 5000, Some(&na_eu_as_oc()), 2);
+        assert_ne!(a, b);
+        assert_eq!(
+            a,
+            distribute_weighted(&refs(&owned), 5000, Some(&na_eu_as_oc()), 1)
+        );
+    }
+
+    #[test]
+    fn group_prefix_strips_digits_then_separators() {
+        assert_eq!(group_prefix("relay-001"), "relay");
+        assert_eq!(group_prefix("spy-a-003"), "spy-a");
+        assert_eq!(group_prefix("alice"), "alice");
+        assert_eq!(group_prefix("user_12"), "user");
+        assert_eq!(group_prefix("user007"), "user");
+    }
+
+    // ---- Global and Sequential are pinned to the pre-GEN-1 output ----
+
+    #[test]
+    fn global_and_sequential_assignments_are_unchanged() {
+        let owned = owned_agents(&[("relay", 8, false)]);
+        let seq = distribute_agents_gml(
+            &refs(&owned),
+            1200,
+            &DistributionStrategy::Sequential,
+            None,
+            7,
+        );
+        assert_eq!(seq, (0..8).map(Some).collect::<Vec<_>>());
+        let glob =
+            distribute_agents_gml(&refs(&owned), 1200, &DistributionStrategy::Global, None, 7);
+        let want: Vec<Option<usize>> = [0, 200, 500, 800, 1000, 1100, 1, 201]
+            .iter()
+            .map(|&n| Some(n))
+            .collect();
+        assert_eq!(glob, want);
+
+        let owned = owned_agents(&[("relay", 14, false)]);
+        let glob = distribute_agents_gml(&refs(&owned), 30, &DistributionStrategy::Global, None, 7);
+        let want: Vec<Option<usize>> = [0, 5, 13, 21, 26, 28, 1, 6, 14, 22, 27, 29, 2, 7]
+            .iter()
+            .map(|&n| Some(n))
+            .collect();
+        assert_eq!(glob, want);
     }
 }

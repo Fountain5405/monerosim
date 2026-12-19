@@ -466,12 +466,17 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                             .cloned()
                     })
                     .collect::<Vec<Option<String>>>();
+                let placement_agents: Vec<(&str, bool)> = user_agents
+                    .iter()
+                    .map(|(id, cfg)| (id.as_str(), cfg.is_miner()))
+                    .collect();
                 distribute_agents_across_topology(
                     Some(Path::new("")),
-                    user_agents.len(),
+                    &placement_agents,
                     &as_numbers,
                     distribution_strategy,
                     distribution_weights,
+                    simulation_seed,
                 )
                 .into_iter()
                 .map(|opt_idx| opt_idx.map_or(0, |idx| idx as u32))
