@@ -232,6 +232,24 @@ struct Args {
     /// `performance.unblocked_vdso_latency`.
     #[arg(long)]
     allfast: bool,
+
+    /// Keep or discard the daemons' console output. Overrides
+    /// `general.daemon_stdout`.
+    #[arg(long, value_parser = ["keep", "discard"])]
+    daemon_stdout: Option<String>,
+
+    /// Directory for the daemons' data dirs (`<dir>/monero-<id>`). Overrides
+    /// `general.daemon_data_dir` and `$MONEROSIM_DAEMON_DATA_DIR`; run_sim.sh
+    /// passes its `--ramdisk` mount here.
+    #[arg(long)]
+    daemon_data_dir: Option<String>,
+
+    /// Load and validate the config, print one line of counts (agents, miners,
+    /// users, relays, fallback seed hosts, parallelism, stop_time) and exit
+    /// without writing anything. Command-line overrides are not applied: none
+    /// of them changes these counts.
+    #[arg(long)]
+    summary: bool,
 }
 
 /// `--bootfast`: clock reads in a row after which the busy charge applies. In a
@@ -309,7 +327,9 @@ mod clock_flag_tests {
 fn main() -> Result<()> {
     color_eyre::install()?;
     let args = Args::parse();
-    env_logger::Builder::from_env(Env::default().default_filter_or("info")).init();
+    // --summary prints one line for a script to read: keep the log quiet.
+    let log_default = if args.summary { "warn" } else { "info" };
+    env_logger::Builder::from_env(Env::default().default_filter_or(log_default)).init();
 
     info!("Starting MoneroSim configuration parser v2");
     info!("Configuration file: {:?}", args.config);
@@ -328,6 +348,11 @@ fn main() -> Result<()> {
 
     // Load configuration using new system
     let mut new_config = config_loader::load_config(&args.config)?;
+
+    if args.summary {
+        println!("{}", new_config.summary_line());
+        return Ok(());
+    }
 
     info!(
         "Per-run tmp namespace: {}",
@@ -385,6 +410,23 @@ fn main() -> Result<()> {
     // CLI: --bootfast / --allfast set how much simulated time a clock read
     // costs (docs/20261003_startup_cost.md).
     apply_clock_flags(&mut new_config.performance, args.bootfast, args.allfast);
+
+    // CLI: --daemon-stdout / --daemon-data-dir replace the config's values
+    // (run_sim.sh used to rewrite a copy of the config to get this).
+    if let Some(mode) = &args.daemon_stdout {
+        new_config.general.daemon_stdout = match mode.as_str() {
+            "keep" => monerosim::config::DaemonStdout::Keep,
+            _ => monerosim::config::DaemonStdout::Discard,
+        };
+        info!("CLI override: daemon_stdout = {}", mode);
+    }
+    if let Some(dir) = &args.daemon_data_dir {
+        info!(
+            "CLI override: daemon_data_dir = {} (was {})",
+            dir, new_config.general.daemon_data_dir
+        );
+        new_config.general.daemon_data_dir = dir.clone();
+    }
 
     // The overrides above changed the config after load_config validated it,
     // so run the value checks again (a `--turnover-session 0s` must not slip by).

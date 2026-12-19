@@ -292,6 +292,33 @@ impl Config {
             .count()
     }
 
+    /// The counts run_sim.sh's preflight needs, on one line (`--summary`):
+    /// `<agents> <miners> <users> <relays> <fallback seed hosts> <parallelism>
+    /// <stop_time>`. Agents are the `agents:` entries (the fallback seeds the
+    /// generator adds in `auto` mode are not among them); miners are the agents
+    /// with a `hashrate`; users and relays are counted by the `user-` and
+    /// `relay-` id prefixes the config generators use; `parallelism` 0 = auto.
+    /// `stop_time` comes last because a duration may contain spaces.
+    pub fn summary_line(&self) -> String {
+        let agents = &self.agents.agents;
+        let prefixed = |p: &str| agents.keys().filter(|id| id.starts_with(p)).count();
+        let seed_hosts = match self.general.fallback_seeds {
+            FallbackSeedsMode::Auto => 6,
+            FallbackSeedsMode::Custom => prefixed("monero-seed-"),
+            FallbackSeedsMode::Off => 0,
+        };
+        format!(
+            "{} {} {} {} {} {} {}",
+            agents.len(),
+            agents.values().filter(|a| a.is_miner()).count(),
+            prefixed("user-"),
+            prefixed("relay-"),
+            seed_hosts,
+            self.general.parallelism,
+            self.general.stop_time
+        )
+    }
+
     /// `Some(daemon count)` when `general.native_preemption` is unset and the
     /// config is large enough that the generator turns it on by itself.
     /// Cooperative scheduling can freeze a whole sim when a monerod hits an
