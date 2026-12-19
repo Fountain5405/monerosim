@@ -136,7 +136,13 @@ prune_one() {
     [[ -d "$archive" ]] || { echo "Not a directory: $archive" >&2; return 1; }
 
     if run_dir_is_live "$archive" && [[ "$FORCE" == "false" ]]; then
-        echo "Refusing $archive: run is LIVE (owner pid $(cat "$archive/.owner_pid" | awk '{print $1}')); use --force to prune anyway" >&2
+        local who
+        if run_dir_owner_is_live "$archive"; then
+            who="owner pid $(awk '{print $1}' "$archive/.owner_pid")"
+        else
+            who="Shadow pid $(run_dir_shadow_pid "$archive"), its run_sim.sh is gone"
+        fi
+        echo "Refusing $archive: run is LIVE ($who); use --force to prune anyway" >&2
         return 1
     fi
 

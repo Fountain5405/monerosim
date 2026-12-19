@@ -93,3 +93,19 @@ def test_other_runs_without_summary_still_need_force(tmp_path):
     (a / "summary.txt").unlink()
     r = _run(["--dry-run", str(a)])
     assert "no summary.txt" in r.stderr and "WOULD DELETE" not in r.stdout
+
+
+def test_detached_run_refusal_names_the_live_shadow(tmp_path):
+    """run_sim.sh is gone, Shadow runs on: the refusal names Shadow's pid, not the dead owner's."""
+    a = _archive(tmp_path, owner=2**31 - 1)
+    shadow = subprocess.Popen(["sleep", "60"])
+    try:
+        start = Path(f"/proc/{shadow.pid}/stat").read_text().rpartition(") ")[2].split()[19]
+        (a / ".shadow_pid").write_text(f"{shadow.pid} {start}\n")
+        r = _run(["--dry-run", str(a)])
+        assert "LIVE" in r.stderr and "WOULD DELETE" not in r.stdout
+        assert f"Shadow pid {shadow.pid}" in r.stderr
+        assert str(2**31 - 1) not in r.stderr
+    finally:
+        shadow.kill()
+        shadow.wait()
