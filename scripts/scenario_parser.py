@@ -50,13 +50,13 @@ agents:
 """
 
 import re
-import yaml
 import random
 from typing import Dict, Any, List, Tuple, Optional
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
 try:
+    import monerosim_yaml
     from generate_config import parse_duration, calculate_activity_start_times
     from calibrate import compute_stagger, disable_auto_calibration, compute_safe_interval, compute_safe_poll_interval, estimate_wall_time_s, max_safe_users
     from timing_constants import (
@@ -68,6 +68,7 @@ try:
         LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD,
     )
 except ImportError:
+    from . import monerosim_yaml
     from .generate_config import parse_duration, calculate_activity_start_times
     from .calibrate import compute_stagger, disable_auto_calibration, compute_safe_interval, compute_safe_poll_interval, estimate_wall_time_s, max_safe_users
     from .timing_constants import (
@@ -284,7 +285,7 @@ def parse_stagger_value(value: Any, count: int, seed: int) -> Tuple[str, Any]:
 
 def parse_scenario(yaml_content: str) -> ScenarioConfig:
     """Parse scenario.yaml content into ScenarioConfig."""
-    data = yaml.safe_load(yaml_content)
+    data = monerosim_yaml.load(yaml_content)
 
     general = data.get('general', {})
     network = data.get('network', {})

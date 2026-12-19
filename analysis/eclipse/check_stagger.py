@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Confirm attacker onboarding is staggered in the expanded config."""
+import os
 import sys
-import yaml
 
-cfg = yaml.safe_load(open(sys.argv[1]))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from scripts import monerosim_yaml  # noqa: E402
+
+cfg = monerosim_yaml.load(open(sys.argv[1]))
 agents = cfg.get("agents", {})
 sts = []
 for name, a in agents.items():

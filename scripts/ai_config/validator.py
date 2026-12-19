@@ -7,11 +7,17 @@ simulation will do. This report is used for:
 2. Providing feedback to the LLM for corrections
 """
 
-import yaml
 import re
+import sys
+from pathlib import Path
+
+try:
+    from .. import monerosim_yaml
+except ImportError:  # run as a script: python scripts/ai_config/validator.py
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    import monerosim_yaml
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Any, Tuple
-from pathlib import Path
 
 
 _TIME_TOKEN_RE = re.compile(r'(\d+(?:\.\d+)?)(h|m|s)')
@@ -294,12 +300,12 @@ class ConfigValidator:
     def validate_file(self, path: str) -> ValidationReport:
         """Validate a YAML config file."""
         with open(path, 'r') as f:
-            config = yaml.safe_load(f)
+            config = monerosim_yaml.load(f)
         return self.validate(config)
 
     def validate_yaml(self, yaml_content: str) -> ValidationReport:
         """Validate YAML content string."""
-        config = yaml.safe_load(yaml_content)
+        config = monerosim_yaml.load(yaml_content)
         return self.validate(config)
 
     def validate(self, config: Dict[str, Any]) -> ValidationReport:

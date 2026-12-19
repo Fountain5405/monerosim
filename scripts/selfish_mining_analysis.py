@@ -24,6 +24,7 @@ from pathlib import Path
 import yaml
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from scripts import monerosim_yaml                      # noqa: E402
 from scripts.daemon_output import daemon_log_files, open_text  # noqa: E402
 from scripts.native_mining_check import FOUND          # noqa: E402
 from scripts.honest_chain_from_log import daemon_log_text, parse_main_chain   # noqa: E402
@@ -128,7 +129,7 @@ def load_raw_config(cfg_path) -> dict:
     dict with NO `agents` key, so using it here made the attacker/honest sets
     empty and every verdict pass vacuously (review C2)."""
     with open(cfg_path, "r") as f:
-        return yaml.safe_load(f) or {}
+        return monerosim_yaml.load(f) or {}
 
 
 def es_revenue_share(alpha: float, gamma: float) -> float:

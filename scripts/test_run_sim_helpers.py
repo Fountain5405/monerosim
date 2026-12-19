@@ -987,3 +987,41 @@ def test_check_wrapped_binaries_string_args(tmp_path, capsys):
         {'path': '/s/monerod-quiet', 'args': f'{tmp_path}/gone --y'}]}}}))
     rc, out = _run(capsys, ['check-wrapped-binaries', '--shadow-config', str(cfg)])
     assert rc == 1 and f'{tmp_path}/gone (host h)' in out
+
+
+# ---------------------------------------------------------------------------
+# RUN-10: configs are read with YAML 1.2 booleans, as the generator reads them
+# ---------------------------------------------------------------------------
+_FB_OFF = (
+    'general:\n  stop_time: 1h\n  fallback_seeds: off\n'
+    'agents:\n  miner-001: {}\n  user-001: {}\n'
+)
+
+
+def test_config_summary_unquoted_off_means_no_fallback_seeds(tmp_path, capsys):
+    cfg = tmp_path / 'c.yaml'
+    cfg.write_text(_FB_OFF)
+    _, out = _run(capsys, ['config-summary', str(cfg)])
+    total, miners, users, relays, fb, par = out.strip().split()
+    assert fb == '0'
+
+
+def test_rewrite_general_key_keeps_unquoted_off_a_string(tmp_path):
+    src, dest = tmp_path / 'in.yaml', tmp_path / 'out.yaml'
+    src.write_text(_FB_OFF)
+    args = build_parser().parse_args(['rewrite-general-key', '--config', str(src),
+                                      '--key', 'daemon_stdout', '--value', 'keep',
+                                      '--dest', str(dest)])
+    assert args.func(args) == 0
+    text = dest.read_text()
+    assert "fallback_seeds: 'off'" in text, text
+    assert 'fallback_seeds: false' not in text
+
+
+def test_rewrite_daemon_data_dir_keeps_unquoted_off_a_string(tmp_path):
+    src, dest = tmp_path / 'in.yaml', tmp_path / 'out.yaml'
+    src.write_text(_FB_OFF)
+    args = build_parser().parse_args(['rewrite-daemon-data-dir', '--config', str(src),
+                                      '--daemon-data-dir', '/dev/shm/x', '--dest', str(dest)])
+    assert args.func(args) == 0
+    assert "fallback_seeds: 'off'" in dest.read_text()

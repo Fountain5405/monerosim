@@ -236,6 +236,7 @@ def check_scenario_syntax(yaml_content: str) -> list:
     Returns a list of human-readable issue strings. Empty list = clean.
     """
     import yaml as _yaml
+    from .. import monerosim_yaml
     issues = []
 
     for i, raw in enumerate(yaml_content.split('\n'), start=1):
@@ -253,7 +254,7 @@ def check_scenario_syntax(yaml_content: str) -> list:
             )
 
     try:
-        parsed = _yaml.safe_load(yaml_content)
+        parsed = monerosim_yaml.load(yaml_content)
     except _yaml.YAMLError as e:
         issues.append(f"YAML does not parse: {e}")
         return issues

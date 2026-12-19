@@ -137,9 +137,9 @@ class NetworkConnectivityAnalyzer:
     def _load_config(self) -> dict:
         """Load the simulation configuration file."""
         try:
-            import yaml
+            from scripts import monerosim_yaml
             with open(self.config_file, 'r') as f:
-                return yaml.safe_load(f)
+                return monerosim_yaml.load(f)
         except Exception as e:
             log_error("NetworkConnectivityAnalyzer", f"Failed to load config file {self.config_file}: {e}")
             return {}

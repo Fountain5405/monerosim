@@ -47,6 +47,7 @@ import yaml
 
 # scripts/ package import (matches scripts/smoke_assertions.py's convention).
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from scripts import monerosim_yaml  # noqa: E402
 from scripts.native_mining_check import FOUND, REJECT  # noqa: E402  (do not modify that module)
 from scripts.daemon_output import daemon_hosts, daemon_log_files, open_text  # noqa: E402,F401
 
@@ -101,7 +102,7 @@ def parse_sim_ts(ts_str: str) -> float:
 # ----------------------------------------------------------------------
 def load_config(cfg_path: Path) -> dict:
     with open(cfg_path) as f:
-        cfg = yaml.safe_load(f) or {}
+        cfg = monerosim_yaml.load(f) or {}
     general = cfg.get("general", {}) or {}
     mining_mode = ((general.get("mining") or {}).get("mode"))
     stop_time_raw = general.get("stop_time")

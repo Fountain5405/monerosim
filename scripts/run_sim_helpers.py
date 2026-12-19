@@ -40,6 +40,16 @@ except ImportError:  # invoked as `python3 scripts/run_sim_helpers.py`
     import run_dirs  # type: ignore
 
 
+def _config_yaml():
+    """The shared monerosim-config YAML module, imported on first use (it
+    imports PyYAML; the help text must work without it)."""
+    try:
+        from scripts import monerosim_yaml
+    except ImportError:  # invoked as `python3 scripts/run_sim_helpers.py`
+        import monerosim_yaml  # type: ignore
+    return monerosim_yaml
+
+
 # ============================================================
 # Helpers: ramdisk math
 # ============================================================
@@ -111,31 +121,28 @@ def cmd_rewrite_daemon_data_dir(args: argparse.Namespace) -> int:
 
     Replaces the heredoc in `setup_ramdisk()` of run_sim.sh.
     """
-    import yaml  # imported lazily so help text works without PyYAML
     with open(args.config) as f:
-        cfg = yaml.safe_load(f)
+        cfg = _config_yaml().load(f)
     cfg.setdefault('general', {})['daemon_data_dir'] = args.daemon_data_dir
     with open(args.dest, 'w') as f:
-        yaml.dump(cfg, f, default_flow_style=False, sort_keys=False)
+        _config_yaml().dump(cfg, f)
     return 0
 
 
 def cmd_rewrite_general_key(args: argparse.Namespace) -> int:
     """Read a config YAML, set general.<key> = <value>, write to dest."""
-    import yaml
     with open(args.config) as f:
-        cfg = yaml.safe_load(f)
+        cfg = _config_yaml().load(f)
     cfg.setdefault('general', {})[args.key] = args.value
     with open(args.dest, 'w') as f:
-        yaml.dump(cfg, f, default_flow_style=False, sort_keys=False)
+        _config_yaml().dump(cfg, f)
     return 0
 
 
 def cmd_general_key(args: argparse.Namespace) -> int:
     """Print general.<key> from a config YAML, else --default, else empty."""
-    import yaml
     with open(args.config) as f:
-        cfg = yaml.safe_load(f)
+        cfg = _config_yaml().load(f)
     value = (cfg.get('general') or {}).get(args.key)
     print(args.default if value is None else value)
     return 0
@@ -150,9 +157,8 @@ _ROTATION_WARNING = (
 
 def cmd_check_log_rotation(args: argparse.Namespace) -> int:
     """Print one warning line unless general.daemon_defaults max-log-file-size is 0."""
-    import yaml
     with open(args.config) as f:
-        cfg = yaml.safe_load(f) or {}
+        cfg = _config_yaml().load(f) or {}
     defaults = (cfg.get('general') or {}).get('daemon_defaults') or {}
     if str(defaults.get('max-log-file-size')) != '0':
         print(_ROTATION_WARNING)
@@ -188,9 +194,8 @@ def cmd_extract_stop_time(args: argparse.Namespace) -> int:
 
     Replaces the heredoc in `preflight_checks()` (STOP_TIME_RAW lookup).
     """
-    import yaml
     with open(args.config) as f:
-        cfg = yaml.safe_load(f)
+        cfg = _config_yaml().load(f)
     st = cfg.get('general', {}).get('stop_time', '')
     print(st)
     return 0
@@ -218,9 +223,8 @@ def config_counts(config_path: str) -> dict:
     Keys: total, miners, users, relays, fb_seeds, parallelism (0 = unset/auto),
     sim_hours (0.0 if stop_time is missing or unparseable).
     """
-    import yaml
     with open(config_path) as f:
-        cfg = yaml.safe_load(f) or {}
+        cfg = _config_yaml().load(f) or {}
     general = cfg.get('general', {}) or {}
     meta = cfg.get('metadata', {}) or {}
     agents_meta = meta.get('agents', {}) or {}
@@ -360,9 +364,8 @@ def daemon_capabilities(config_path: str) -> list[dict]:
     distinct binary, each {path, explicit, flags, agents}, sorted by path.
     Binaries needing nothing are omitted so ordinary runs stay ungated.
     """
-    import yaml
     with open(config_path) as f:
-        cfg = yaml.safe_load(f) or {}
+        cfg = _config_yaml().load(f) or {}
     general = cfg.get('general', {}) or {}
     defaults = general.get('daemon_defaults', {}) or {}
     mining = general.get('mining', {}) or {}
@@ -451,9 +454,8 @@ def pinned_paths(config_path: str) -> dict:
     `general.daemon_data_dir` in the YAML beats those defaults, opting the
     run out of isolation. Empty strings count as unset.
     """
-    import yaml
     with open(config_path) as f:
-        cfg = yaml.safe_load(f) or {}
+        cfg = _config_yaml().load(f) or {}
     general = cfg.get('general', {}) or {}
     out = {}
     for key in ('shared_dir', 'daemon_data_dir'):
@@ -553,9 +555,8 @@ def estimate_disk_mb(archive_dir: str, num_miners: int, num_users: int,
         if not os.path.isdir(hosts_dir) or not os.path.isfile(cfg_path):
             continue
         try:
-            import yaml
             with open(cfg_path) as f:
-                cfg = yaml.safe_load(f) or {}
+                cfg = _config_yaml().load(f) or {}
             h = parse_stop_time_hours((cfg.get('general', {}) or {}).get('stop_time', ''))
             if h <= 0:
                 continue

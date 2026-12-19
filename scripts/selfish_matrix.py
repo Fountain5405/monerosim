@@ -61,6 +61,7 @@ from pathlib import Path
 import yaml
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from scripts import monerosim_yaml  # noqa: E402
 
 REPO_ROOT = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -77,7 +78,7 @@ class _NoAliasDumper(yaml.SafeDumper):
 def dump_config(cfg: dict, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w") as f:
-        yaml.dump(cfg, f, Dumper=_NoAliasDumper, sort_keys=False)
+        monerosim_yaml.dump(cfg, f, Dumper=_NoAliasDumper)
 
 # Matrix workdirs are reproducible from spec + base (both committed); the runs
 # themselves are archived under archived_runs/ like any hand-launched run.
@@ -192,7 +193,7 @@ def build_config(spec: dict, cell_overlays: dict) -> dict:
     # the second cell to use a hashrate value still gets it (review 2026-09-26).
     cell_overlays = copy.deepcopy(cell_overlays)
     with open(spec["base"]) as f:
-        cfg = yaml.safe_load(f)
+        cfg = monerosim_yaml.load(f)
     if spec.get("stop_time"):
         cfg["general"]["stop_time"] = spec["stop_time"]
     if spec.get("seed"):
