@@ -170,3 +170,33 @@ def test_direct_missing_agents_is_an_error(tmp_path):
     r = _run("-o", str(out))
     assert r.returncode != 0
     assert "--agents is required" in r.stderr
+
+
+# ---------------------------------------------------------------------------
+# GEN-5: the generator rejects unknown agent keys, so these two settings (which
+# are read as agent ATTRIBUTES, not agent fields) must be emitted as attributes
+# ---------------------------------------------------------------------------
+def test_direct_output_puts_attribute_settings_under_attributes(tmp_path):
+    out = tmp_path / "d.yaml"
+    r = _run("--agents", "4", "--duration", "2h", "--tx-send-probability", "0.6",
+             "--md-funding-cycle-interval", "10m", "-o", str(out))
+    assert r.returncode == 0, r.stderr
+    agents = yaml.safe_load(out.read_text())["agents"]
+    users = [a for n, a in agents.items() if n.startswith("user-")]
+    assert users
+    for a in users:
+        assert "tx_send_probability" not in a
+        assert a["attributes"] == {"tx_send_probability": "0.6"}
+    md = agents["miner-distributor"]
+    assert "md_funding_cycle_interval" not in md
+    assert md["attributes"] == {"md_funding_cycle_interval": "10m"}
+
+
+def test_upgrade_scenario_output_puts_tx_send_probability_under_attributes(tmp_path):
+    out = tmp_path / "u.yaml"
+    r = _run("--agents", "4", "--scenario", "upgrade", "-o", str(out))
+    assert r.returncode == 0, r.stderr
+    agents = yaml.safe_load(out.read_text())["agents"]
+    users = [a for n, a in agents.items() if n.startswith("user-")]
+    assert users and all("tx_send_probability" not in a and
+                         a["attributes"] == {"tx_send_probability": "0.75"} for a in users)

@@ -37,6 +37,45 @@ where
     }
 }
 
+/// A duration value as a string: a duration string ("4h", "30m", "120s") is
+/// kept as written, an integer is taken as seconds and becomes "<n>s".
+fn duration_value(value: &serde_yaml::Value) -> Result<String, String> {
+    match value {
+        serde_yaml::Value::String(s) => Ok(s.clone()),
+        serde_yaml::Value::Number(n) => n
+            .as_u64()
+            .map(|v| format!("{v}s"))
+            .ok_or_else(|| format!("expected a non-negative whole number of seconds, got {n}")),
+        other => Err(format!(
+            "expected a duration string like \"30m\" or a number of seconds, got: {other:?}"
+        )),
+    }
+}
+
+/// Deserialize a duration that may be written as a string or as integer seconds.
+pub(super) fn deserialize_duration_string<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_yaml::Value::deserialize(deserializer)?;
+    duration_value(&value).map_err(serde::de::Error::custom)
+}
+
+/// `deserialize_duration_string` for an optional field.
+pub(super) fn deserialize_duration_string_option<'de, D>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    match Option::<serde_yaml::Value>::deserialize(deserializer)? {
+        None | Some(serde_yaml::Value::Null) => Ok(None),
+        Some(value) => duration_value(&value)
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+    }
+}
+
 // Static regex patterns for parsing phase fields (compiled once).
 // `.expect()` is safe here: the literal patterns are syntactically valid Rust
 // regex and tested at startup via LazyLock — if these ever fail, it's a code
@@ -331,6 +370,7 @@ impl AgentConfig {
 /// miner ring and everyone's seed lists): `peers` says who this agent dials,
 /// `eclipsed` says who may learn about this agent.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
 pub struct PeersConfig {
     /// Exclusive peers: one `--add-exclusive-node=<ip:port>` per agent id;
     /// monerod then dials only these peers (inbound still accepted unless
@@ -362,7 +402,7 @@ struct AgentConfigRaw {
     pub daemon_options: Option<BTreeMap<String, OptionValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wallet_options: Option<BTreeMap<String, OptionValue>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "deserialize_duration_string_option")]
     pub start_time: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hashrate: Option<f64>,
@@ -428,8 +468,13 @@ impl<'de> Deserialize<'de> for AgentConfig {
     {
         let raw = AgentConfigRaw::deserialize(deserializer)?;
 
+        // `extra` holds every key that is not a named field. Only flat phase
+        // keys (daemon_0, daemon_0_args, wallet_1_stop, ...) may be there.
+        check_extra_keys(&raw.extra).map_err(serde::de::Error::custom)?;
+
         // Parse flat phase fields from extra (e.g., daemon_0, daemon_0_args, daemon_0_start)
-        let (parsed_daemon_phases, parsed_wallet_phases) = parse_phase_fields(&raw.extra);
+        let (parsed_daemon_phases, parsed_wallet_phases) =
+            parse_phase_fields(&raw.extra).map_err(serde::de::Error::custom)?;
 
         // Convert parsed phases to Option (None if empty)
         let daemon_phases = if !parsed_daemon_phases.is_empty() {
@@ -481,10 +526,42 @@ impl<'de> Deserialize<'de> for AgentConfig {
     }
 }
 
+/// Reject any key in `extra` that is not a flat phase key. A misspelled
+/// field would otherwise be dropped without a word (review GEN-5).
+fn check_extra_keys(extra: &BTreeMap<String, serde_yaml::Value>) -> Result<(), String> {
+    for key in extra.keys() {
+        let is_phase_key = [
+            &*DAEMON_RE,
+            &*DAEMON_ARGS_RE,
+            &*DAEMON_ENV_RE,
+            &*DAEMON_START_RE,
+            &*DAEMON_STOP_RE,
+            &*WALLET_RE,
+            &*WALLET_ARGS_RE,
+            &*WALLET_ENV_RE,
+            &*WALLET_START_RE,
+            &*WALLET_STOP_RE,
+        ]
+        .iter()
+        .any(|re| {
+            re.captures(key)
+                .is_some_and(|c| c[1].parse::<u32>().is_ok())
+        });
+        if !is_phase_key {
+            return Err(format!(
+                "unknown key `{key}` (not an agent field, and not a phase key such as \
+                 daemon_0, daemon_0_args, daemon_0_env, daemon_0_start, daemon_0_stop or the wallet_N equivalents)"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Parse phase fields for a single phase type (daemon or wallet) from flat YAML keys.
 ///
 /// Matches keys like `{prefix}_{N}`, `{prefix}_{N}_args`, etc. against the
-/// provided regex patterns and populates the phases map.
+/// provided regex patterns and populates the phases map. `check_extra_keys`
+/// has already guaranteed every phase number fits in u32.
 fn parse_typed_phases<P: Phase>(
     extra: &BTreeMap<String, serde_yaml::Value>,
     re_path: &Regex,
@@ -492,84 +569,56 @@ fn parse_typed_phases<P: Phase>(
     re_env: &Regex,
     re_start: &Regex,
     re_stop: &Regex,
-) -> BTreeMap<u32, P> {
+) -> Result<BTreeMap<u32, P>, String> {
     let mut phases: BTreeMap<u32, P> = BTreeMap::new();
 
-    // Helper that parses the phase number capture group. The regex only
-    // matches `\d+`, so the only realistic failure is u32 overflow on a
-    // pathological key (e.g. `daemon_99999999999`). Skip with a warning
-    // rather than panic — keeps load resilient to weird user input.
-    let parse_phase_num = |caps: &regex::Captures, key: &str| -> Option<u32> {
-        match caps[1].parse::<u32>() {
-            Ok(n) => Some(n),
-            Err(e) => {
-                log::warn!(
-                    "Ignoring phase key '{}': phase number does not fit in u32 ({})",
-                    key,
-                    e
-                );
-                None
-            }
-        }
+    let phase_num = |caps: &regex::Captures| -> u32 {
+        caps[1]
+            .parse::<u32>()
+            .expect("invariant: checked by check_extra_keys")
     };
 
     for (key, value) in extra {
         if let Some(caps) = re_path.captures(key) {
-            let Some(phase_num) = parse_phase_num(&caps, key) else {
-                continue;
-            };
+            let path = value
+                .as_str()
+                .ok_or_else(|| format!("`{key}` must be a binary name or path (a string)"))?;
             phases
-                .entry(phase_num)
+                .entry(phase_num(&caps))
                 .or_default()
-                .set_path(value.as_str().unwrap_or_default().to_string());
+                .set_path(path.to_string());
         } else if let Some(caps) = re_args.captures(key) {
-            let Some(phase_num) = parse_phase_num(&caps, key) else {
-                continue;
-            };
             if let Some(args) = value.as_sequence() {
                 let args: Vec<String> = args
                     .iter()
                     .filter_map(|v| v.as_str().map(String::from))
                     .collect();
-                phases.entry(phase_num).or_default().set_args(args);
+                phases.entry(phase_num(&caps)).or_default().set_args(args);
             }
         } else if let Some(caps) = re_env.captures(key) {
-            let Some(phase_num) = parse_phase_num(&caps, key) else {
-                continue;
-            };
             if let Some(env_map) = value.as_mapping() {
                 let env: BTreeMap<String, String> = env_map
                     .iter()
                     .filter_map(|(k, v)| Some((k.as_str()?.to_string(), v.as_str()?.to_string())))
                     .collect();
-                phases.entry(phase_num).or_default().set_env(env);
+                phases.entry(phase_num(&caps)).or_default().set_env(env);
             }
         } else if let Some(caps) = re_start.captures(key) {
-            let Some(phase_num) = parse_phase_num(&caps, key) else {
-                continue;
-            };
-            phases
-                .entry(phase_num)
-                .or_default()
-                .set_start(value.as_str().unwrap_or_default().to_string());
+            let start = duration_value(value).map_err(|e| format!("`{key}`: {e}"))?;
+            phases.entry(phase_num(&caps)).or_default().set_start(start);
         } else if let Some(caps) = re_stop.captures(key) {
-            let Some(phase_num) = parse_phase_num(&caps, key) else {
-                continue;
-            };
-            phases
-                .entry(phase_num)
-                .or_default()
-                .set_stop(value.as_str().unwrap_or_default().to_string());
+            let stop = duration_value(value).map_err(|e| format!("`{key}`: {e}"))?;
+            phases.entry(phase_num(&caps)).or_default().set_stop(stop);
         }
     }
 
-    phases
+    Ok(phases)
 }
 
 /// Parse flat phase fields (daemon_0, daemon_0_args, etc.) into structured phases
 fn parse_phase_fields(
     extra: &BTreeMap<String, serde_yaml::Value>,
-) -> (BTreeMap<u32, DaemonPhase>, BTreeMap<u32, WalletPhase>) {
+) -> Result<(BTreeMap<u32, DaemonPhase>, BTreeMap<u32, WalletPhase>), String> {
     let daemon_phases = parse_typed_phases(
         extra,
         &DAEMON_RE,
@@ -577,7 +626,7 @@ fn parse_phase_fields(
         &DAEMON_ENV_RE,
         &DAEMON_START_RE,
         &DAEMON_STOP_RE,
-    );
+    )?;
     let wallet_phases = parse_typed_phases(
         extra,
         &WALLET_RE,
@@ -585,8 +634,8 @@ fn parse_phase_fields(
         &WALLET_ENV_RE,
         &WALLET_START_RE,
         &WALLET_STOP_RE,
-    );
-    (daemon_phases, wallet_phases)
+    )?;
+    Ok((daemon_phases, wallet_phases))
 }
 
 /// Common interface for phase types (DaemonPhase and WalletPhase share identical fields)

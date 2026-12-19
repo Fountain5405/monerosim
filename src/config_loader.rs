@@ -5,19 +5,22 @@ use crate::utils::validation::{
 use color_eyre::eyre::{eyre, WrapErr};
 use color_eyre::Result;
 use log::info;
-use std::fs::File;
 use std::path::Path;
 
 /// Load and parse configuration from a YAML file
 pub fn load_config(config_path: &Path) -> Result<Config> {
     info!("Loading configuration from: {:?}", config_path);
 
-    // Open the configuration file
-    let file = File::open(config_path)
+    let text = std::fs::read_to_string(config_path)
         .wrap_err_with(|| format!("Failed to open config file: {}", config_path.display()))?;
 
+    // A removed key gets its own message; unknown keys are otherwise rejected
+    // by the config structs (`deny_unknown_fields`) with a generic one.
+    reject_removed_keys(&text)
+        .wrap_err_with(|| format!("Invalid configuration in {}", config_path.display()))?;
+
     // Parse the YAML content
-    let config: Config = serde_yaml::from_reader(file)
+    let config: Config = serde_yaml::from_str(&text)
         .wrap_err_with(|| format!("Failed to parse YAML config: {}", config_path.display()))?;
 
     // Log that we're using agent mode
@@ -55,4 +58,26 @@ pub fn load_config(config_path: &Path) -> Result<Config> {
     info!("Configuration validated successfully");
 
     Ok(config)
+}
+
+/// Keys that used to be accepted and have been removed. Each gets an error
+/// that says what to do, not just "unknown field".
+fn reject_removed_keys(text: &str) -> Result<()> {
+    let doc: serde_yaml::Value = match serde_yaml::from_str(text) {
+        Ok(v) => v,
+        // Not parseable as YAML at all: the real parse reports it.
+        Err(_) => return Ok(()),
+    };
+    if doc
+        .get("general")
+        .and_then(|g| g.get("fresh_blockchain"))
+        .is_some()
+    {
+        return Err(eyre!(
+            "general.fresh_blockchain was removed: it never did anything. Every run starts from \
+             an empty chain unless general.mining.chain_snapshot is set (see docs/CHAIN_SNAPSHOT.md). \
+             Delete the key."
+        ));
+    }
+    Ok(())
 }

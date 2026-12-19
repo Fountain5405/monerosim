@@ -283,14 +283,30 @@ def parse_stagger_value(value: Any, count: int, seed: int) -> Tuple[str, Any]:
     return ("none", value)
 
 
+_SCENARIO_KEYS = {'general', 'network', 'agents', 'timing', 'performance'}
+_TIMING_KEYS = {'user_spawn_start', 'bootstrap_end_time', 'md_start_time', 'activity_start_time'}
+
+
 def parse_scenario(yaml_content: str) -> ScenarioConfig:
     """Parse scenario.yaml content into ScenarioConfig."""
     data = monerosim_yaml.load(yaml_content)
 
+    unknown = sorted(set(data) - _SCENARIO_KEYS)
+    if unknown:
+        raise ValueError(
+            f"unknown top-level scenario key(s): {', '.join(unknown)} "
+            f"(expected: {', '.join(sorted(_SCENARIO_KEYS))})"
+        )
     general = data.get('general', {})
     network = data.get('network', {})
     agents_raw = data.get('agents', {})
-    timing_raw = data.get('timing', {})
+    timing_raw = data.get('timing') or {}
+    unknown = sorted(set(timing_raw) - _TIMING_KEYS)
+    if unknown:
+        raise ValueError(
+            f"unknown timing key(s): {', '.join(unknown)} "
+            f"(expected: {', '.join(sorted(_TIMING_KEYS))})"
+        )
 
     # Parse timing overrides
     timing_overrides = TimingOverrides(
@@ -545,6 +561,11 @@ def _expand_agent_groups(scenario: ScenarioConfig, total_nodes: int,
         for key, value in list(props.items()):
             if key.endswith('_stagger'):
                 base_key = key[:-8]  # Remove '_stagger'
+                if base_key not in props:
+                    raise ValueError(
+                        f"agent group '{group.id_pattern}': '{key}' has no matching "
+                        f"'{base_key}' (misspelled?)"
+                    )
                 stagger_fields[base_key] = value
             else:
                 base_fields[key] = value
@@ -722,6 +743,11 @@ def _add_singleton_agents(scenario: ScenarioConfig, agents) -> None:
     u32_time_fields = {'transaction_interval', 'activity_start_time', 'wait_time',
                        'poll_interval'}
     for agent_id, props in scenario.singleton_agents.items():
+        for key in props:
+            if key.endswith('_stagger') and key[:-8] not in props:
+                raise ValueError(
+                    f"agent '{agent_id}': '{key}' has no matching '{key[:-8]}' (misspelled?)"
+                )
         agent_config = {k: v for k, v in props.items() if not k.endswith('_stagger')}
         for key, val in agent_config.items():
             if key in u32_time_fields and isinstance(val, str) and val != 'auto':

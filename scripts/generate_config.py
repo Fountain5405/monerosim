@@ -563,7 +563,8 @@ def generate_config(cfg: GenerationConfig) -> Tuple[Dict[str, Any], Dict[str, An
         ("md_n_recipients", cfg.miner_distributor.n_recipients),
         ("md_out_per_tx", cfg.miner_distributor.out_per_tx),
         ("md_output_amount", cfg.miner_distributor.output_amount),
-        ("md_funding_cycle_interval", cfg.miner_distributor.funding_cycle_interval),
+        # Not an agent field: the miner distributor reads it as an attribute.
+        ("attributes", OrderedDict([("md_funding_cycle_interval", cfg.miner_distributor.funding_cycle_interval)])),
     ])
 
     # Add simulation-monitor

@@ -346,3 +346,52 @@ def test_seed_phase_changes_nothing_else():
     g1.pop('fallback_seeds', None)
     g2.pop('fallback_seeds', None)
     assert g1 == g2
+
+
+# ---------------------------------------------------------------------------
+# GEN-5: typos in a scenario are errors, not silently dropped
+# ---------------------------------------------------------------------------
+def _scenario(agents_yaml, extra_top=""):
+    return (
+        "general:\n  stop_time: 2h\nnetwork:\n  path: gml_processing/test.gml\n"
+        "agents:\n" + agents_yaml + extra_top
+    )
+
+
+def test_stagger_key_without_its_base_key_is_an_error():
+    text = _scenario(
+        "  relay-{001..003}:\n    daemon: monerod\n    start_time: 10m\n"
+        "    start_tme_stagger: 2s\n"
+    )
+    with pytest.raises(ValueError, match="start_tme_stagger.*start_tme"):
+        expand_scenario(parse_scenario(text))
+
+
+def test_stagger_key_with_its_base_key_still_works():
+    text = _scenario(
+        "  relay-{001..003}:\n    daemon: monerod\n    start_time: 10m\n"
+        "    start_time_stagger: 2s\n"
+    )
+    cfg = expand_scenario(parse_scenario(text))
+    assert [cfg["agents"][f"relay-00{i}"]["start_time"] for i in (1, 2, 3)] == ["600s", "602s", "604s"]
+
+
+def test_unknown_timing_key_is_an_error():
+    text = _scenario("  relay-001:\n    daemon: monerod\n", "timing:\n  user_spawn_strat: 1h\n")
+    with pytest.raises(ValueError, match="user_spawn_strat"):
+        parse_scenario(text)
+
+
+def test_known_timing_keys_still_parse():
+    text = _scenario(
+        "  relay-001:\n    daemon: monerod\n",
+        "timing:\n  user_spawn_start: 1h\n  bootstrap_end_time: 2h\n"
+        "  md_start_time: 2h\n  activity_start_time: 3h\n",
+    )
+    assert parse_scenario(text).timing_overrides.user_spawn_start == "1h"
+
+
+def test_unknown_top_level_scenario_key_is_an_error():
+    text = _scenario("  relay-001:\n    daemon: monerod\n", "netwrok:\n  path: x.gml\n")
+    with pytest.raises(ValueError, match="netwrok"):
+        parse_scenario(text)

@@ -5,7 +5,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-use super::agent_config::{AgentConfig, OptionValue};
+use super::agent_config::{
+    deserialize_duration_string, deserialize_duration_string_option, AgentConfig, OptionValue,
+};
 use super::defaults::{
     default_daemon_data_dir, default_difficulty_cache_ttl, default_model_unblocked_syscall_latency,
     default_parallelism, default_shadow_log_level, default_shared_dir, default_simulation_seed,
@@ -82,6 +84,7 @@ pub enum DistributionStrategy {
 /// Values are relative weights (not percentages). If not specified,
 /// regions use their default proportions from the topology.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
 pub struct RegionWeights {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub north_america: Option<u32>,
@@ -108,6 +111,7 @@ pub struct RegionWeights {
 /// before per-agent `topology_node` pins (which always win). Absent = today's
 /// behavior (every honest node keeps its own /24).
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct PrefixSharingConfig {
     /// Fraction of eligible honest daemons to co-locate. Must be in `[0.0, 1.0]`.
     pub fraction: f64,
@@ -123,6 +127,7 @@ pub struct PrefixSharingConfig {
 /// By default, agents are distributed globally across all geographic regions
 /// to simulate a realistic Internet deployment.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Distribution {
     /// The distribution strategy to use
     #[serde(default)]
@@ -147,6 +152,7 @@ impl Default for Distribution {
 
 /// Unified configuration that supports only agent mode
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
     pub general: GeneralConfig,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -158,12 +164,18 @@ pub struct Config {
     /// stanza is for additions, currently just one Shadow-level toggle.
     #[serde(default)]
     pub performance: PerformanceConfig,
+    /// Machine-readable description written by `scripts/generate_config.py`
+    /// for analysis tools. The generator never reads it; it is accepted so
+    /// `deny_unknown_fields` does not reject those files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_yaml::Value>,
 }
 
 /// Shadow / sim-engine performance knobs. All fields default to the
 /// safer / more accurate setting; flip them to trade accuracy for
 /// wall-time speedup when you've decided you don't need the precision.
 #[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct PerformanceConfig {
     /// When true (default), Shadow charges simulated time for every
     /// syscall — even ones that don't actually block in the host
@@ -308,10 +320,10 @@ impl Config {
 
 /// Shared general configuration
 #[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct GeneralConfig {
+    #[serde(deserialize_with = "deserialize_duration_string")]
     pub stop_time: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fresh_blockchain: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub python_venv: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -497,10 +509,13 @@ fn default_hidden_fraction() -> f64 {
 /// offline gaps are drawn from exponential distributions (memoryless turnover)
 /// around the given means, seeded deterministically per node + session index.
 #[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct TurnoverConfig {
     /// Mean ONLINE session length, e.g. "2h". Exponentially distributed.
+    #[serde(deserialize_with = "deserialize_duration_string")]
     pub mean_session: String,
     /// Mean OFFLINE gap between sessions, e.g. "30m". Exponentially distributed.
+    #[serde(deserialize_with = "deserialize_duration_string")]
     pub mean_downtime: String,
     /// Fraction of eligible nodes that cycle (default 1.0 = all). The
     /// complement stays always-on. Selected deterministically by seed.
@@ -508,17 +523,29 @@ pub struct TurnoverConfig {
     pub fraction: f64,
     /// Optional floor on any single session (default 300s) so a restarting
     /// node has time to sync and serve before it leaves again.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_duration_string_option"
+    )]
     pub min_session: Option<String>,
     /// Optional ceiling on any single session (e.g. "6h"). Omit to let the
     /// exponential tail run free (the >6h share then emerges from the mean
     /// rather than being clamped); set it to hard-bound the tail.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_duration_string_option"
+    )]
     pub max_session: Option<String>,
     /// Optional floor on offline gaps (default 30s) — long enough for the
     /// stopped daemon to release its P2P/RPC ports before the next start
     /// (matches the proven phase-gap minimum).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_duration_string_option"
+    )]
     pub min_downtime: Option<String>,
 }
 
@@ -579,6 +606,7 @@ pub enum EmissionHeight {
 
 /// `general.emission` — the block-reward schedule.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
 pub struct EmissionConfig {
     #[serde(default)]
     pub mode: EmissionMode,
@@ -595,6 +623,7 @@ impl EmissionConfig {
 
 /// `general.mining` — how blocks get produced.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct MiningConfig {
     #[serde(default)]
     pub mode: MiningMode,
@@ -673,11 +702,46 @@ impl MiningConfig {
 
 /// Agent definitions - named map of agents
 /// Each key is the agent ID (e.g., "miner_001", "user_001")
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct AgentDefinitions {
     /// Named agents map - agent_id -> AgentConfig
     #[serde(flatten)]
     pub agents: BTreeMap<String, AgentConfig>,
+}
+
+/// Read the agents map entry by entry so that an error inside one agent
+/// (unknown key, bad type) names the agent. A derived `#[serde(flatten)]`
+/// map buffers its values and reports the error at "agents" with no id.
+impl<'de> Deserialize<'de> for AgentDefinitions {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        use serde::de::{Error, MapAccess, Visitor};
+
+        struct AgentsVisitor;
+        impl<'de> Visitor<'de> for AgentsVisitor {
+            type Value = AgentDefinitions;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a mapping of agent id to agent definition")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut agents = BTreeMap::new();
+                while let Some(id) = map.next_key::<String>()? {
+                    let agent: AgentConfig = map
+                        .next_value()
+                        .map_err(|e| A::Error::custom(format!("agent '{id}': {e}")))?;
+                    if agents.insert(id.clone(), agent).is_some() {
+                        return Err(A::Error::custom(format!("agent '{id}' is defined twice")));
+                    }
+                }
+                Ok(AgentDefinitions { agents })
+            }
+        }
+        deserializer.deserialize_map(AgentsVisitor)
+    }
 }
 
 /// Daemon selection strategy for wallet-only agents connecting to remote public nodes
@@ -711,7 +775,7 @@ impl DaemonSelectionStrategy {
 
 /// Daemon configuration supporting local daemon, remote daemon, or no daemon
 #[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum DaemonConfig {
     /// Local daemon - runs monerod on the agent (e.g., "monerod")
     Local(String),
@@ -725,8 +789,12 @@ pub enum DaemonConfig {
     },
 }
 
-/// Network configuration, supporting different topology types
-#[derive(Debug, Serialize, Deserialize, Clone)]
+/// Network configuration, supporting different topology types.
+///
+/// Deserialized by key presence (`path` means GML, `type` means switch), see
+/// the `Deserialize` impl below, so an inner error names its field instead of
+/// "data did not match any variant of untagged enum Network".
+#[derive(Debug, Serialize, Clone)]
 #[serde(untagged)]
 pub enum Network {
     Switch {
@@ -758,12 +826,102 @@ pub enum Network {
     },
 }
 
+impl<'de> Deserialize<'de> for Network {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        use serde::de::{Error, MapAccess, Visitor};
+
+        struct NetworkVisitor;
+        impl<'de> Visitor<'de> for NetworkVisitor {
+            type Value = Network;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a mapping with `path` (GML topology) or `type` (switch)")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Network, A::Error> {
+                let mut path: Option<String> = None;
+                let mut network_type: Option<String> = None;
+                let mut bandwidth: Option<String> = None;
+                let mut latency: Option<String> = None;
+                let mut peer_mode: Option<PeerMode> = None;
+                let mut seed_nodes: Option<Vec<String>> = None;
+                let mut topology: Option<Topology> = None;
+                let mut distribution: Option<Distribution> = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "path" => path = Some(map.next_value()?),
+                        "type" => network_type = Some(map.next_value()?),
+                        "bandwidth" => bandwidth = map.next_value()?,
+                        "latency" => latency = map.next_value()?,
+                        "peer_mode" => peer_mode = map.next_value()?,
+                        "seed_nodes" => seed_nodes = map.next_value()?,
+                        "topology" => topology = map.next_value()?,
+                        "distribution" => distribution = map.next_value()?,
+                        other => {
+                            return Err(A::Error::custom(format!(
+                                "unknown key `{other}` in network; a GML network takes path, \
+                                 peer_mode, seed_nodes, topology, distribution; a switch takes \
+                                 type, bandwidth, latency, peer_mode, seed_nodes, topology"
+                            )))
+                        }
+                    }
+                }
+                match (path, network_type) {
+                    (Some(_), Some(_)) => Err(A::Error::custom(
+                        "set `path` (GML topology) or `type` (switch), not both",
+                    )),
+                    (None, None) => Err(A::Error::custom(
+                        "needs `path` (a GML topology file) or `type` (e.g. 1_gbit_switch)",
+                    )),
+                    (Some(path), None) => {
+                        for (key, set) in [
+                            ("bandwidth", bandwidth.is_some()),
+                            ("latency", latency.is_some()),
+                        ] {
+                            if set {
+                                return Err(A::Error::custom(format!(
+                                    "`{key}` only applies to a switch network (`type`), not a GML `path`"
+                                )));
+                            }
+                        }
+                        Ok(Network::Gml {
+                            path,
+                            peer_mode,
+                            seed_nodes,
+                            topology,
+                            distribution,
+                        })
+                    }
+                    (None, Some(network_type)) => {
+                        if distribution.is_some() {
+                            return Err(A::Error::custom(
+                                "`distribution` only applies to a GML network (`path`), not a switch `type`",
+                            ));
+                        }
+                        Ok(Network::Switch {
+                            network_type,
+                            bandwidth,
+                            latency,
+                            peer_mode,
+                            seed_nodes,
+                            topology,
+                        })
+                    }
+                }
+            }
+        }
+        deserializer.deserialize_map(NetworkVisitor)
+    }
+}
+
 /// Default implementations
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
             stop_time: "1h".to_string(),
-            fresh_blockchain: Some(true),
             python_venv: None,
             log_level: Some("info".to_string()),
             simulation_seed: default_simulation_seed(),
@@ -854,13 +1012,15 @@ mod mining_config_tests {
 
     #[test]
     fn chain_snapshot_accepts_quoted_off_and_auto() {
-        let g: GeneralConfig =
-            serde_yaml::from_str("stop_time: 1h\nmining:\n  mode: native\n  chain_snapshot: \"off\"\n")
-                .unwrap();
+        let g: GeneralConfig = serde_yaml::from_str(
+            "stop_time: 1h\nmining:\n  mode: native\n  chain_snapshot: \"off\"\n",
+        )
+        .unwrap();
         assert_eq!(g.mining.chain_snapshot, "off");
-        let g: GeneralConfig =
-            serde_yaml::from_str("stop_time: 1h\nmining:\n  mode: native\n  chain_snapshot: \"auto\"\n")
-                .unwrap();
+        let g: GeneralConfig = serde_yaml::from_str(
+            "stop_time: 1h\nmining:\n  mode: native\n  chain_snapshot: \"auto\"\n",
+        )
+        .unwrap();
         assert_eq!(g.mining.chain_snapshot, "auto");
     }
 
@@ -868,14 +1028,16 @@ mod mining_config_tests {
     fn chain_snapshot_accepts_yaml_bool_aliases() {
         // `false` == off — this is what scripts/scenario_parser.py's PyYAML
         // round-trip turns an unquoted `off` into.
-        let g: GeneralConfig =
-            serde_yaml::from_str("stop_time: 1h\nmining:\n  mode: native\n  chain_snapshot: false\n")
-                .unwrap();
+        let g: GeneralConfig = serde_yaml::from_str(
+            "stop_time: 1h\nmining:\n  mode: native\n  chain_snapshot: false\n",
+        )
+        .unwrap();
         assert_eq!(g.mining.chain_snapshot, "off");
         // `true` == auto.
-        let g: GeneralConfig =
-            serde_yaml::from_str("stop_time: 1h\nmining:\n  mode: native\n  chain_snapshot: true\n")
-                .unwrap();
+        let g: GeneralConfig = serde_yaml::from_str(
+            "stop_time: 1h\nmining:\n  mode: native\n  chain_snapshot: true\n",
+        )
+        .unwrap();
         assert_eq!(g.mining.chain_snapshot, "auto");
     }
 }
@@ -891,11 +1053,14 @@ mod daemon_stdout_tests {
     }
     #[test]
     fn daemon_stdout_keep_parses() {
-        let g: GeneralConfig = serde_yaml::from_str("stop_time: 1h\ndaemon_stdout: keep\n").unwrap();
+        let g: GeneralConfig =
+            serde_yaml::from_str("stop_time: 1h\ndaemon_stdout: keep\n").unwrap();
         assert_eq!(g.daemon_stdout, DaemonStdout::Keep);
     }
     #[test]
     fn daemon_stdout_rejects_unknown_value() {
-        assert!(serde_yaml::from_str::<GeneralConfig>("stop_time: 1h\ndaemon_stdout: quiet\n").is_err());
+        assert!(
+            serde_yaml::from_str::<GeneralConfig>("stop_time: 1h\ndaemon_stdout: quiet\n").is_err()
+        );
     }
 }

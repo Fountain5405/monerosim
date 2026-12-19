@@ -115,7 +115,6 @@ agents:
     start_time: 20m
     transaction_interval: 123
     activity_start_time: 18000
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-002:
     daemon: monerod
@@ -124,7 +123,6 @@ agents:
     start_time: 1205s
     transaction_interval: 123
     activity_start_time: 18001
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-003:
     daemon: monerod
@@ -133,7 +131,6 @@ agents:
     start_time: 1210s
     transaction_interval: 123
     activity_start_time: 18002
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-004:
     daemon: monerod
@@ -142,7 +139,6 @@ agents:
     start_time: 1215s
     transaction_interval: 123
     activity_start_time: 18003
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-005:
     daemon: monerod
@@ -151,7 +147,6 @@ agents:
     start_time: 1220s
     transaction_interval: 123
     activity_start_time: 18004
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-006:
     daemon: monerod
@@ -160,7 +155,6 @@ agents:
     start_time: 40m
     transaction_interval: 123
     activity_start_time: 18005
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-007:
     daemon: monerod
@@ -169,7 +163,6 @@ agents:
     start_time: 2405s
     transaction_interval: 123
     activity_start_time: 18006
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-008:
     daemon: monerod
@@ -178,7 +171,6 @@ agents:
     start_time: 2410s
     transaction_interval: 123
     activity_start_time: 18007
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-009:
     daemon: monerod
@@ -187,7 +179,6 @@ agents:
     start_time: 2415s
     transaction_interval: 123
     activity_start_time: 18008
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-010:
     daemon: monerod
@@ -196,7 +187,6 @@ agents:
     start_time: 2420s
     transaction_interval: 123
     activity_start_time: 18009
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-011:
     daemon: monerod
@@ -205,7 +195,6 @@ agents:
     start_time: 2425s
     transaction_interval: 123
     activity_start_time: 18010
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-012:
     daemon: monerod
@@ -214,7 +203,6 @@ agents:
     start_time: 2430s
     transaction_interval: 123
     activity_start_time: 18011
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-013:
     daemon: monerod
@@ -223,7 +211,6 @@ agents:
     start_time: 2435s
     transaction_interval: 123
     activity_start_time: 18012
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-014:
     daemon: monerod
@@ -232,7 +219,6 @@ agents:
     start_time: 2440s
     transaction_interval: 123
     activity_start_time: 18013
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-015:
     daemon: monerod
@@ -241,7 +227,6 @@ agents:
     start_time: 2445s
     transaction_interval: 123
     activity_start_time: 18014
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-016:
     daemon: monerod
@@ -250,7 +235,6 @@ agents:
     start_time: 1h
     transaction_interval: 123
     activity_start_time: 18015
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-017:
     daemon: monerod
@@ -259,7 +243,6 @@ agents:
     start_time: 3605s
     transaction_interval: 123
     activity_start_time: 18016
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-018:
     daemon: monerod
@@ -268,7 +251,6 @@ agents:
     start_time: 3610s
     transaction_interval: 123
     activity_start_time: 18017
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-019:
     daemon: monerod
@@ -277,7 +259,6 @@ agents:
     start_time: 3615s
     transaction_interval: 123
     activity_start_time: 18018
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-020:
     daemon: monerod
@@ -286,7 +267,6 @@ agents:
     start_time: 3620s
     transaction_interval: 123
     activity_start_time: 18019
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-021:
     daemon: monerod
@@ -295,7 +275,6 @@ agents:
     start_time: 3625s
     transaction_interval: 123
     activity_start_time: 18020
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-022:
     daemon: monerod
@@ -304,7 +283,6 @@ agents:
     start_time: 3630s
     transaction_interval: 123
     activity_start_time: 18021
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-023:
     daemon: monerod
@@ -313,7 +291,6 @@ agents:
     start_time: 3635s
     transaction_interval: 123
     activity_start_time: 18022
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-024:
     daemon: monerod
@@ -322,7 +299,6 @@ agents:
     start_time: 3640s
     transaction_interval: 123
     activity_start_time: 18023
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-025:
     daemon: monerod
@@ -331,7 +307,6 @@ agents:
     start_time: 3645s
     transaction_interval: 123
     activity_start_time: 18024
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-026:
     daemon: monerod
@@ -340,7 +315,6 @@ agents:
     start_time: 3650s
     transaction_interval: 123
     activity_start_time: 18025
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-027:
     daemon: monerod
@@ -349,7 +323,6 @@ agents:
     start_time: 3655s
     transaction_interval: 123
     activity_start_time: 18026
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-028:
     daemon: monerod
@@ -358,7 +331,6 @@ agents:
     start_time: 61m
     transaction_interval: 123
     activity_start_time: 18027
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-029:
     daemon: monerod
@@ -367,7 +339,6 @@ agents:
     start_time: 3665s
     transaction_interval: 123
     activity_start_time: 18028
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-030:
     daemon: monerod
@@ -376,7 +347,6 @@ agents:
     start_time: 3670s
     transaction_interval: 123
     activity_start_time: 18029
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-031:
     daemon: monerod
@@ -385,7 +355,6 @@ agents:
     start_time: 3675s
     transaction_interval: 123
     activity_start_time: 18030
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-032:
     daemon: monerod
@@ -394,7 +363,6 @@ agents:
     start_time: 3680s
     transaction_interval: 123
     activity_start_time: 18031
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-033:
     daemon: monerod
@@ -403,7 +371,6 @@ agents:
     start_time: 3685s
     transaction_interval: 123
     activity_start_time: 18032
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-034:
     daemon: monerod
@@ -412,7 +379,6 @@ agents:
     start_time: 3690s
     transaction_interval: 123
     activity_start_time: 18033
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-035:
     daemon: monerod
@@ -421,7 +387,6 @@ agents:
     start_time: 3695s
     transaction_interval: 123
     activity_start_time: 18034
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-036:
     daemon: monerod
@@ -430,7 +395,6 @@ agents:
     start_time: 80m
     transaction_interval: 123
     activity_start_time: 18035
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-037:
     daemon: monerod
@@ -439,7 +403,6 @@ agents:
     start_time: 4805s
     transaction_interval: 123
     activity_start_time: 18036
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-038:
     daemon: monerod
@@ -448,7 +411,6 @@ agents:
     start_time: 4810s
     transaction_interval: 123
     activity_start_time: 18037
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-039:
     daemon: monerod
@@ -457,7 +419,6 @@ agents:
     start_time: 4815s
     transaction_interval: 123
     activity_start_time: 18038
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-040:
     daemon: monerod
@@ -466,7 +427,6 @@ agents:
     start_time: 4820s
     transaction_interval: 123
     activity_start_time: 18039
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-041:
     daemon: monerod
@@ -475,7 +435,6 @@ agents:
     start_time: 4825s
     transaction_interval: 123
     activity_start_time: 18040
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-042:
     daemon: monerod
@@ -484,7 +443,6 @@ agents:
     start_time: 4830s
     transaction_interval: 123
     activity_start_time: 18041
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-043:
     daemon: monerod
@@ -493,7 +451,6 @@ agents:
     start_time: 4835s
     transaction_interval: 123
     activity_start_time: 18042
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-044:
     daemon: monerod
@@ -502,7 +459,6 @@ agents:
     start_time: 4840s
     transaction_interval: 123
     activity_start_time: 18043
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-045:
     daemon: monerod
@@ -511,7 +467,6 @@ agents:
     start_time: 4845s
     transaction_interval: 123
     activity_start_time: 18044
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-046:
     daemon: monerod
@@ -520,7 +475,6 @@ agents:
     start_time: 4850s
     transaction_interval: 123
     activity_start_time: 18045
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-047:
     daemon: monerod
@@ -529,7 +483,6 @@ agents:
     start_time: 4855s
     transaction_interval: 123
     activity_start_time: 18046
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-048:
     daemon: monerod
@@ -538,7 +491,6 @@ agents:
     start_time: 81m
     transaction_interval: 123
     activity_start_time: 18047
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-049:
     daemon: monerod
@@ -547,7 +499,6 @@ agents:
     start_time: 4865s
     transaction_interval: 123
     activity_start_time: 18048
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-050:
     daemon: monerod
@@ -556,7 +507,6 @@ agents:
     start_time: 4870s
     transaction_interval: 123
     activity_start_time: 18049
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-051:
     daemon: monerod
@@ -565,7 +515,6 @@ agents:
     start_time: 4875s
     transaction_interval: 123
     activity_start_time: 18050
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-052:
     daemon: monerod
@@ -574,7 +523,6 @@ agents:
     start_time: 4880s
     transaction_interval: 123
     activity_start_time: 18051
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-053:
     daemon: monerod
@@ -583,7 +531,6 @@ agents:
     start_time: 4885s
     transaction_interval: 123
     activity_start_time: 18052
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-054:
     daemon: monerod
@@ -592,7 +539,6 @@ agents:
     start_time: 4890s
     transaction_interval: 123
     activity_start_time: 18053
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-055:
     daemon: monerod
@@ -601,7 +547,6 @@ agents:
     start_time: 4895s
     transaction_interval: 123
     activity_start_time: 18054
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-056:
     daemon: monerod
@@ -610,7 +555,6 @@ agents:
     start_time: 4900s
     transaction_interval: 123
     activity_start_time: 18055
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-057:
     daemon: monerod
@@ -619,7 +563,6 @@ agents:
     start_time: 4905s
     transaction_interval: 123
     activity_start_time: 18056
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-058:
     daemon: monerod
@@ -628,7 +571,6 @@ agents:
     start_time: 4910s
     transaction_interval: 123
     activity_start_time: 18057
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-059:
     daemon: monerod
@@ -637,7 +579,6 @@ agents:
     start_time: 4915s
     transaction_interval: 123
     activity_start_time: 18058
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-060:
     daemon: monerod
@@ -646,7 +587,6 @@ agents:
     start_time: 82m
     transaction_interval: 123
     activity_start_time: 18059
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-061:
     daemon: monerod
@@ -655,7 +595,6 @@ agents:
     start_time: 4925s
     transaction_interval: 123
     activity_start_time: 18060
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-062:
     daemon: monerod
@@ -664,7 +603,6 @@ agents:
     start_time: 4930s
     transaction_interval: 123
     activity_start_time: 18061
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-063:
     daemon: monerod
@@ -673,7 +611,6 @@ agents:
     start_time: 4935s
     transaction_interval: 123
     activity_start_time: 18062
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-064:
     daemon: monerod
@@ -682,7 +619,6 @@ agents:
     start_time: 4940s
     transaction_interval: 123
     activity_start_time: 18063
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-065:
     daemon: monerod
@@ -691,7 +627,6 @@ agents:
     start_time: 4945s
     transaction_interval: 123
     activity_start_time: 18064
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-066:
     daemon: monerod
@@ -700,7 +635,6 @@ agents:
     start_time: 4950s
     transaction_interval: 123
     activity_start_time: 18065
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-067:
     daemon: monerod
@@ -709,7 +643,6 @@ agents:
     start_time: 4955s
     transaction_interval: 123
     activity_start_time: 18066
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-068:
     daemon: monerod
@@ -718,7 +651,6 @@ agents:
     start_time: 4960s
     transaction_interval: 123
     activity_start_time: 18067
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-069:
     daemon: monerod
@@ -727,7 +659,6 @@ agents:
     start_time: 4965s
     transaction_interval: 123
     activity_start_time: 18068
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-070:
     daemon: monerod
@@ -736,7 +667,6 @@ agents:
     start_time: 4970s
     transaction_interval: 123
     activity_start_time: 18069
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-071:
     daemon: monerod
@@ -745,7 +675,6 @@ agents:
     start_time: 4975s
     transaction_interval: 123
     activity_start_time: 18070
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-072:
     daemon: monerod
@@ -754,7 +683,6 @@ agents:
     start_time: 83m
     transaction_interval: 123
     activity_start_time: 18071
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-073:
     daemon: monerod
@@ -763,7 +691,6 @@ agents:
     start_time: 4985s
     transaction_interval: 123
     activity_start_time: 18072
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-074:
     daemon: monerod
@@ -772,7 +699,6 @@ agents:
     start_time: 4990s
     transaction_interval: 123
     activity_start_time: 18073
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-075:
     daemon: monerod
@@ -781,7 +707,6 @@ agents:
     start_time: 4995s
     transaction_interval: 123
     activity_start_time: 18074
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-076:
     daemon: monerod
@@ -790,7 +715,6 @@ agents:
     start_time: 100m
     transaction_interval: 123
     activity_start_time: 18075
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-077:
     daemon: monerod
@@ -799,7 +723,6 @@ agents:
     start_time: 6005s
     transaction_interval: 123
     activity_start_time: 18076
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-078:
     daemon: monerod
@@ -808,7 +731,6 @@ agents:
     start_time: 6010s
     transaction_interval: 123
     activity_start_time: 18077
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-079:
     daemon: monerod
@@ -817,7 +739,6 @@ agents:
     start_time: 6015s
     transaction_interval: 123
     activity_start_time: 18078
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-080:
     daemon: monerod
@@ -826,7 +747,6 @@ agents:
     start_time: 6020s
     transaction_interval: 123
     activity_start_time: 18079
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-081:
     daemon: monerod
@@ -835,7 +755,6 @@ agents:
     start_time: 6025s
     transaction_interval: 123
     activity_start_time: 18080
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-082:
     daemon: monerod
@@ -844,7 +763,6 @@ agents:
     start_time: 6030s
     transaction_interval: 123
     activity_start_time: 18081
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-083:
     daemon: monerod
@@ -853,7 +771,6 @@ agents:
     start_time: 6035s
     transaction_interval: 123
     activity_start_time: 18082
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-084:
     daemon: monerod
@@ -862,7 +779,6 @@ agents:
     start_time: 6040s
     transaction_interval: 123
     activity_start_time: 18083
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-085:
     daemon: monerod
@@ -871,7 +787,6 @@ agents:
     start_time: 6045s
     transaction_interval: 123
     activity_start_time: 18084
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-086:
     daemon: monerod
@@ -880,7 +795,6 @@ agents:
     start_time: 6050s
     transaction_interval: 123
     activity_start_time: 18085
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-087:
     daemon: monerod
@@ -889,7 +803,6 @@ agents:
     start_time: 6055s
     transaction_interval: 123
     activity_start_time: 18086
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-088:
     daemon: monerod
@@ -898,7 +811,6 @@ agents:
     start_time: 101m
     transaction_interval: 123
     activity_start_time: 18087
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-089:
     daemon: monerod
@@ -907,7 +819,6 @@ agents:
     start_time: 6065s
     transaction_interval: 123
     activity_start_time: 18088
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-090:
     daemon: monerod
@@ -916,7 +827,6 @@ agents:
     start_time: 6070s
     transaction_interval: 123
     activity_start_time: 18089
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-091:
     daemon: monerod
@@ -925,7 +835,6 @@ agents:
     start_time: 6075s
     transaction_interval: 123
     activity_start_time: 18090
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-092:
     daemon: monerod
@@ -934,7 +843,6 @@ agents:
     start_time: 6080s
     transaction_interval: 123
     activity_start_time: 18091
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-093:
     daemon: monerod
@@ -943,7 +851,6 @@ agents:
     start_time: 6085s
     transaction_interval: 123
     activity_start_time: 18092
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-094:
     daemon: monerod
@@ -952,7 +859,6 @@ agents:
     start_time: 6090s
     transaction_interval: 123
     activity_start_time: 18093
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-095:
     daemon: monerod
@@ -961,7 +867,6 @@ agents:
     start_time: 6095s
     transaction_interval: 123
     activity_start_time: 18094
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-096:
     daemon: monerod
@@ -970,7 +875,6 @@ agents:
     start_time: 6100s
     transaction_interval: 123
     activity_start_time: 18095
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-097:
     daemon: monerod
@@ -979,7 +883,6 @@ agents:
     start_time: 6105s
     transaction_interval: 123
     activity_start_time: 18096
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-098:
     daemon: monerod
@@ -988,7 +891,6 @@ agents:
     start_time: 6110s
     transaction_interval: 123
     activity_start_time: 18097
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-099:
     daemon: monerod
@@ -997,7 +899,6 @@ agents:
     start_time: 6115s
     transaction_interval: 123
     activity_start_time: 18098
-    tx_send_probability: 0.75
     can_receive_distributions: true
   user-100:
     daemon: monerod
@@ -1006,7 +907,6 @@ agents:
     start_time: 102m
     transaction_interval: 123
     activity_start_time: 18099
-    tx_send_probability: 0.75
     can_receive_distributions: true
   miner-distributor:
     script: agents.miner_distributor
@@ -1016,7 +916,6 @@ agents:
     md_n_recipients: 8
     md_out_per_tx: 2
     md_output_amount: 5.0
-    md_funding_cycle_interval: 5m
   simulation-monitor:
     script: agents.simulation_monitor
     poll_interval: 300

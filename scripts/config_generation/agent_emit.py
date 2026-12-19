@@ -63,7 +63,7 @@ def generate_user_agent(start_offset_s: int, tx_interval: int = 60, activity_sta
         ("start_time", format_time_offset(start_offset_s)),
         ("transaction_interval", tx_interval),
         ("activity_start_time", activity_start_time),
-        ("tx_send_probability", tx_send_probability),
+        ("attributes", OrderedDict([("tx_send_probability", str(tx_send_probability))])),
         ("can_receive_distributions", True),
     ])
 
@@ -85,7 +85,7 @@ def generate_user_agent_phased(
         ("start_time", format_time_offset(start_offset_s)),
         ("transaction_interval", tx_interval),
         ("activity_start_time", activity_start_time),
-        ("tx_send_probability", tx_send_probability),
+        ("attributes", OrderedDict([("tx_send_probability", str(tx_send_probability))])),
         ("can_receive_distributions", True),
         ("daemon_0", daemon_v1),
         ("daemon_0_start", format_time_offset(start_offset_s)),
