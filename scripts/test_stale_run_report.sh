@@ -6,6 +6,7 @@
 #   - run_sim.sh gone, Shadow alive         -> still running, --finish (not --delete)
 #   - both gone, Shadow had been launched   -> never archived, --finish
 #   - gone before Shadow was launched       -> sweep_stale_runs.sh
+#   - ended with --no-archive (.no_archive) -> kept by --no-archive, sweep
 #   - .keep written by --no-clean           -> kept by --no-clean
 #   - .keep written after a failed archive  -> kept because archiving failed
 #
@@ -29,13 +30,15 @@ keepline=$(grep -m1 -o 'echo "kept after failed archive[^>]*' "$RUN_SIM")
 [[ -n "$keepline" ]] || { echo "FAIL cannot find the failed-archive .keep line in $RUN_SIM"; exit 1; }
 
 RUN_TMP_ROOT="$T"; RUN_TMP_DIR="$T/monerosim-me"
-mkdir -p "$T"/monerosim-{me,concurrent,detached,unarchived,prelaunch,noclean,archfail}
+mkdir -p "$T"/monerosim-{me,concurrent,detached,unarchived,prelaunch,noclean,archfail,noarchive}
 setsid sleep 600 & STANDIN=$!
 write_owner_pid "$T/monerosim-concurrent/.owner_pid"
-for d in detached unarchived prelaunch noclean archfail; do echo "999999 1" > "$T/monerosim-$d/.owner_pid"; done
+for d in detached unarchived prelaunch noclean archfail noarchive; do echo "999999 1" > "$T/monerosim-$d/.owner_pid"; done
 write_pid_file "$T/monerosim-detached/.shadow_pid" "$STANDIN"
 echo "999998 1" > "$T/monerosim-unarchived/.shadow_pid"
 echo "kept by --no-clean: run x, 2026-01-01T00:00:00Z" > "$T/monerosim-noclean/.keep"
+# As end_of_run leaves a --no-archive run's namespace: shared/ kept, no .shadow_pid.
+echo "kept by --no-archive: run x, 2026-01-01T00:00:00Z" > "$T/monerosim-noarchive/.no_archive"
 failed_steps=("daemon logs"); RUN_ID=x
 eval "$keepline" > "$T/monerosim-archfail/.keep"
 
@@ -57,6 +60,9 @@ expect "unarchived: never archived" "$(line unarchived)" "never archived"
 expect "unarchived: names --finish" "$(after unarchived)" "run_sim.sh --finish"
 reject "unarchived: does not suggest deleting" "$(after unarchived)" "--delete"
 expect "died before launch: sweep" "$(after prelaunch)" "sweep_stale_runs.sh"
+expect "--no-archive: says so" "$(line noarchive)" "kept by --no-archive"
+reject "--no-archive: not called never archived" "$(line noarchive)$(after noarchive)" "never archived\|--finish\|failed before"
+expect "--no-archive: sweep reclaims it" "$(after noarchive)" "sweep_stale_runs.sh"
 expect "--no-clean keep" "$(line noclean)" "kept by --no-clean"
 expect "failed-archive keep" "$(line archfail)" "kept because archiving failed"
 reject "failed-archive keep is not called --no-clean" "$(line archfail)" "no-clean"

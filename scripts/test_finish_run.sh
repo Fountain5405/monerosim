@@ -121,6 +121,21 @@ grep -q "Exit code: *-1" <<<"$out" && pass "exit code recorded as -1" || fail "e
 check "daemon log archived" [ -n "$(find "$RUN/daemon_logs" -name 'bitmonero.log*' 2>/dev/null)" ]
 check "namespace removed" [ ! -e "$NS" ]
 
+echo "== a --no-archive run: namespace kept and marked, a second --finish says why there is nothing to do"
+mk_run 20260101_000250_noarch
+standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"; cp "$RUN/.shadow_pid" "$NS/.shadow_pid"
+kill "$STANDIN"; wait "$STANDIN" 2>/dev/null; STANDIN=""
+printf 'Finished simulation\n** Shadow completed successfully\n' > "$RUN/shadow_run.log"
+sed -i 's|^MONEROSIM_NO_ARCHIVE=.*|MONEROSIM_NO_ARCHIVE="true"|' "$RUN/shadow_output/run_env.sh"
+out=$(timeout 120 bash "$RUN_SIM" --finish "$RUN" 2>&1); rc=$?
+check "exits 0 (rc=$rc)" [ "$rc" -eq 0 ]
+check "namespace kept (shared/)" [ -d "$NS/shared" ]
+check "the namespace's .shadow_pid is removed with the run dir's" [ ! -e "$NS/.shadow_pid" ]
+check "namespace marked kept by --no-archive" grep -q "kept by --no-archive" "$NS/.no_archive"
+refuses "--finish on an ended --no-archive run" 1 "ended with --no-archive" --finish "$RUN"
+out=$(timeout 60 bash "$RUN_SIM" --finish "$RUN" 2>&1)
+grep -q "sweep_stale_runs.sh\|rm -rf" <<<"$out" && pass "says what to do with the namespace" || fail "no advice: $(tail -3 <<<"$out")"
+
 echo "== daemon data dir gone: refuses, writes no summary"
 mk_run 20260101_000300_nodata
 standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"

@@ -1404,6 +1404,10 @@ build_and_generate() {
         elif run_dir_is_live "${stale%/}"; then
             log_warn "Leaving ${stale} (its Shadow is still running, its run_sim.sh, pid $opid, is gone)"
             log_warn "  Archive it when Shadow exits with: ./run_sim.sh --finish <run_dir>   (run ${stale_id})"
+        elif [[ -f "${stale}.no_archive" ]]; then
+            stale_size=$(du -sh "$stale" 2>/dev/null | cut -f1 || true)
+            log_info "Leaving ${stale} (${stale_size:-?}; kept by --no-archive: the run ended, its shared/ is still inside)"
+            log_info "  Reclaim with: scripts/sweep_stale_runs.sh --delete   (lists first without --delete)"
         elif [[ -f "${stale}.shadow_pid" ]]; then
             stale_size=$(du -sh "$stale" 2>/dev/null | cut -f1 || true)
             log_warn "Leaving ${stale} (${stale_size:-?}; run_sim.sh, pid $opid, and Shadow are gone — never archived, raw daemon logs + shared/ still inside)"
@@ -2921,6 +2925,11 @@ end_of_run() {
             fi
         fi
         cleanup_tmp_monero  # internally respects --no-clean
+        # The namespace stays (shared/). Mark why, so the next launch does not
+        # report an ended run as "never archived".
+        if [[ -n "$RUN_TMP_DIR" && -d "$RUN_TMP_DIR" ]]; then
+            echo "kept by --no-archive: run $RUN_ID, $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RUN_TMP_DIR/.no_archive" || true
+        fi
     else
         archive_results
     fi
@@ -2928,6 +2937,7 @@ end_of_run() {
 
     # The run is over: --finish has nothing left to do here.
     rm -f "$RUN_DIR/.shadow_pid"
+    [[ -z "$RUN_TMP_DIR" ]] || rm -f "$RUN_TMP_DIR/.shadow_pid"
     finish_unmount_ramdisk
 
     # Propagate simulation failure to the caller. run_sim.sh previously warned
@@ -2959,6 +2969,16 @@ finish_run() {
     fi
     if [[ -f "$dir/summary.txt" ]]; then
         log_err "--finish: $dir is already archived (summary.txt exists)."
+        exit 1
+    fi
+    if [[ ! -f "$dir/.shadow_pid" ]] && grep -q '^MONEROSIM_NO_ARCHIVE="true"' "$env_file" 2>/dev/null; then
+        # end_of_run removed .shadow_pid: the run ended, and --no-archive kept nothing to archive.
+        line=$(grep -oPm1 '^MONEROSIM_RUN_TMP_DIR="\K[^"]+' "$env_file" || true)
+        log_err "--finish: this run already ended with --no-archive: there is nothing to finish."
+        if [[ -n "$line" && -d "$line" ]]; then
+            log_err "  Its /tmp namespace $line (shared/) was kept on purpose. Remove it with"
+            log_err "  scripts/sweep_stale_runs.sh --delete (lists first without --delete), or rm -rf it."
+        fi
         exit 1
     fi
     if [[ ! -f "$dir/.shadow_pid" ]]; then
