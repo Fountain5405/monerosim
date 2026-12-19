@@ -250,3 +250,23 @@ fn both_network_shapes_still_parse() {
     let c = load(y).unwrap();
     assert!(matches!(c.network, Some(Network::Gml { .. })));
 }
+
+// ------------------------------------- F4: processes that start after the stop
+
+#[test]
+fn a_process_starting_after_the_stop_fails_generation() {
+    // miner-distributor's wait_time (4200 s) is past stop_time (1 h): the
+    // agent has no start_time of its own, so only the generated process shows it.
+    let agents = format!(
+        "{RELAY}  miner-distributor:\n    script: agents.miner_distributor\n    wait_time: 4200\n"
+    );
+    let (r, _) = generate(&doc("", &agents));
+    let e = r.expect_err("the distributor would start after the stop");
+    assert!(
+        e.contains("miner-distributor") && e.contains("4200") && e.contains("3600"),
+        "{e}"
+    );
+    // With wait_time inside the run it generates.
+    let ok = agents.replace("4200", "3000");
+    generate(&doc("", &ok)).0.expect("wait_time 3000 s < 1 h");
+}

@@ -407,6 +407,41 @@ export PATH="$PATH:{}/.monerosim/bin"
     Ok(())
 }
 
+/// Fail if any process of any host starts at or after `stop_secs`. Shadow
+/// rejects such a config at startup ("Process start time ... must be earlier
+/// than the simulation stop time"); this names the host and process instead.
+fn check_process_start_times(
+    hosts: &BTreeMap<String, ShadowHost>,
+    stop_secs: u64,
+) -> color_eyre::eyre::Result<()> {
+    for (host, h) in hosts {
+        for p in &h.processes {
+            let start = parse_duration_to_seconds(&p.start_time).map_err(|e| {
+                color_eyre::eyre::eyre!(
+                    "Host '{}': process {} has an invalid start_time '{}': {}",
+                    host,
+                    p.path,
+                    p.start_time,
+                    e
+                )
+            })?;
+            if start >= stop_secs {
+                return Err(color_eyre::eyre::eyre!(
+                    "Host '{}': process {} would start at {} ({} s), at or after \
+                     general.stop_time ({} s); Shadow rejects that. Lower its \
+                     start time (for miner-distributor, wait_time) or raise stop_time.",
+                    host,
+                    p.path,
+                    p.start_time,
+                    start,
+                    stop_secs
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Build the agent registry by joining the (already populated) `hosts` map
 /// with the effective agent definitions. Reads each agent's IP from the host
 /// entry rather than re-allocating, so the registry agrees with what Shadow
@@ -1145,6 +1180,10 @@ pub fn generate_agent_shadow_config(
             e
         )
     })?;
+
+    // Shadow rejects a process that starts at or after the stop time, but only
+    // when it loads the config. Catch it here, naming the process.
+    check_process_start_times(&hosts, stop_time_seconds)?;
 
     // A configured switch bandwidth is a property of the switch, so every
     // host on it gets it, whatever emitted the host.
