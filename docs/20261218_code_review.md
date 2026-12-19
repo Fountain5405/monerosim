@@ -43,6 +43,21 @@ do nothing (GEN-7, AGT-3).
 - `analyze_success_criteria.py`, `analyze_network_connectivity.py` and `compare_determinism.py`
   (MEAS-4, MEAS-5, MEAS-11): repair, in batch 2.
 
+## Owner decisions (2026-12-19)
+
+- `general.fresh_blockchain`: removed. A config that still sets it gets an error saying so.
+- `python_venv`: made to work, so an agent that needs its own Python environment can have one.
+  `general.python_venv` covers every Python process the generator launches; an agent's own
+  `python_venv` overrides it (the per-agent key was the main session's call).
+- GEN-7 design, the main session's calls, open to revision:
+  - Hardcoded gives each daemon `--add-exclusive-node` for its template neighbours, on both ends.
+  - Hybrid is Dynamic's wiring plus the template as `--add-priority-node` links.
+  - Dag is a binary tree.
+  - `seed_nodes` takes agent ids.
+  - Switch `bandwidth`/`latency` become a one-node GML graph.
+- `hidden_fraction` keeps its documented meaning: a fraction of the pool, independent of
+  `reachable_fraction`. Hidden nodes come from the firewalled ones first.
+
 ## Fix batches and status
 
 Severity: P0 silently wrong results or data loss; P1 breaks a run or a documented feature; P2
@@ -82,7 +97,7 @@ shell tests and a quickstart smoke run (19/19, run 20261218_214721_quickstart).
 | TD-11 | Smoke baselines would pass a 40% regression | P2 | fixed 514fa32d |
 | AGT-7 | Monitor asks for a block past the tip every cycle; its reference daemon never changes | P2 | fixed 71a99f1b |
 | AGT-10 | Monitor status fields mean something other than their labels | P2 | fixed 71a99f1b, 21b9ba44 |
-| MEAS-13 | summary.txt "final" figures up to one poll interval stale | P3 | labels fixed 21b9ba44; final poll moved to batch 3 (GEN-15) |
+| MEAS-13 | summary.txt "final" figures up to one poll interval stale | P3 | fixed 21b9ba44 (labels), 433a356d (a final poll just before the stop) |
 | MEAS-14 | Comparison and check tools succeed on degenerate input | P3 | fixed 16017eb0, d6e271aa |
 
 Batch 2 merged to main on 2026-12-18 after cargo test (247 passed), pytest (1448 passed, now including
@@ -93,20 +108,47 @@ block attribution working (178 blocks), 15/15 nodes online and no failed block f
 
 | ID | Finding | Sev | Status |
 |---|---|---|---|
-| GEN-1 | `distribution.strategy: Weighted` assigns regions in agent-id order: role and geography confounded | P0 | open |
-| GEN-3 | `enable_dns_server` unset gives miners `--disable-seed-nodes`, which monerod rejects | P1 | open |
-| GEN-4 | Wallet-only agents counted in the cuprate, turnover and reachability pools | P1 | open |
-| GEN-5 | Unknown and misspelled config keys silently ignored at every level (also TD-1) | P1 | open |
-| GEN-6 | monero-wallet-rpc gets no `--log-file`: every run's wallets log into ~/.monerosim/bin/ | P2 | open |
-| GEN-7 | Peer modes, topology shapes, `seed_nodes`, switch bandwidth/latency do nothing or the wrong thing (make them work) | P2 | open |
-| GEN-8 | Switch-network IPs depend on the agent-id prefix; other names collapse into one /24 | P2 | open |
-| GEN-9 | GMLs over 1,200 nodes: a third of hosts share a /16 with a host in another AS | P2 | open |
-| GEN-10 | Small GMLs (under 8 nodes, and 9, 11, 15, 22) place agents on node ids that do not exist | P2 | open |
-| GEN-11 | Invalid inputs accepted and mis-generated, or rejected with errors that name nothing | P2 | open |
-| GEN-12 | Agent attributes written unquoted into the bash wrapper scripts | P2 | open |
-| GEN-13 | `native_preemption` auto rule applies only to scenario expansion (also TD-3) | P2 | open |
-| RUN-10 | Python helpers read configs as YAML 1.1, the generator as YAML 1.2 (`off` becomes false) | P2 | open |
-| GEN-15 | Dead plumbing (`--stop-time`, unused parameters, a validation message with no effect); pass the stop time to the monitor so it polls once more before the end (rest of MEAS-13) | P3 | open |
+| GEN-1 | `distribution.strategy: Weighted` assigns regions in agent-id order: role and geography confounded | P0 | fixed b5923dae |
+| GEN-3 | `enable_dns_server` unset gives miners `--disable-seed-nodes`, which monerod rejects | P1 | fixed 85a17712 |
+| GEN-4 | Wallet-only agents counted in the cuprate, turnover and reachability pools | P1 | fixed ef2fd002, 026437ae |
+| GEN-5 | Unknown and misspelled config keys silently ignored at every level (also TD-1) | P1 | fixed a4e3acde (`fresh_blockchain` removed) |
+| GEN-6 | monero-wallet-rpc gets no `--log-file`: every run's wallets log into ~/.monerosim/bin/ | P2 | fixed 54fa89b0 |
+| GEN-7 | Peer modes, topology shapes, `seed_nodes`, switch bandwidth/latency do nothing or the wrong thing (make them work) | P2 | fixed 86203bc7, 39410123, 23c5625e, 8c20c895, 586ff9b7; five configs checked in simulation |
+| GEN-8 | Switch-network IPs depend on the agent-id prefix; other names collapse into one /24 | P2 | fixed 515e6db9 |
+| GEN-9 | GMLs over 1,200 nodes: a third of hosts share a /16 with a host in another AS | P2 | fixed 7e88947b |
+| GEN-10 | Small GMLs (under 8 nodes, and 9, 11, 15, 22) place agents on node ids that do not exist | P2 | fixed 31e9418c |
+| GEN-11 | Invalid inputs accepted and mis-generated, or rejected with errors that name nothing | P2 | fixed e0f2daf5, 09607f60, b30881c6, 381d3638 |
+| GEN-12 | Agent attributes written unquoted into the bash wrapper scripts | P2 | fixed 09e5df33 |
+| GEN-13 | `native_preemption` auto rule applies only to scenario expansion (also TD-3) | P2 | fixed adca4805 |
+| RUN-10 | Python helpers read configs as YAML 1.1, the generator as YAML 1.2 (`off` becomes false) | P2 | Python side fixed 29672301, 7f4eee39 (one YAML 1.2 loader); dropping run_sim.sh's YAML rewrites is batch 4 |
+| GEN-15 | Dead plumbing (`--stop-time`, unused parameters, a validation message with no effect); pass the stop time to the monitor so it polls once more before the end (rest of MEAS-13) | P3 | fixed dac2452c, 433a356d, 2b759263, c52a4e29, 10f13e99 |
+
+Batch 3 merged to main on 2026-12-19. Checks before the merge:
+- cargo test: 357 passed.
+- pytest: 1477 passed.
+- The 11 hermetic shell tests passed.
+- Quickstart smoke: 20/20, run 20261219_051554_quickstart. The monitor's final report now ends `completed`, and
+  every wallet's log is in the run's `wallets/`.
+
+Generation was compared with main's binary over the 91 shipped configs and 125 antiproxy run
+inputs. Every changed line is an intended change:
+- the wallet `--log-file`;
+- the monitor's `--stop-time`;
+- GEN-9 IPs on GMLs over 1,200 nodes (the scale-ladder configs and two SoP configs);
+- GEN-1 Weighted placement;
+- GEN-4's cuprate pool in `cuprate_wallet_rpc.yaml`.
+
+The five `test_configs/network_modes/` configs ran in Shadow:
+- Under Hardcoded, the P2P graph equalled the template.
+- Hybrid held its template links for the whole run.
+- `seed_nodes` replaced the miners as the seed list.
+- A 50 ms switch gave 100 ms handshakes.
+
+An independent review of the batch found three bugs before the merge, all fixed (026437ae,
+7f4eee39):
+- listed seeds were still in the seeded pools;
+- `hidden_fraction` was capped at the firewalled set;
+- the selfish matrix read specs as YAML 1.1.
 
 ### Batch 4: runner
 
@@ -156,6 +198,18 @@ block attribution working (178 blocks), 15/15 nodes online and no failed block f
 | MEAS-16 | A log rotation between an ADDED line and its HEIGHT line loses that block in tx-analyzer's parser | P3 | open |
 | MEAS-17 | analyze_network_connectivity.py's "Topology Comparison" compares the whole GML with the run's nodes, so its counts mean little | P3 | open |
 | TD-14 | CONTRIBUTING.md's "~86 assertions across 9 agent modules" is stale | P3 | open |
+
+### Found while fixing batch 3
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| GEN-16 | An AS with more than 245 hosts falls through to the dynamic IP registry | P3 | open |
+| GEN-17 | On GMLs above about 8,000 nodes a per-AS /16 can coincide with a fallback seed's /16 | P3 | open |
+| GEN-18 | The generator checks process start times against `stop_time` but not Shadow's `shutdown_time` rules | P3 | open |
+| GEN-19 | The agent-id rule is stricter than Shadow's (rejects `.` and a trailing `-`) | P3 | open |
+| TD-15 | docs/NETWORK_SCALING_GUIDE.md uses the old `agents: user_agents:` list format, which no longer parses | P2 | open |
+| TD-16 | The IP range tables in docs/FLOW.md and docs/ARCHITECTURE.md predate the current allocator | P3 | open |
+| TD-17 | test_configs/scale_ladder_256g/4000_800u_3200r.scenario.yaml: its placeholder `stop_time` is before its last start, so the raw expansion fails to generate (run_scale_ladder.sh overrides it) | P3 | open |
 
 ### After batches 3 and 4: structural refactors
 
