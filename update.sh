@@ -9,6 +9,8 @@
 #   --rebuild       Rebuild binaries after updating
 #   --shadow        Update shadowformonero only
 #   --monero        Update monero only
+#   --pull / --no-pull   Pull this checkout from origin, or not (see --help)
+#   --force         Replace binaries even while this user has live runs
 #   -h, --help      Show this help message
 
 set -euo pipefail
@@ -22,6 +24,10 @@ DEPS_DIR="$SCRIPT_DIR/sibling_repos"
 
 # The monerod-sim patch list (patches/series) and its readers
 source "$SCRIPT_DIR/scripts/patch_series.sh"
+
+# Shared install pieces: monero configure flags, the monerod-sim build, atomic
+# installs, the live-runs guard (also used by setup.sh)
+source "$SCRIPT_DIR/scripts/build_lib.sh"
 
 # Repository locations and their expected branches
 declare -A REPOS
@@ -40,6 +46,12 @@ UPDATE_SHADOW=false
 UPDATE_MONERO=false
 UPDATE_CUPRATE=false
 UPDATE_SIM_BINARY=false
+PULL=auto        # auto | true | false: pull this checkout from origin
+FORCE=false      # replace binaries even under live runs
+
+# Anything that did not finish says so: a rebuild that fails must never be
+# followed by a success banner, and set -e alone exits without a word.
+trap 'rc=$?; if (( rc != 0 )); then log_err "update.sh did not complete (exit $rc)"; fi' EXIT
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -63,6 +75,18 @@ while [[ $# -gt 0 ]]; do
             UPDATE_CUPRATE=true
             shift
             ;;
+        --pull)
+            PULL=true
+            shift
+            ;;
+        --no-pull)
+            PULL=false
+            shift
+            ;;
+        --force)
+            FORCE=true
+            shift
+            ;;
         --sim-binary|--hardfork)
             UPDATE_SIM_BINARY=true
             shift
@@ -83,16 +107,26 @@ while [[ $# -gt 0 ]]; do
             echo "                  Also rebuilt automatically whenever monero is rebuilt"
             echo "                  and a monerod-sim/monerod-hf is installed."
             echo "  --hardfork      Synonym for --sim-binary."
+            echo "  --pull          Pull this checkout from origin (git pull origin main)."
+            echo "  --no-pull       Do not pull this checkout."
+            echo "                  Default: pull, except when a component flag (--shadow, --monero,"
+            echo "                  --cuprate, --sim-binary) is given or HEAD is detached (a pinned"
+            echo "                  worktree), in which case nothing is pulled and no branch is"
+            echo "                  switched. --pull on a detached HEAD is an error."
+            echo "  --force         Replace binaries in ~/.monerosim/bin even while this user has"
+            echo "                  live runs. Without it a rebuild that would install is refused."
             echo "  -h, --help      Show this help message"
             echo ""
             echo "Examples:"
             echo "  $0              Update monerosim only"
             echo "  $0 --all        Update all repositories"
             echo "  $0 --all --rebuild   Update all and rebuild binaries"
+            echo "  $0 --sim-binary --rebuild   Rebuild monerod-sim, no pull"
+            echo "                  (./setup.sh --sim-binary-only builds the same binary)"
             echo ""
             echo "Dependency repositories (in sibling_repos/):"
-            echo "  monero            - Official Monero (branch: master)"
-            echo "  shadowformonero   - Shadow simulator (branch: main)"
+            echo "  monero            - Official Monero (pinned by monero.pin, never a master pull)"
+            echo "  shadowformonero   - Shadow simulator (pinned by shadowformonero.pin)"
             echo "  cuprate           - Rust Monero node, OPTIONAL (pinned by cuprate.pin)"
             echo "                      Install with ./setup.sh --cuprate"
             exit 0
@@ -147,6 +181,18 @@ if [[ ! -f "$SCRIPT_DIR/monero.pin" ]]; then
 fi
 MONERO_REF="$(tr -d '[:space:]' < "$SCRIPT_DIR/monero.pin")"
 
+# ask_yn PROMPT: set REPLY from one keypress. At end of input there is nobody to
+# ask: name the prompt and exit 1 (a bare `read` under set -e exits silently).
+ask_yn() {
+    if ! read -p "$1" -n 1 -r; then
+        echo
+        log_err "No answer available for the prompt: $1"
+        log_err "Standard input is closed or at its end; run from a terminal."
+        exit 1
+    fi
+    echo
+}
+
 # Function to update a repository
 update_repo() {
     local name=$1
@@ -170,10 +216,14 @@ update_repo() {
     local current_branch=$(git branch --show-current)
     if [[ "$current_branch" != "$branch" ]]; then
         log_warn "$name is on branch '$current_branch', expected '$branch'"
-        read -p "  Switch to $branch? (y/N): " -n 1 -r
-        echo
+        ask_yn "  Switch to $branch? (y/N): "
         if [[ $REPLY =~ ^[Yy]$ ]]; then
             git checkout "$branch"
+        else
+            # Pulling $branch into some other branch would be a surprise merge.
+            log_warn "Not switching: skipping the $name pull"
+            cd "$SCRIPT_DIR"
+            return 1
         fi
     fi
 
@@ -181,8 +231,7 @@ update_repo() {
     if ! git diff --quiet || ! git diff --cached --quiet; then
         log_warn "$name has uncommitted changes"
         git status --short
-        read -p "  Stash changes and continue? (y/N): " -n 1 -r
-        echo
+        ask_yn "  Stash changes and continue? (y/N): "
         if [[ $REPLY =~ ^[Yy]$ ]]; then
             git stash
             log_info "Changes stashed (use 'git stash pop' to restore)"
@@ -238,8 +287,7 @@ update_shadowformonero_pinned() {
     if ! git diff --quiet || ! git diff --cached --quiet; then
         log_warn "shadowformonero has uncommitted changes"
         git status --short
-        read -p "  Stash changes and continue? (y/N): " -n 1 -r
-        echo
+        ask_yn "  Stash changes and continue? (y/N): "
         if [[ $REPLY =~ ^[Yy]$ ]]; then
             git stash
             log_info "Changes stashed (use 'git stash pop' to restore)"
@@ -281,32 +329,31 @@ rebuild_monero() {
     local name=$2
 
     if [[ ! -d "$monero_dir" ]]; then
-        log_warn "$name directory not found - skipping rebuild"
+        log_err "$name directory not found at $monero_dir (run ./setup.sh first)"
         return 1
     fi
+    guard_live_runs || return 1
 
     log_info "Rebuilding $name (this may take several minutes)..."
-    cd "$monero_dir"
+    (
+        cd "$monero_dir" \
+        && git submodule update --init --recursive \
+        && mkdir -p build/release \
+        && cd build/release \
+        && cmake "${MONERO_CMAKE_FLAGS[@]}" ../.. \
+        && make -j"$BUILD_JOBS" daemon wallet_rpc_server
+    ) || { log_err "$name build failed"; return 1; }
 
-    # Update submodules if needed
-    git submodule update --init --recursive
-
-    mkdir -p build/release
-    cd build/release
-    cmake -DCMAKE_BUILD_TYPE=Release ../..
-    make -j"$BUILD_JOBS" daemon wallet_rpc_server
-
-    # Install to ~/.monerosim/bin
-    if [[ -f "bin/monerod" ]]; then
-        cp bin/monerod "$MONEROSIM_BIN/monerod"
-        log_ok "Installed monerod to $MONEROSIM_BIN/"
-    fi
-    if [[ -f "bin/monero-wallet-rpc" ]]; then
-        cp bin/monero-wallet-rpc "$MONEROSIM_BIN/monero-wallet-rpc"
-        log_ok "Installed monero-wallet-rpc to $MONEROSIM_BIN/"
-    fi
-
-    cd "$SCRIPT_DIR"
+    # The build can take a while: look again before replacing anything.
+    guard_live_runs || return 1
+    local b
+    for b in monerod monero-wallet-rpc; do
+        if [[ -f "$monero_dir/build/release/bin/$b" ]]; then
+            install_atomic "$monero_dir/build/release/bin/$b" "$MONEROSIM_BIN/$b" \
+                || { log_err "Could not install $b"; return 1; }
+            log_ok "Installed $b to $MONEROSIM_BIN/"
+        fi
+    done
 }
 
 # Function to rebuild shadowformonero
@@ -314,117 +361,33 @@ rebuild_shadow() {
     local shadow_dir="$DEPS_DIR/shadowformonero"
 
     if [[ ! -d "$shadow_dir" ]]; then
-        log_warn "shadowformonero directory not found - skipping rebuild"
+        log_err "shadowformonero directory not found at $shadow_dir (run ./setup.sh first)"
         return 1
     fi
+    guard_live_runs || return 1
 
     log_info "Rebuilding shadowformonero (this may take 10-20 minutes)..."
-    cd "$shadow_dir"
-    ./setup build --jobs "$BUILD_JOBS" --prefix "$MONEROSIM_HOME"
-    ./setup install
+    (
+        cd "$shadow_dir" \
+        && ./setup build --jobs "$BUILD_JOBS" --prefix "$MONEROSIM_HOME" \
+        && ./setup install
+    ) || { log_err "shadowformonero build or install failed"; return 1; }
     # Stamp the installed ref so setup.sh's drift detection stays accurate
     # (mirrors install_shadowformonero() in setup.sh).
     echo "$SHADOWFORMONERO_REF" > "$MONEROSIM_HOME/SHADOWFORMONERO_VERSION"
     log_ok "shadowformonero rebuilt and installed ($SHADOWFORMONERO_REF)"
-    cd "$SCRIPT_DIR"
-}
-
-rebuild_sim_binary() {
-    # monerod-sim = vanilla monero (monero.pin) + every patch in patches/series,
-    # applied in its order, built exactly as setup.sh --sim-binary builds it.
-    # monerod-hf is kept as a symlink alias so existing fork configs keep working.
-    local monero_dir="$1"
-    local patches=()
-    mapfile -t patches < <(patch_series_paths "$SCRIPT_DIR")
-    if [[ ${#patches[@]} -eq 0 ]]; then
-        log_err "patches/series lists no patches"
-        return
-    fi
-    local p
-    for p in "${patches[@]}"; do
-        if [[ ! -f "$p" ]]; then
-            log_err "Patch not found: $p"
-            return
-        fi
-    done
-    if [[ ! -d "$monero_dir/.git" ]]; then
-        log_err "Monero checkout not found at $monero_dir (run the main setup first)"
-        return
-    fi
-    local monero_ref
-    monero_ref=$(tr -d '[:space:]' < "$SCRIPT_DIR/monero.pin")
-    log_info "Rebuilding monerod-sim ($monero_ref + vendored patches)..."
-
-    # Build in a DETACHED WORKTREE of the pinned checkout. The patches are
-    # applied there and only there: the main checkout — and the primary
-    # monerod built from it — stays byte-for-byte vanilla. Recreated from
-    # scratch every run so no stale patch state can survive; ccache keeps the
-    # rebuild cheap.
-    local sim_build_dir="$MONEROSIM_HOME/build/monero-sim"
-    mkdir -p "$MONEROSIM_HOME/build"
-    local d
-    for d in "$sim_build_dir" "$MONEROSIM_HOME/build/monero-hf"; do
-        if [[ -d "$d" ]]; then
-            git -C "$monero_dir" worktree remove --force "$d" 2>/dev/null || rm -rf "$d"
-        fi
-    done
-    git -C "$monero_dir" worktree prune 2>/dev/null || true
-    git -C "$monero_dir" fetch --tags --force origin >/dev/null 2>&1 || true
-    if ! git -C "$monero_dir" worktree add --detach "$sim_build_dir" "$monero_ref"; then
-        log_err "Could not create monero worktree at $monero_ref (see monero.pin)"
-        return
-    fi
-
-    # Tripwire: when monero.pin moves past what a patch applies to, fail
-    # loudly here instead of drifting silently. Applied in order.
-    for p in "${patches[@]}"; do
-        if ! git -C "$sim_build_dir" apply --check "$p"; then
-            log_err "$(basename "$p") no longer applies to monero $monero_ref"
-            log_err "The patch must be rebased onto the new pin (or upstreamed)."
-            return
-        fi
-        git -C "$sim_build_dir" apply "$p"
-    done
-    (cd "$sim_build_dir" && git submodule update --init --recursive)
-
-    log_info "Building patched monerod (monerod-sim, -j${BUILD_JOBS}) — this takes a while..."
-    if ! (cd "$sim_build_dir" && mkdir -p build/release && cd build/release \
-          && cmake -DCMAKE_BUILD_TYPE=Release -DUSE_DEVICE_TREZOR=OFF -DCMAKE_DISABLE_FIND_PACKAGE_HIDAPI=TRUE ../.. > cmake.log 2>&1 \
-          && nice -n10 make -j"$BUILD_JOBS" daemon); then
-        log_err "monerod-sim build failed (see $sim_build_dir/build/release/cmake.log)"
-        return
-    fi
-
-    # Replace the slot rather than write through it: if the path is ever a
-    # symlink alias, a plain cp -f would silently overwrite the alias TARGET.
-    rm -f "$MONEROSIM_BIN/monerod-sim"
-    cp -f "$sim_build_dir/build/release/bin/monerod" "$MONEROSIM_BIN/monerod-sim"
-    # Alias for configs that predate the combined build (daemon: monerod-hf).
-    ln -sfn monerod-sim "$MONEROSIM_BIN/monerod-hf"
-    rm -f "$MONEROSIM_BIN/monerod-hf.provenance"
-    {
-        echo "binary: monerod-sim (alias: monerod-hf)"
-        echo "base: $monero_ref (monero.pin)"
-        for p in "${patches[@]}"; do
-            echo "patch: ${p#"$SCRIPT_DIR"/}"
-            echo "patch_sha256: $(sha256sum "$p" | cut -d' ' -f1)"
-        done
-        echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    } > "$MONEROSIM_BIN/monerod-sim.provenance"
-    log_ok "Installed monerod-sim to $MONEROSIM_BIN/monerod-sim (alias monerod-hf)"
-    cd "$SCRIPT_DIR"
 }
 
 rebuild_cuprate() {
     local cuprate_dir="$1"
+    guard_live_runs || return 1
     log_info "Rebuilding cuprated (this takes a while)..."
-    if (cd "$cuprate_dir" && cargo build --release -p cuprated -j "$BUILD_JOBS"); then
-        cp -f "$cuprate_dir/target/release/cuprated" "$MONEROSIM_BIN/cuprated"
-        log_ok "cuprated rebuilt and installed to $MONEROSIM_BIN/cuprated"
-    else
-        log_err "cuprated build failed"
-    fi
-    cd "$SCRIPT_DIR"
+    (cd "$cuprate_dir" && cargo build --release -p cuprated -j "$BUILD_JOBS") \
+        || { log_err "cuprated build failed"; return 1; }
+    guard_live_runs || return 1
+    install_atomic "$cuprate_dir/target/release/cuprated" "$MONEROSIM_BIN/cuprated" \
+        || { log_err "Could not install cuprated"; return 1; }
+    log_ok "cuprated rebuilt and installed to $MONEROSIM_BIN/cuprated"
 }
 
 # Main logic
@@ -439,10 +402,43 @@ MONERO_UPDATED=false
 SHADOW_UPDATED=false
 CUPRATE_UPDATED=false
 
-# Always update monerosim
-IFS=':' read -r path branch <<< "${REPOS[monerosim]}"
-if update_repo "monerosim" "$path" "$branch"; then
-    MONEROSIM_UPDATED=true
+# Decide whether to pull this checkout. A component flag means "rebuild/update
+# that component", not "move my checkout"; and a detached HEAD is a pinned
+# worktree (a campaign's), which a pull or branch switch would move off its
+# commit. Only --pull overrides the first; nothing overrides the second.
+COMPONENT_FLAG=false
+if [[ "$UPDATE_SHADOW" == "true" || "$UPDATE_MONERO" == "true" || "$UPDATE_CUPRATE" == "true" || "$UPDATE_SIM_BINARY" == "true" ]]; then
+    COMPONENT_FLAG=true
+fi
+DETACHED=false
+if git -C "$SCRIPT_DIR" rev-parse --git-dir >/dev/null 2>&1 \
+        && ! git -C "$SCRIPT_DIR" symbolic-ref -q HEAD >/dev/null 2>&1; then
+    DETACHED=true
+fi
+if [[ "$PULL" == "true" && "$DETACHED" == "true" ]]; then
+    log_err "--pull: this checkout is on a detached HEAD (a pinned worktree); refusing to pull or switch branch."
+    log_err "Check out a branch first, or drop --pull."
+    exit 1
+fi
+if [[ "$PULL" == "auto" ]]; then
+    if [[ "$DETACHED" == "true" ]]; then
+        PULL=false
+        log_info "HEAD is detached (pinned worktree): not pulling, not switching branch"
+    elif [[ "$COMPONENT_FLAG" == "true" ]]; then
+        PULL=false
+        log_info "Component flag given: not pulling this checkout (--pull to pull as well)"
+    else
+        PULL=true
+    fi
+fi
+
+if [[ "$PULL" == "true" ]]; then
+    IFS=':' read -r path branch <<< "${REPOS[monerosim]}"
+    if update_repo "monerosim" "$path" "$branch"; then
+        MONEROSIM_UPDATED=true
+    fi
+else
+    log_info "monerosim checkout left as it is (no pull)"
 fi
 
 # Update sister repos based on flags
@@ -515,6 +511,9 @@ fi
 echo ""
 if [[ "$REBUILD" == "true" ]]; then
     log_info "Rebuilding as requested..."
+    if [[ "$COMPONENT_FLAG" == "false" && "$UPDATE_ALL" == "false" && "$MONEROSIM_UPDATED" == "false" ]]; then
+        log_info "Nothing selected to rebuild: name a component (--shadow, --monero, --cuprate, --sim-binary) or use --all"
+    fi
 
     if [[ "$MONEROSIM_UPDATED" == "true" ]] || [[ "$UPDATE_ALL" == "true" ]]; then
         rebuild_monerosim
@@ -525,15 +524,17 @@ if [[ "$REBUILD" == "true" ]]; then
     fi
 
     if [[ "$MONERO_UPDATED" == "true" ]] || [[ "$UPDATE_MONERO" == "true" ]]; then
-        if [[ -d "$DEPS_DIR/monero" ]]; then
-            rebuild_monero "$DEPS_DIR/monero" "monero"
-        fi
+        rebuild_monero "$DEPS_DIR/monero" "monero"
     fi
 
     if [[ "$CUPRATE_UPDATED" == "true" ]] || [[ "$UPDATE_CUPRATE" == "true" ]]; then
         cuprate_rebuild_path="${CUPRATE_DIR:-$DEPS_DIR/cuprate}"
         if [[ -d "$cuprate_rebuild_path/.git" ]]; then
             rebuild_cuprate "$cuprate_rebuild_path"
+        elif [[ "$UPDATE_CUPRATE" == "true" ]]; then
+            # cuprate is optional, but asking to rebuild it is not.
+            log_err "cuprate checkout not found at $cuprate_rebuild_path (install with ./setup.sh --cuprate)"
+            exit 1
         fi
     fi
 
@@ -543,11 +544,8 @@ if [[ "$REBUILD" == "true" ]]; then
     # sims would silently run an old base).
     if [[ "$UPDATE_SIM_BINARY" == "true" ]] \
         || { [[ -x "$MONEROSIM_BIN/monerod-sim" || -x "$MONEROSIM_BIN/monerod-hf" ]] && { [[ "$MONERO_UPDATED" == "true" ]] || [[ "$UPDATE_MONERO" == "true" ]]; }; }; then
-        if [[ -d "$DEPS_DIR/monero/.git" ]]; then
-            rebuild_sim_binary "$DEPS_DIR/monero"
-        else
-            log_warn "monero checkout not found at $DEPS_DIR/monero — cannot rebuild monerod-sim"
-        fi
+        guard_live_runs || exit 1    # before the long build, not only before the install
+        build_sim_monerod "$DEPS_DIR/monero"
     fi
 elif [[ "$MONEROSIM_UPDATED" == "true" ]] || [[ "$SHADOW_UPDATED" == "true" ]] || [[ "$MONERO_UPDATED" == "true" ]] || [[ "$CUPRATE_UPDATED" == "true" ]]; then
     echo ""
