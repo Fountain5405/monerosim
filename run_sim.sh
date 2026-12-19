@@ -1873,10 +1873,14 @@ live_progress_monitor() {
     # INT/TERM: stop the monitor and exit, leaving Shadow running. on_signal
     # prints how to follow the run and how to archive it (--finish), then
     # exits 130 / 143: the run is not finished, so not 0.
-    trap 'kill "$MONITOR_PID" 2>/dev/null || true
+    # The refresh sleep runs in the background and is waited for, so a signal
+    # is handled at once rather than when a foreground sleep ends (up to
+    # MONITOR_INTERVAL s); the traps kill that sleep so it does not outlive us.
+    local sleep_pid=""
+    trap 'kill "$sleep_pid" "$MONITOR_PID" 2>/dev/null || true
 rm -f "$prev_sizes_file"
 on_signal 130' INT
-    trap 'kill "$MONITOR_PID" 2>/dev/null || true
+    trap 'kill "$sleep_pid" "$MONITOR_PID" 2>/dev/null || true
 rm -f "$prev_sizes_file"
 on_signal 143' TERM
 
@@ -2112,7 +2116,8 @@ on_signal 143' TERM
         echo -ne "$output"
         display_lines=$lines
 
-        sleep "$MONITOR_INTERVAL"
+        sleep "$MONITOR_INTERVAL" & sleep_pid=$!
+        wait "$sleep_pid" || true
     done
 
     # Back to the handlers main installed
