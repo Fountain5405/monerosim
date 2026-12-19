@@ -179,9 +179,13 @@ Batch 4 merged to main on 2026-12-19. Checks before the merge:
     blocks and transactions were counted as in unrotated runs; 20/20 assertions.
 
 Two independent reviews ran before the merge. One covered batches 1-3, one batch 4. Their
-findings are below, and all of them are fixed or listed as open. Not run: the 511-node
-refactor_gate (its `max_alerts` baseline predates the batch-2 alert changes); real
-`--ramdisk` mounts (they need sudo); a real `setup.sh --sim-binary-only` build.
+findings are below, and all of them are fixed or listed as open. Not run before the
+merge: the 511-node refactor_gate (its `max_alerts` baseline predates the batch-2 alert
+changes); real `--ramdisk` mounts (they need sudo); a real `setup.sh --sim-binary-only`
+build. On 2026-12-19 the build ran for real: the installed `monerod-sim` was
+byte-identical to the previous build, and its provenance differed only in the build
+time. refactor_gate then ran twice at 48d480f3, 19/19 both times, and its bands were
+re-derived (RUN-17). A real `--ramdisk` mount is still untested.
 
 ### Batch 5: agents, tests, docs
 
@@ -259,7 +263,7 @@ R123-P-3 (the monitor credits a height to the first log scanned) is AGT-15.
 | B4-N | Nine small items (flaky test, two counting rules, pid-file cleanup and parsing, a launch signal window, ownership before delete, guard before the Shadow install, dead pid shown, pinned-path check) | P3 | fixed 683f6bd9, c39ed203, 0f09d13f, 3e6038c6, bce799b1, 48289b6e, ddbb4752, d5708683, 74e967ca |
 | RUN-16 | The next launch's ramdisk sweep can still unmount an unfinished or `--no-clean` ramdisk | P2 | open: owner decision (keep the mount and warn, or reclaim the RAM) |
 | AGT-16 | The non-responding alert cannot tell nodes that are offline by design (turnover, phases); it needs online windows in the agent registry | P2 | open |
-| RUN-17 | refactor_gate's `max_alerts` baseline predates the batch-2 alert changes; it was last run 2026-07-21 | P2 | open |
+| RUN-17 | refactor_gate's `max_alerts` baseline predates the batch-2 alert changes; it was last run 2026-07-21 | P2 | fixed 7aa18b1c: all bands re-derived from two runs at 48d480f3 |
 
 ### After batches 3 and 4: structural refactors
 
