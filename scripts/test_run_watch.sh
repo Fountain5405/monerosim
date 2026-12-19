@@ -83,8 +83,13 @@ watch fail 3
 [[ $(grep -c SAMPLER "$T/alerts" 2>/dev/null) -eq 1 ]] && pass "one SAMPLER line" || fail "alerts: $(cat "$T/alerts" 2>/dev/null)"
 
 echo "== free_kb_at measures the nearest existing parent"
-a=$(free_kb_at "$T/not/there/yet"); b=$(free_kb_at "$T")
-[[ "$a" =~ ^[0-9]+$ && "$a" == "$b" ]] && pass "missing path -> its parent's filesystem" || fail "free_kb_at gave '$a' vs '$b'"
+# df is stubbed: two real readings taken at different instants differ whenever
+# anything else writes to the disk.
+df() { echo "${*: -1}" >> "$T/df_paths"; printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\nfs 9 1 12345 1%% /\n'; }
+a=$(free_kb_at "$T/not/there/yet")
+[[ "$a" == 12345 ]] && pass "prints the Available column" || fail "free_kb_at gave '$a'"
+[[ "$(cat "$T/df_paths")" == "$T" ]] && pass "missing path -> its nearest existing parent is measured" || fail "df was asked about: $(cat "$T/df_paths")"
+unset -f df
 
 echo
 if (( fails == 0 )); then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
