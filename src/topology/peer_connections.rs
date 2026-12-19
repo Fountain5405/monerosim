@@ -68,7 +68,7 @@ pub fn validate_network_modes(
         let Some(cfg) = agents.agents.get(entry) else {
             if entry.contains(':') || entry.parse::<std::net::IpAddr>().is_ok() {
                 return Err(format!(
-                    "network.seed_nodes entry '{}' is an address: seed_nodes now takes agent ids                      (e.g. relay-001), not ip:port",
+                    "network.seed_nodes entry '{}' is an address: seed_nodes now takes agent ids (e.g. relay-001), not ip:port",
                     entry
                 ));
             }
@@ -79,13 +79,13 @@ pub fn validate_network_modes(
         };
         if !cfg.has_local_daemon() {
             return Err(format!(
-                "network.seed_nodes entry '{}' has no local daemon, so nothing would listen at                  its address",
+                "network.seed_nodes entry '{}' has no local daemon, so nothing would listen at its address",
                 entry
             ));
         }
         if has_true_attribute(cfg, "eclipsed") {
             return Err(format!(
-                "network.seed_nodes entry '{}' is an eclipsed agent: an eclipsed agent is in                  nobody's seed list",
+                "network.seed_nodes entry '{}' is an eclipsed agent: an eclipsed agent is in nobody's seed list",
                 entry
             ));
         }
@@ -103,14 +103,14 @@ pub fn validate_network_modes(
     if matches!(peer_mode, PeerMode::Hardcoded) {
         if !seed_ids.is_empty() {
             return Err(
-                "network.seed_nodes cannot be used with peer_mode Hardcoded: that mode has no                  peer discovery"
+                "network.seed_nodes cannot be used with peer_mode Hardcoded: that mode has no peer discovery"
                     .to_string(),
             );
         }
         for (id, cfg) in &agents.agents {
             if cfg.peers.as_ref().is_some_and(|p| p.priority.is_some()) {
                 return Err(format!(
-                    "Agent '{}': peers.priority cannot be used with peer_mode Hardcoded                      (monerod ignores priority nodes once exclusive nodes are set); use                      peers.exclusive",
+                    "Agent '{}': peers.priority cannot be used with peer_mode Hardcoded (monerod ignores priority nodes once exclusive nodes are set); use peers.exclusive",
                     id
                 ));
             }
@@ -118,7 +118,7 @@ pub fn validate_network_modes(
         let declared_seed_host = agents.agents.keys().find(|id| is_fallback_seed_id(id));
         if matches!(fallback_seeds, FallbackSeedsMode::Custom) || declared_seed_host.is_some() {
             return Err(format!(
-                "general.fallback_seeds: custom{} cannot be used with peer_mode Hardcoded: a                  seed host outside the template would dial into it",
+                "general.fallback_seeds: custom{} cannot be used with peer_mode Hardcoded: a seed host outside the template would dial into it",
                 declared_seed_host.map_or(String::new(), |id| format!(" (agent '{}')", id))
             ));
         }
@@ -164,7 +164,7 @@ pub fn validate_network_modes(
         .count();
     if at_risk > 0 {
         warnings.push(format!(
-            "network.topology {:?}: {} link(s) join two members that each have more template              neighbours than out-peers ({}); monerod stops dialing at out-peers, so some of              them will not form. Raise daemon_defaults.out-peers to at least {}.",
+            "network.topology {:?}: {} link(s) join two members that each have more template neighbours than out-peers ({}); monerod stops dialing at out-peers, so some of them will not form. Raise daemon_defaults.out-peers to at least {}.",
             topology,
             at_risk,
             out_peers,
@@ -494,6 +494,27 @@ mod tests {
             .map(|(id, _)| id.as_str())
             .collect();
         assert_eq!(members, vec!["relay-001"]);
+    }
+
+    #[test]
+    fn error_messages_have_no_runs_of_spaces() {
+        let seeds = |ids: &[&str], mode| {
+            validate_network_modes(
+                &relays(2),
+                &mode,
+                None,
+                &ids.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+                FallbackSeedsMode::Auto,
+                MONEROD_DEFAULT_OUT_PEERS,
+            )
+            .unwrap_err()
+        };
+        let address = seeds(&["10.0.0.1:18080"], PeerMode::Dynamic);
+        assert!(address.contains("not ip:port"), "{address}");
+        let hardcoded = seeds(&["relay-001"], PeerMode::Hardcoded);
+        for e in [address, hardcoded] {
+            assert!(!e.contains("  "), "double space in: {e}");
+        }
     }
 
     #[test]
