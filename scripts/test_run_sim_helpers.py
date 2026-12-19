@@ -104,47 +104,6 @@ def test_chain_growth_stats_empty_prints_nothing(capsys):
 
 
 # ---------------------------------------------------------------------------
-# config-summary: "<total> <miners> <users> <relays> <fb_seeds>"
-# ---------------------------------------------------------------------------
-def test_config_summary_counts(tmp_path, capsys):
-    cfg = tmp_path / "config.yaml"
-    cfg.write_text(
-        "general:\n"
-        "  fallback_seeds: auto\n"
-        "agents:\n"
-        "  miner-001: {}\n"
-        "  miner-002: {}\n"
-        "  user-001: {}\n"
-        "  relay-001: {}\n"
-        "  miner-distributor: {}\n"
-    )
-    _, out = _run(capsys, ["config-summary", str(cfg)])
-    # total=5, miners=2 (miner-0*), users=1, relays=1, fb_seeds=6 (auto).
-    assert out.strip() == "5 2 1 1 6 0"
-
-
-def test_config_summary_fallback_seeds_off(tmp_path, capsys):
-    cfg = tmp_path / "config.yaml"
-    # NOTE: fallback_seeds must be the *quoted* string "off" - unquoted `off` is
-    # parsed by YAML as boolean False, which config-summary's `(value or 'auto')`
-    # coerces back to the 'auto' branch (6 seeds). This is exactly why
-    # yaml_emit quotes bool-like string values on the way out.
-    cfg.write_text(
-        'general:\n  fallback_seeds: "off"\nagents:\n  miner-001: {}\n  user-001: {}\n'
-    )
-    _, out = _run(capsys, ["config-summary", str(cfg)])
-    total, miners, users, relays, fb, par = out.strip().split()
-    assert (total, miners, users, relays, fb, par) == ("2", "1", "1", "0", "0", "0")
-
-
-def test_extract_stop_time(tmp_path, capsys):
-    cfg = tmp_path / "config.yaml"
-    cfg.write_text("general:\n  stop_time: 16h\nagents: {}\n")
-    _, out = _run(capsys, ["extract-stop-time", str(cfg)])
-    assert out.strip() == "16h"
-
-
-# ---------------------------------------------------------------------------
 # block-rate: histogram accumulation + reorg dedupe.
 # ---------------------------------------------------------------------------
 # A log where height 101 appears twice: first at +2m (real add) and again at
@@ -865,29 +824,6 @@ def test_cpu_plan_cli_counts_shadow_config_hosts(capsys):
     assert rc == 0 and 1 <= int(workers) <= 18
 
 
-def test_rewrite_general_key_sets_and_overrides(tmp_path):
-    import yaml
-    src, dest = tmp_path / 'in.yaml', tmp_path / 'out.yaml'
-    src.write_text('general:\n  stop_time: 1h\n  daemon_stdout: discard\n')
-    args = build_parser().parse_args(['rewrite-general-key', '--config', str(src),
-                                      '--key', 'daemon_stdout', '--value', 'keep',
-                                      '--dest', str(dest)])
-    assert args.func(args) == 0
-    general = yaml.safe_load(dest.read_text())['general']
-    assert general == {'stop_time': '1h', 'daemon_stdout': 'keep'}
-
-
-def test_rewrite_general_key_creates_general(tmp_path):
-    import yaml
-    src, dest = tmp_path / 'in.yaml', tmp_path / 'out.yaml'
-    src.write_text('agents: {}\n')
-    args = build_parser().parse_args(['rewrite-general-key', '--config', str(src),
-                                      '--key', 'daemon_stdout', '--value', 'keep',
-                                      '--dest', str(dest)])
-    assert args.func(args) == 0
-    assert yaml.safe_load(dest.read_text())['general'] == {'daemon_stdout': 'keep'}
-
-
 def test_general_key_prints_value_or_default(tmp_path, capsys):
     src = tmp_path / 'in.yaml'
     src.write_text('general:\n  daemon_stdout: keep\n')
@@ -987,41 +923,3 @@ def test_check_wrapped_binaries_string_args(tmp_path, capsys):
         {'path': '/s/monerod-quiet', 'args': f'{tmp_path}/gone --y'}]}}}))
     rc, out = _run(capsys, ['check-wrapped-binaries', '--shadow-config', str(cfg)])
     assert rc == 1 and f'{tmp_path}/gone (host h)' in out
-
-
-# ---------------------------------------------------------------------------
-# RUN-10: configs are read with YAML 1.2 booleans, as the generator reads them
-# ---------------------------------------------------------------------------
-_FB_OFF = (
-    'general:\n  stop_time: 1h\n  fallback_seeds: off\n'
-    'agents:\n  miner-001: {}\n  user-001: {}\n'
-)
-
-
-def test_config_summary_unquoted_off_means_no_fallback_seeds(tmp_path, capsys):
-    cfg = tmp_path / 'c.yaml'
-    cfg.write_text(_FB_OFF)
-    _, out = _run(capsys, ['config-summary', str(cfg)])
-    total, miners, users, relays, fb, par = out.strip().split()
-    assert fb == '0'
-
-
-def test_rewrite_general_key_keeps_unquoted_off_a_string(tmp_path):
-    src, dest = tmp_path / 'in.yaml', tmp_path / 'out.yaml'
-    src.write_text(_FB_OFF)
-    args = build_parser().parse_args(['rewrite-general-key', '--config', str(src),
-                                      '--key', 'daemon_stdout', '--value', 'keep',
-                                      '--dest', str(dest)])
-    assert args.func(args) == 0
-    text = dest.read_text()
-    assert "fallback_seeds: 'off'" in text, text
-    assert 'fallback_seeds: false' not in text
-
-
-def test_rewrite_daemon_data_dir_keeps_unquoted_off_a_string(tmp_path):
-    src, dest = tmp_path / 'in.yaml', tmp_path / 'out.yaml'
-    src.write_text(_FB_OFF)
-    args = build_parser().parse_args(['rewrite-daemon-data-dir', '--config', str(src),
-                                      '--daemon-data-dir', '/dev/shm/x', '--dest', str(dest)])
-    assert args.func(args) == 0
-    assert "fallback_seeds: 'off'" in dest.read_text()

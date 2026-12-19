@@ -594,10 +594,9 @@ start_ramdisk_watchdog() {
     log_ok "Ramdisk watchdog detached (cleanup will fire when shadow PID $shadow_pid exits)"
 }
 
-# Top-level orchestrator: mount the ramdisk and rewrite CONFIG so that
-# general.daemon_data_dir points at it. Run after preflight_checks (so
-# CFG_* and STOP_TIME_SECS are populated) and before build_and_generate
-# (so monerosim sees the override).
+# Top-level orchestrator: mount the ramdisk. build_and_generate hands its path
+# to the generator as --daemon-data-dir, which overrides general.daemon_data_dir.
+# Run after preflight_checks (so CFG_* and STOP_TIME_SECS are populated).
 setup_ramdisk() {
     [[ -z "$RAMDISK_REQUEST" ]] && return  # not requested
 
@@ -611,38 +610,67 @@ setup_ramdisk() {
 
     mount_ramdisk "$RAMDISK_REQUEST"
     # Now $RAMDISK_PATH is set and RAMDISK_MOUNTED=true.
-
-    # Rewrite CONFIG so monerosim emits args pointing daemon data dirs at
-    # the ramdisk. Original CONFIG content is preserved verbatim except
-    # for general.daemon_data_dir.
-    local effective_config="/tmp/monerosim_ramdisk_$$_config.yaml"
-    python3 scripts/run_sim_helpers.py rewrite-daemon-data-dir \
-        --config "$CONFIG" \
-        --daemon-data-dir "$RAMDISK_PATH" \
-        --dest "$effective_config" \
-        || { log_err "Failed to rewrite config with ramdisk override"; exit 1; }
-
-    CONFIG="$effective_config"
-    log_ok "Config rewritten with daemon_data_dir=$RAMDISK_PATH"
-    log_info "Effective config: $CONFIG"
+    log_ok "Daemon data dirs go to $RAMDISK_PATH (generator --daemon-data-dir)"
 }
 
-# --daemon-stdout: rewrite CONFIG so monerosim sees general.daemon_stdout set
-# to the requested mode. Runs right after setup_ramdisk (reads its output).
+# --daemon-stdout: nothing to rewrite. build_and_generate passes the mode to the
+# generator as --daemon-stdout, which overrides general.daemon_stdout.
 setup_daemon_stdout() {
     [[ -z "$DAEMON_STDOUT_REQUEST" ]] && return  # not requested
+    log_ok "daemon_stdout=$DAEMON_STDOUT_REQUEST (generator --daemon-stdout)"
+}
 
-    local effective_config="/tmp/monerosim_stdout_$$_config.yaml"
-    python3 scripts/run_sim_helpers.py rewrite-general-key \
-        --config "$CONFIG" \
-        --key daemon_stdout \
-        --value "$DAEMON_STDOUT_REQUEST" \
-        --dest "$effective_config" \
-        || { log_err "Failed to rewrite config with daemon_stdout override"; exit 1; }
+# The generator is built before the config is read: preflight's counts come from
+# `monerosim --summary`, so a stale binary would describe a different program than
+# the one that generates. build_and_generate runs cargo again for build.log (a
+# no-op that replays the compiler warnings). A failed build keeps its full log
+# in a temp file, since no run directory exists yet.
+prebuild_generator() {
+    [[ "$DO_BUILD" == true ]] || return 0
+    # setup.sh sources ~/.cargo/env in its own shell; a parent shell that has not
+    # re-read .bashrc would otherwise hit `cargo: command not found`.
+    if ! command -v cargo &> /dev/null && [[ -f "$HOME/.cargo/env" ]]; then
+        # shellcheck source=/dev/null
+        source "$HOME/.cargo/env"
+    fi
+    local log
+    log=$(mktemp "${TMPDIR:-/tmp}/monerosim_build_XXXXXX.log") || {
+        log_err "Cannot create a build log under ${TMPDIR:-/tmp}"; exit 1; }
+    log_info "Building monerosim (cargo build --release)..."
+    if cargo build --release > "$log" 2>&1; then
+        rm -f "$log"
+        log_ok "Build successful"
+    else
+        log_err "Build failed! Full log: $log"
+        tail -20 "$log"
+        exit 1
+    fi
+}
 
-    CONFIG="$effective_config"
-    log_ok "Config rewritten with daemon_stdout=$DAEMON_STDOUT_REQUEST"
-    log_info "Effective config: $CONFIG"
+# Read the preflight counts from the generator (`--summary`, one line): sets
+# CFG_TOTAL CFG_MINERS CFG_USERS CFG_RELAYS CFG_FALLBACK_SEEDS CFG_PARALLELISM and
+# STOP_TIME_RAW. The generator is the only YAML parser for these, so preflight
+# cannot disagree with what it will generate. Exits 1 on an invalid config.
+load_config_summary() {
+    prebuild_generator
+    if [[ ! -x "$MONEROSIM_BIN" ]]; then
+        log_err "monerosim binary not found at $MONEROSIM_BIN"
+        log_info "Run without --no-build to compile first"
+        exit 1
+    fi
+    local out line
+    if ! out=$("$MONEROSIM_BIN" --config "$CONFIG" --summary 2>&1); then
+        log_err "monerosim could not read $CONFIG:"
+        printf '%s\n' "$out" >&2
+        [[ "$out" == *"unexpected argument"* ]] && log_info "$MONEROSIM_BIN predates --summary; run without --no-build to rebuild it"
+        exit 1
+    fi
+    line=$(tail -1 <<< "$out")
+    read -r CFG_TOTAL CFG_MINERS CFG_USERS CFG_RELAYS CFG_FALLBACK_SEEDS CFG_PARALLELISM STOP_TIME_RAW <<< "$line"
+    if [[ -z "$STOP_TIME_RAW" ]]; then
+        log_err "Could not read the config summary from $MONEROSIM_BIN --summary: '$line'"
+        exit 1
+    fi
 }
 
 # The clock mode against the installed Shadow. bootfast needs the busy-loop
@@ -963,26 +991,16 @@ preflight_checks() {
         log_ok "monerod capability check passed for $cap_n binary/binaries this config uses"
     fi
 
-    # Parse stop_time from config
-    STOP_TIME_RAW=$(python3 scripts/run_sim_helpers.py extract-stop-time "$CONFIG" 2>/dev/null)
-
-    if [[ -z "$STOP_TIME_RAW" ]]; then
-        log_err "Could not parse stop_time from config"
-        exit 1
-    fi
-
-    STOP_TIME_SECS=$(parse_duration_to_seconds "$STOP_TIME_RAW")
-    log_ok "Simulation duration: $STOP_TIME_RAW ($STOP_TIME_SECS seconds)"
-
-    # Parse agent counts from config metadata or agent list
+    # Counts and stop_time from the generator itself (`monerosim --summary`).
     # fallback_seeds: monero-seed-NNN hosts the orchestrator injects to
     # populate Monero's hardcoded fallback IPs so peer discovery works.
     # `auto` (default) -> 6 seeds, not in the agents: map.
     # `custom` -> seeds declared explicitly under agents:.
     # `off` -> 0 seeds.
-    CONFIG_SUMMARY=$(python3 scripts/run_sim_helpers.py config-summary "$CONFIG" 2>/dev/null)
+    load_config_summary
 
-    read -r CFG_TOTAL CFG_MINERS CFG_USERS CFG_RELAYS CFG_FALLBACK_SEEDS CFG_PARALLELISM <<< "$CONFIG_SUMMARY"
+    STOP_TIME_SECS=$(parse_duration_to_seconds "$STOP_TIME_RAW")
+    log_ok "Simulation duration: $STOP_TIME_RAW ($STOP_TIME_SECS seconds)"
     log_ok "Agents: ${CFG_TOTAL} total (${CFG_MINERS} miners, ${CFG_USERS} users, ${CFG_RELAYS} relays, ${CFG_FALLBACK_SEEDS} fallback seeds)"
 
     # Disk space check
@@ -1150,6 +1168,27 @@ check_disk_space() {
 # ============================================================
 # Phase 2: Build & Generate
 # ============================================================
+# A failure after the run directory exists but before Shadow starts (build,
+# generation, a missing binary). The run directory is kept: build.log and
+# monerosim.log are the evidence, and the caller has already printed their tails.
+# It is marked .failed_before_launch (the reason inside) and loses its
+# .owner_pid, so no tool takes it for a live or a crashed run. The /tmp
+# namespace is removed: no daemon ever ran in it, and left behind it would be
+# reported as a "crashed/killed run" by every later launch. Only a namespace
+# this run created is removed (it holds our .owner_pid); a pinned path is not ours.
+fail_before_launch() {
+    local reason=$1
+    log_err "$reason"
+    printf '%s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$reason" > "$RUN_DIR/.failed_before_launch"
+    rm -f "$RUN_DIR/.owner_pid"
+    if [[ -n "${RUN_TMP_DIR:-}" && -f "$RUN_TMP_DIR/.owner_pid" && "$RUN_TMP_DIR" == "$RUN_TMP_ROOT"/monerosim-* ]]; then
+        rm -rf -- "$RUN_TMP_DIR"
+    fi
+    [[ -n "$DATA_BASE" ]] && { rmdir "$DATA_BASE/$RUN_ID" 2>/dev/null || true; }
+    log_info "Run directory kept for its logs: $RUN_DIR (marked failed before launch)"
+    exit 1
+}
+
 build_and_generate() {
     log_step "Phase 2: Build & Generate"
 
@@ -1261,33 +1300,25 @@ build_and_generate() {
     mkdir -p "$SHARED_DIR"
     log_ok "Run tmp dir: $DAEMON_DATA_BASE (shared: $SHARED_DIR)"
 
-    # Build
+    # Build (a no-op after preflight_checks built it; this keeps build.log).
     if [[ "$DO_BUILD" == true ]]; then
-        # Ensure cargo is on PATH. setup.sh sources ~/.cargo/env in its own
-        # shell, but those modifications don't propagate to a parent shell
-        # that hasn't re-read .bashrc — so a fresh-install user who runs
-        # ./setup.sh then ./run_sim.sh in the same SSH session would hit
-        # `cargo: command not found` here. rustup-installed cargo lives at
-        # ~/.cargo/bin/cargo via ~/.cargo/env.
+        # Ensure cargo is on PATH (see prebuild_generator).
         if ! command -v cargo &> /dev/null && [[ -f "$HOME/.cargo/env" ]]; then
             # shellcheck source=/dev/null
             source "$HOME/.cargo/env"
         fi
-
         log_info "Building monerosim (cargo build --release)..."
         if cargo build --release > "$ARCHIVE_DIR/build.log" 2>&1; then
             log_ok "Build successful"
         else
-            log_err "Build failed! See $ARCHIVE_DIR/build.log"
             tail -20 "$ARCHIVE_DIR/build.log"
-            exit 1
+            fail_before_launch "Build failed! See $ARCHIVE_DIR/build.log"
         fi
     else
         log_info "Skipping build (--no-build)"
         if [[ ! -x "$MONEROSIM_BIN" ]]; then
-            log_err "monerosim binary not found at $MONEROSIM_BIN"
             log_info "Run without --no-build to compile first"
-            exit 1
+            fail_before_launch "monerosim binary not found at $MONEROSIM_BIN"
         fi
     fi
 
@@ -1295,22 +1326,9 @@ build_and_generate() {
     cp "$CONFIG" "$ARCHIVE_DIR/input_config.yaml"
     log_ok "Input config archived"
 
-    # Binary provenance (review 2026-09-25): record WHICH monerod binaries
-    # this run used. Until now a run's binary could only be reconstructed
-    # from build timestamps, and a masked build failure ran stale code
-    # while looking like a test of new code.
-    {
-        echo "archived_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        for _b in "$HOME/.monerosim/bin/monerod" "$HOME/.monerosim/bin/monerod-sim"; do
-            if [[ -f "$_b" ]]; then
-                echo "$(basename "$_b"): sha256=$(sha256sum "$_b" | cut -d' ' -f1) mtime=$(date -u -r "$_b" +%Y-%m-%dT%H:%M:%SZ)"
-            fi
-        done
-        if [[ -f "$HOME/.monerosim/bin/monerod-sim.provenance" ]]; then
-            echo "--- monerod-sim.provenance ---"
-            cat "$HOME/.monerosim/bin/monerod-sim.provenance"
-        fi
-    } > "$ARCHIVE_DIR/binary_provenance.txt" 2>/dev/null || true
+    # The daemon_stdout mode the generator will see: the --daemon-stdout flag when
+    # given (it overrides the config), else the config's value.
+    [[ -z "$DAEMON_STDOUT_REQUEST" ]] || DAEMON_STDOUT_EFFECTIVE=$DAEMON_STDOUT_REQUEST
 
     # Source state: the commit this run's code came from, and whether the
     # checkout had uncommitted changes to tracked files (listed when it did).
@@ -1353,12 +1371,20 @@ build_and_generate() {
     else
         log_info "Clock: Shadow default (--no-bootfast)"
     fi
-    if "$MONEROSIM_BIN" --config "$CONFIG" --output "$SHADOW_OUTPUT" "${REACHABLE_ARGS[@]}" "${TURNOVER_ARGS[@]}" "${CLOCK_ARGS[@]}" > "$ARCHIVE_DIR/monerosim.log" 2>&1; then
+    # --daemon-stdout and --ramdisk reach the generator as flags that override the
+    # config's values; the archived input_config.yaml stays the file the user wrote.
+    OVERRIDE_ARGS=()
+    [[ -n "$DAEMON_STDOUT_REQUEST" ]] && OVERRIDE_ARGS+=(--daemon-stdout "$DAEMON_STDOUT_REQUEST")
+    [[ -n "$RAMDISK_PATH" ]] && OVERRIDE_ARGS+=(--daemon-data-dir "$RAMDISK_PATH")
+    [[ ${#OVERRIDE_ARGS[@]} -gt 0 ]] && log_info "Generator overrides: ${OVERRIDE_ARGS[*]}"
+    {
+        echo "generator_args: ${REACHABLE_ARGS[*]} ${TURNOVER_ARGS[*]} ${CLOCK_ARGS[*]} ${OVERRIDE_ARGS[*]}" | tr -s ' '
+    } >> "$ARCHIVE_DIR/source_state.txt"
+    if "$MONEROSIM_BIN" --config "$CONFIG" --output "$SHADOW_OUTPUT" "${REACHABLE_ARGS[@]}" "${TURNOVER_ARGS[@]}" "${CLOCK_ARGS[@]}" "${OVERRIDE_ARGS[@]}" > "$ARCHIVE_DIR/monerosim.log" 2>&1; then
         log_ok "Shadow config generated"
     else
-        log_err "Config generation failed! See $ARCHIVE_DIR/monerosim.log"
         tail -20 "$ARCHIVE_DIR/monerosim.log"
-        exit 1
+        fail_before_launch "Config generation failed! See $ARCHIVE_DIR/monerosim.log"
     fi
 
     # Copy shadow_agents.yaml to archive
@@ -1366,8 +1392,7 @@ build_and_generate() {
         cp "$SHADOW_OUTPUT/shadow_agents.yaml" "$ARCHIVE_DIR/shadow_agents.yaml"
         log_ok "shadow_agents.yaml archived"
     else
-        log_err "shadow_agents.yaml not generated!"
-        exit 1
+        fail_before_launch "shadow_agents.yaml not generated!"
     fi
 
     # Shadow validates only the -quiet wrapper, so a mistyped daemon binary
@@ -1376,8 +1401,23 @@ build_and_generate() {
     if ! bad_binaries=$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" check-wrapped-binaries \
             --shadow-config "$SHADOW_OUTPUT/shadow_agents.yaml"); then
         while IFS= read -r line; do log_err "$line"; done <<< "$bad_binaries"
-        exit 1
+        fail_before_launch "A daemon binary named in the config is missing or not executable"
     fi
+
+    # Binary provenance (review 2026-09-25, widened 2026-12): which binaries this
+    # run executes. Every distinct executable in shadow_agents.yaml (the binary
+    # behind a -quiet wrapper, not the wrapper), the generator and Shadow with
+    # their versions, and the installed monerod / monerod-sim. A masked build
+    # failure or a config-named daemon must show up here; a missing binary is a
+    # WARNING line in the file, not a silent skip.
+    STALE_ARGS=()
+    [[ "$DO_BUILD" == true ]] || STALE_ARGS=(--stale-check-repo "$SCRIPT_DIR")
+    python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" provenance \
+        --shadow-config "$SHADOW_OUTPUT/shadow_agents.yaml" \
+        --generator "$MONEROSIM_BIN" --shadow-bin "$SHADOW_BIN" \
+        --also "$HOME/.monerosim/bin/monerod" --also "$HOME/.monerosim/bin/monerod-sim" \
+        "${STALE_ARGS[@]}" > "$ARCHIVE_DIR/binary_provenance.txt" \
+        || log_warn "Could not write $ARCHIVE_DIR/binary_provenance.txt"
 
     # Resolve the ACTUAL paths the generator baked in — a YAML config that
     # sets general.daemon_data_dir/shared_dir explicitly, or --ramdisk's
@@ -2464,23 +2504,27 @@ archive_transaction_registry() {
 run_analysis() {
     log_info "Running post-simulation analysis..."
 
+    # Only scripts of this checkout run: nothing is looked up outside it.
     local analysis_script=""
     if [[ -f "$SCRIPT_DIR/analyze_scaling_test.sh" ]]; then
         analysis_script="$SCRIPT_DIR/analyze_scaling_test.sh"
-    elif [[ -f "$SCRIPT_DIR/../scale_run_logs/analyze_scaling_test.sh" ]]; then
-        analysis_script="$SCRIPT_DIR/../scale_run_logs/analyze_scaling_test.sh"
     elif [[ -f "$SCRIPT_DIR/scripts/post_run_analysis.sh" ]]; then
         analysis_script="$SCRIPT_DIR/scripts/post_run_analysis.sh"
     fi
 
     if [[ -n "$analysis_script" ]]; then
         log_info "Running: $analysis_script"
+        local rc=0
         if [[ "$analysis_script" == "$SCRIPT_DIR/scripts/post_run_analysis.sh" ]]; then
             # Pass the config path through so analyze_network_connectivity.py's
             # required --config can be wired up instead of skipped.
-            bash "$analysis_script" "$CONFIG" "$ARCHIVE_DIR" > "$ARCHIVE_DIR/analysis.log" 2>&1 || true
+            bash "$analysis_script" "$CONFIG" "$ARCHIVE_DIR" > "$ARCHIVE_DIR/analysis.log" 2>&1 || rc=$?
         else
-            bash "$analysis_script" > "$ARCHIVE_DIR/analysis.log" 2>&1 || true
+            bash "$analysis_script" > "$ARCHIVE_DIR/analysis.log" 2>&1 || rc=$?
+        fi
+        if [[ $rc -ne 0 ]]; then
+            log_warn "Analysis failed (exit $rc); see $ARCHIVE_DIR/analysis.log"
+            return 1
         fi
         log_ok "Analysis complete (see $ARCHIVE_DIR/analysis.log)"
     else

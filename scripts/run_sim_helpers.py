@@ -118,29 +118,6 @@ def cmd_estimate_ramdisk_mb(args: argparse.Namespace) -> int:
 # ============================================================
 # Helpers: YAML config parsing
 # ============================================================
-def cmd_rewrite_daemon_data_dir(args: argparse.Namespace) -> int:
-    """Read a config YAML, set general.daemon_data_dir, write to dest.
-
-    Replaces the heredoc in `setup_ramdisk()` of run_sim.sh.
-    """
-    with open(args.config) as f:
-        cfg = _config_yaml().load(f)
-    cfg.setdefault('general', {})['daemon_data_dir'] = args.daemon_data_dir
-    with open(args.dest, 'w') as f:
-        _config_yaml().dump(cfg, f)
-    return 0
-
-
-def cmd_rewrite_general_key(args: argparse.Namespace) -> int:
-    """Read a config YAML, set general.<key> = <value>, write to dest."""
-    with open(args.config) as f:
-        cfg = _config_yaml().load(f)
-    cfg.setdefault('general', {})[args.key] = args.value
-    with open(args.dest, 'w') as f:
-        _config_yaml().dump(cfg, f)
-    return 0
-
-
 def cmd_general_key(args: argparse.Namespace) -> int:
     """Print general.<key> from a config YAML, else --default, else empty."""
     with open(args.config) as f:
@@ -189,18 +166,6 @@ def cmd_check_wrapped_binaries(args: argparse.Namespace) -> int:
     for binary, host in bad.items():
         print(f'daemon binary not found or not executable: {binary} (host {host})')
     return 1 if bad else 0
-
-
-def cmd_extract_stop_time(args: argparse.Namespace) -> int:
-    """Print the raw `general.stop_time` value from a config YAML.
-
-    Replaces the heredoc in `preflight_checks()` (STOP_TIME_RAW lookup).
-    """
-    with open(args.config) as f:
-        cfg = _config_yaml().load(f)
-    st = cfg.get('general', {}).get('stop_time', '')
-    print(st)
-    return 0
 
 
 _STOP_TIME_RE = re.compile(r'^\s*(\d+(?:\.\d+)?)\s*([hms]?)\s*$')
@@ -474,18 +439,6 @@ def cmd_pinned_paths(args: argparse.Namespace) -> int:
     """
     p = pinned_paths(args.config)
     print(f"{p['shared_dir'] or '-'} {p['daemon_data_dir'] or '-'}")
-    return 0
-
-
-def cmd_config_summary(args: argparse.Namespace) -> int:
-    """Print agent counts as a single space-separated line.
-
-    Format (consumed by run_sim.sh:
-    `read -r CFG_TOTAL CFG_MINERS CFG_USERS CFG_RELAYS CFG_FALLBACK_SEEDS CFG_PARALLELISM`):
-        <total> <miners> <users> <relays> <fb_seeds> <parallelism>
-    """
-    c = config_counts(args.config)
-    print(f"{c['total']} {c['miners']} {c['users']} {c['relays']} {c['fb_seeds']} {c['parallelism']}")
     return 0
 
 
@@ -1254,6 +1207,126 @@ def cmd_proc_counts(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# binary_provenance.txt: every executable a run uses (run_sim.sh, build_and_generate)
+# ---------------------------------------------------------------------------
+
+def _wrapped_executables(shadow_config: str) -> list[str]:
+    """Distinct executables named in a generated shadow_agents.yaml, in first-use
+    order. A `*-quiet` wrapper is replaced by the binary it execs (its args[0]):
+    the wrapper is generated per run, the binary is what needs a hash."""
+    import shlex
+    import yaml
+    with open(shadow_config) as f:
+        cfg = yaml.safe_load(f) or {}
+    seen: dict[str, None] = {}
+    for h in (cfg.get('hosts') or {}).values():
+        for p in h.get('processes') or []:
+            path = str(p.get('path', ''))
+            if path.endswith('-quiet'):
+                argv = p.get('args')
+                if isinstance(argv, str):
+                    argv = shlex.split(argv)
+                path = str(argv[0]) if argv else path
+            if path and os.sep not in path:
+                path = shutil.which(path) or path
+            if path:
+                seen.setdefault(path)
+    return list(seen)
+
+
+def _tool_version(binary: str) -> str:
+    try:
+        r = subprocess.run([binary, '--version'], capture_output=True, text=True, timeout=20)
+        out = (r.stdout or r.stderr).strip().splitlines()
+        return out[0] if out else 'no version output'
+    except (OSError, subprocess.SubprocessError) as e:
+        return f'version unavailable ({e})'
+
+
+def _binary_line(path: str, label: str = '', version: bool = False) -> tuple[str | None, str | None]:
+    """('<name>: sha256=.. mtime=.. path=..[ real=..][ version=..]', None) or (None, warning)."""
+    if not os.path.isfile(path):
+        return None, f'WARNING: {path} not found'
+    if not os.access(path, os.X_OK):
+        return None, f'WARNING: {path} is not executable'
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b''):
+            h.update(chunk)
+    mtime = datetime.fromtimestamp(os.stat(path).st_mtime, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    real = os.path.realpath(path)
+    line = f'{label or os.path.basename(path)}: sha256={h.hexdigest()} mtime={mtime} path={path}'
+    if real != path:
+        line += f' real={real}'
+    if version:
+        line += f' version={_tool_version(path)}'
+    return line, None
+
+
+def generator_staleness(binary: str, repo_root: str) -> str | None:
+    """A warning when `binary` is older than the newest git-tracked file under
+    src/ of `repo_root` (a --no-build run uses whatever was built last), else
+    None. Silent outside a git checkout."""
+    try:
+        r = subprocess.run(['git', '-C', repo_root, 'ls-files', '-z', 'src'],
+                           capture_output=True, text=True, timeout=30)
+        names = [n for n in r.stdout.split('\0') if n] if r.returncode == 0 else []
+        newest = max(((os.stat(os.path.join(repo_root, n)).st_mtime, n) for n in names
+                      if os.path.isfile(os.path.join(repo_root, n))), default=None)
+        built = os.stat(binary).st_mtime
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if newest and built < newest[0]:
+        return (f'generator {binary} is older than {newest[1]}: the run generates with code that '
+                'is not the checkout\'s. Run without --no-build to rebuild it.')
+    return None
+
+
+def cmd_provenance(args: argparse.Namespace) -> int:
+    """Print binary_provenance.txt: the generator and Shadow (with versions),
+    every executable named in the generated shadow config (wrappers resolved to
+    the binary they exec), the agents' python3, any --also binaries that exist,
+    and the .provenance file beside each. A binary that is missing is a WARNING
+    line (also on stderr), never a silent skip."""
+    warnings: list[str] = []
+    lines = [f"archived_at: {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}"]
+    listed: list[str] = []
+
+    def add(path, label='', version=False):
+        line, warn = _binary_line(path, label, version)
+        if warn:
+            warnings.append(warn)
+        else:
+            lines.append(line)
+            listed.append(path)
+
+    add(args.generator, 'generator', version=True)
+    if args.stale_check_repo:
+        stale = generator_staleness(args.generator, args.stale_check_repo)
+        if stale:
+            warnings.append('WARNING: ' + stale)
+    add(args.shadow_bin, 'shadow', version=True)
+    exes = _wrapped_executables(args.shadow_config)
+    python = shutil.which('python3')
+    exes += [x for x in (python,) if x and x not in exes]
+    exes += [a for a in args.also if os.path.exists(a) and a not in exes]
+    for exe in sorted(exes):
+        add(exe)
+    lines += warnings
+    done = set()
+    for path in listed:
+        real = os.path.realpath(path)
+        prov = real + '.provenance'
+        if real not in done and os.path.isfile(prov):
+            done.add(real)
+            lines += [f'--- {os.path.basename(prov)} ---', Path(prov).read_text().rstrip('\n')]
+    print('\n'.join(lines))
+    for w in warnings:
+        print(w, file=sys.stderr)
+    return 0
+
+
 # Compact histogram dimensions. 4 columns per sim-minute, so each cell
 # is a 15-second bucket. 17 hex-style minute labels (0..g) sit at every
 # 4th column with '-' fillers between them — the axis row and the data
@@ -1801,22 +1874,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_cw.add_argument('--shadow-config', required=True)
     p_cw.set_defaults(func=cmd_check_wrapped_binaries)
 
-    # extract-stop-time
-    p_st = sub.add_parser(
-        'extract-stop-time',
-        help='Print general.stop_time from a config YAML.',
-    )
-    p_st.add_argument('config')
-    p_st.set_defaults(func=cmd_extract_stop_time)
-
-    # config-summary
-    p_cs = sub.add_parser(
-        'config-summary',
-        help='Print "<total> <miners> <users> <relays> <fb_seeds> <parallelism>" from config YAML.',
-    )
-    p_cs.add_argument('config')
-    p_cs.set_defaults(func=cmd_config_summary)
-
     # pinned-paths
     p_pp = sub.add_parser(
         'pinned-paths',
@@ -1894,6 +1951,20 @@ def build_parser() -> argparse.ArgumentParser:
                       default=float(os.environ.get('MONEROSIM_DISK_ALERT_GB', DISK_MIN_GB_DEFAULT)))
     p_ms.add_argument('--disk-min-frac', type=float, default=DISK_MIN_FRAC_DEFAULT)
     p_ms.set_defaults(func=cmd_mem_sample)
+
+    # provenance
+    p_pv = sub.add_parser(
+        'provenance',
+        help='Print binary_provenance.txt for a generated run: hashes of every executable it names.',
+    )
+    p_pv.add_argument('--shadow-config', required=True, help='generated shadow_agents.yaml')
+    p_pv.add_argument('--generator', required=True, help='the monerosim binary that generated it')
+    p_pv.add_argument('--shadow-bin', required=True)
+    p_pv.add_argument('--also', action='append', default=[],
+                      help='Another binary to record if it exists (repeatable).')
+    p_pv.add_argument('--stale-check-repo', default='',
+                      help='Warn if the generator is older than the newest tracked file in this checkout\'s src/.')
+    p_pv.set_defaults(func=cmd_provenance)
 
     # proc-counts
     p_pc = sub.add_parser(
