@@ -129,17 +129,35 @@ EOF
 }
 
 # ---------- leftover cleanup (this run's own processes only) ----------
-# Print the PIDs of the current user's processes whose command line references
-# any of the given paths. Nothing else is ever selected: the match is on the
-# run's own data paths, never on a binary name. A path matches only as a whole
-# path component (so /x/run1 does not match /x/run10).
+# Print the PIDs of the current user's processes that are of a kind a run
+# starts (shadow, monerod*, monero-wallet-rpc*, cuprated*, a Python agent
+# `-m agents.*`, an agent/DNS bash wrapper `*_wrapper.sh`) AND whose command line
+# references any of the given paths. Anything else naming the run's files (a
+# `tail -f`, an editor, a user's analysis script) is never selected. A path
+# matches only as a whole path component (so /x/run1 does not match /x/run10).
 sweep_find_leftovers() {
-    local p re
-    for p in "$@"; do
+    local p re pid a0 arg
+    local argv=()
+    { for p in "$@"; do
         [[ -n "$p" && "$p" != "/" ]] || continue
         re=$(printf '%s' "$p" | sed 's/[][\\.^$*+?(){}|]/\\&/g')
-        pgrep -u "$(id -u)" -f -- "${re}([^A-Za-z0-9_.-]|\$)" || true
-    done | sort -un
+        for pid in $(pgrep -u "$(id -u)" -f -- "${re}([^A-Za-z0-9_.-]|\$)" || true); do
+            mapfile -d '' -t argv < "/proc/$pid/cmdline" 2>/dev/null || continue
+            a0="${argv[0]:-}"; a0="${a0##*/}"
+            case "$a0" in
+                shadow|monerod|monerod-*|monero-wallet-rpc|monero-wallet-rpc-*|cuprated|cuprated-*)
+                    echo "$pid" ;;
+                python|python3|python3.*)
+                    for arg in "${argv[@]:1}"; do
+                        [[ "$arg" == agents.* ]] && { echo "$pid"; break; }
+                    done ;;
+                bash|sh)
+                    for arg in "${argv[@]:1}"; do
+                        [[ "$arg" == *_wrapper.sh ]] && { echo "$pid"; break; }
+                    done ;;
+            esac
+        done
+    done; true; } | sort -un
 }
 
 # TERM, wait briefly, then KILL whatever of this run's is still alive.
