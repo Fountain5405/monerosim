@@ -1653,6 +1653,13 @@ plan_and_launch_shadow() {
     # Start Shadow in its own process group (via setsid) so Ctrl+C won't reach it
     SHADOW_LOG="$ARCHIVE_DIR/shadow_run.log"
     log_info "Starting Shadow (data dir: $DATA_DIR)..."
+    # INT/TERM are held from the fork until the pid files exist. on_signal
+    # exits, and an exit in between left a running Shadow that no file names:
+    # the run read dead and --finish refused it. Held, not ignored: a handler
+    # is reset in the child, an ignored signal would be inherited by Shadow.
+    local pending_signal=""
+    trap 'pending_signal=130' INT
+    trap 'pending_signal=143' TERM
     setsid "${launch[@]}" "$SHADOW_BIN" "${par_args[@]}" -d "$DATA_DIR" "$SHADOW_OUTPUT/shadow_agents.yaml" > "$SHADOW_LOG" 2>&1 9<&- &
     SHADOW_PID=$!
     # .shadow_pid ("<pid> <starttime>", like .owner_pid) in the run dir and
@@ -1667,6 +1674,8 @@ plan_and_launch_shadow() {
         write_pid_file "$RUN_TMP_DIR/.shadow_pid" "$SHADOW_PID" \
             || log_warn "Could not write $RUN_TMP_DIR/.shadow_pid"
     fi
+    install_signal_traps
+    [[ -z "$pending_signal" ]] || on_signal "$pending_signal"
 
     # Return (releasing the lock) once the new Shadow is visible to the next
     # launch's planner: its comm is "shadow" from exec on, with the taskset

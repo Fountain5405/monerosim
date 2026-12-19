@@ -123,5 +123,44 @@ echo "== wait_for_shadow holds while the pid lives, even if wait returns early"
     (( SECONDS - t0 >= 1 )) && ! [[ -d /proc/$other ]]
 ) && pass "returned only after the process was gone" || fail "returned while the process lived"
 
+# The real plan_and_launch_shadow with a stand-in Shadow binary. proc_starttime
+# is wrapped to send the driver the signal on its first call, that is after
+# the fork and before the pid files exist.
+for sig in TERM INT; do
+    want=143; [[ $sig == INT ]] && want=130
+    echo "== $sig between the launch and the pid-file writes"
+    D="$T/window_$sig"; mkdir -p "$D/run" "$D/ns" "$D/out"
+    printf '#!/bin/bash\necho $$ > "%s/standin_pid"\nexec sleep 600\n' "$D" > "$D/shadow"; chmod +x "$D/shadow"
+    {
+        echo 'set -euo pipefail'
+        echo "source '$SCRIPT_DIR/run_dir_lib.sh'"
+        echo 'YELLOW=""; NC=""; log_warn(){ echo "WARN: $*"; }; log_info(){ :; }'
+        for fn in install_signal_traps on_signal shadow_is_running plan_and_launch_shadow; do extract "$fn"; done
+        cat <<DRIVER
+real=\$(declare -f proc_starttime); eval "\${real/proc_starttime/_real_starttime}"
+proc_starttime() { [[ -e "$D/sent" ]] || { : > "$D/sent"; kill -s $sig \$\$; }; _real_starttime "\$@"; }
+RUN_DIR="$D/run"; RUN_TMP_DIR="$D/ns"; ARCHIVE_DIR="$D/run"; SHADOW_OUTPUT="$D/out"; DATA_DIR="$D/data"
+SHADOW_BIN="$D/shadow"; SCRIPT_DIR="$SCRIPT_DIR/.."; export MONEROSIM_SHADOW_CPU_PINNING=0
+: > "$D/out/shadow_agents.yaml"
+install_signal_traps
+plan_and_launch_shadow
+echo returned > "$D/returned"
+DRIVER
+    } > "$D/driver.sh"
+    env --default-signal=INT bash "$D/driver.sh" > "$D/log" 2>&1 &
+    drv=$!; PIDS+=("$drv")
+    for ((i = 0; i < 150; i++)); do kill -0 "$drv" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$drv" 2>/dev/null; then rc=still-running; else wait "$drv"; rc=$?; fi
+    standin=$(cat "$D/standin_pid" 2>/dev/null); [[ -n "$standin" ]] && PIDS+=("$standin")
+    check "the signal was sent in the window" [ -e "$D/sent" ]
+    check "driver exited $want (rc=$rc)" [ "$rc" = "$want" ]
+    check "nothing ran after the handler" [ ! -e "$D/returned" ]
+    check "the stand-in Shadow is still alive" kill -0 "$standin"
+    check ".shadow_pid in the run dir names it" [ "$(cut -d' ' -f1 "$D/run/.shadow_pid" 2>/dev/null)" = "$standin" ]
+    check ".shadow_pid in the namespace too" [ -s "$D/ns/.shadow_pid" ]
+    check "the message names the running Shadow and --finish" grep -q -- "still running (PID: $standin)" "$D/log"
+    [[ -n "$standin" ]] && kill "$standin" 2>/dev/null
+done
+
 echo "== $fails failure(s)"
 exit $fails
