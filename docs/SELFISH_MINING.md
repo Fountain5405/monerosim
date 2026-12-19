@@ -620,7 +620,7 @@ Properties, by design:
   is not announced.
 - **Config-only wiring.** Set `daemon_options: {sim-relay-alt-blocks: true}` on
   the agents that should publish; no code change per experiment.
-- **Requires `monerod-sim`.** Build with `./setup.sh --sim-binary`. `run_sim.sh`
+- **Requires `monerod-sim`.** Build with `./setup.sh --sim-binary-only`. `run_sim.sh`
   preflight **fails the run** if a config sets the flag but the binary lacks the
   patch — without that gate the tie-block would silently not relay and the run
   would report γ ≈ 0, which is indistinguishable from the genuine result below.
@@ -649,7 +649,7 @@ field set the daemon's behaviour is unchanged.
 ### 9.3 Running phase 4
 
 ```bash
-./setup.sh --sim-binary                      # builds monerod-sim with all patches
+./setup.sh --sim-binary-only                 # builds monerod-sim with all patches
 ./run_sim.sh --config test_configs/selfish_phase4/gamma_relay.yaml --name p4_gamma_relay
 python3 scripts/selfish_mining_analysis.py archived_runs/<run_id>
 ```

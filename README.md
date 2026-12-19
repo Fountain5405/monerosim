@@ -446,10 +446,17 @@ source venv/bin/activate && python -c "import agents; print('Python agents OK')"
 To update monerosim and its dependencies after initial setup:
 
 ```bash
-./update.sh              # Update monerosim only
-./update.sh --all        # Update all repos (monerosim + shadowformonero + monero)
+./update.sh              # Pull monerosim only
+./update.sh --all        # Pull monerosim, then update shadowformonero, monero and cuprate
 ./update.sh --rebuild    # Rebuild binaries after updating
+./update.sh --sim-binary --rebuild   # Rebuild monerod-sim only (no pull)
 ```
+
+`update.sh` pulls this checkout only when you give no component flag (`--shadow`, `--monero`, `--cuprate`, `--sim-binary`) and HEAD is on a branch. With a component flag, or on a detached HEAD (a pinned worktree), it does not pull. `--pull` and `--no-pull` override the first rule; `--pull` on a detached HEAD is an error. A failed checkout, pull or rebuild exits non-zero.
+
+To rebuild only `monerod-sim` after a patch change, run `./setup.sh --sim-binary-only`. It needs a completed `./setup.sh`, and it skips pip, cargo and every other binary. `setup.sh --yes` answers every prompt with its default (unattended).
+
+`setup.sh` and `update.sh` install binaries atomically. They refuse to replace binaries in `~/.monerosim/bin` while you have a live run or any `shadow` process, because daemons that start later exec the new file. `--force` overrides the refusal.
 
 ## Testing
 

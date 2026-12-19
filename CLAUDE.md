@@ -48,7 +48,7 @@ that uses the simulator lives in `studies/`. The repository is public.
   start late import code at their own start time. Run campaigns from a pinned
   worktree: `git worktree add ../runs/<campaign> <sha>`.
 - **Daemon patches change only through `patches/series`**, then rebuild with
-  `./setup.sh --sim-binary`. A patch's bytes are its identity: every binary's
+  `./setup.sh --sim-binary-only`. A patch's bytes are its identity: every binary's
   provenance records its sha256. `run_sim.sh` refuses a `monerod-sim` whose
   recorded patches differ from the series
   (override: `MONEROSIM_SKIP_PROVENANCE_CHECK=1`).

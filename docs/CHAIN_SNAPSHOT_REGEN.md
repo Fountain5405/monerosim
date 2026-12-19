@@ -56,13 +56,15 @@ No submodules — a plain clone is complete.
 ## 2. Build (this bakes in the fix)
 
 ```bash
-./setup.sh --sim-binary
+./setup.sh --sim-binary-only
 ```
 
-`--sim-binary` builds `monerod-sim` = vanilla monerod (`monero.pin`) + our
-patches, **including the fixed `monero-sim-mining.patch`**; it also pulls the
-Shadow fork + monero per the committed `.pin` files, creates `venv/`, and
-installs the Python deps. **First-time build is long** (Shadow + monerod from
+`--sim-binary-only` builds `monerod-sim` = vanilla monerod (`monero.pin`) + our
+patches, **including the fixed `monero-sim-mining.patch`**, and installs it. It
+needs a completed `./setup.sh` (the monero checkout). On a fresh box run
+`./setup.sh --sim-binary` instead: it does the full install (Shadow fork +
+monero per the committed `.pin` files, `venv/`, the Python deps) and builds
+`monerod-sim` too. **The first full build is long** (Shadow + monerod from
 source).
 
 ## 3. Short-verify FIRST (cheap gate — do this before the ~19 h run)

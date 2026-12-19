@@ -59,11 +59,12 @@ in native mode. Mode 2 is today's hard-fork feature, unchanged.
 ## 3. Install
 
 ```bash
-./setup.sh --sim-binary          # build + install ~/.monerosim/bin/monerod-sim (alias monerod-hf)
-./update.sh --sim-binary --rebuild
+./setup.sh --sim-binary-only     # build + install ~/.monerosim/bin/monerod-sim (alias monerod-hf)
+./update.sh --sim-binary --rebuild   # the same build, no pull
 ```
 
-`--sim-binary` builds vanilla `monerod` (`monero.pin`) plus
+`--sim-binary-only` (or `--sim-binary`, which also does the full `setup.sh`
+install) builds vanilla `monerod` (`monero.pin`) plus
 `patches/monero-fakechain-hardforks.patch` and
 `patches/monero-sim-mining.patch`, applied in that order in a detached
 worktree, and installs the result to `~/.monerosim/bin/monerod-sim` along
@@ -71,7 +72,9 @@ with `monerod-sim.provenance` (base tag + both patch sha256s).
 `~/.monerosim/bin/monerod-hf` becomes a symlink to `monerod-sim`, so
 existing fork configs (`daemon: monerod-hf`) keep working unchanged.
 `--hardfork` is accepted as a synonym for `--sim-binary` on both `setup.sh`
-and `update.sh`.
+and `update.sh`. `--sim-binary-only` needs a completed `./setup.sh`. Both
+scripts install atomically and refuse to replace binaries while you have a
+live run or any `shadow` process; `--force` overrides.
 
 `run_sim.sh` preflight gates on the flags a config actually needs: it
 probes the resolved miner binary's `--help` output for

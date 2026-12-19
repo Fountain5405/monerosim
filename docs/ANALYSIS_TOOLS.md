@@ -32,6 +32,7 @@ Common options such as `--run-dir` go before the subcommand: `tx-analyzer --run-
 - `--run-dir <run>` analyses that run. The data dir is then `<run>/shadow.data`, unless `--data-dir` says otherwise.
 - `--data-dir <run>/shadow.data` without `--run-dir` analyses the run that directory sits in (its parent). A `--data-dir` that is not inside a run directory is refused: pass `--run-dir`.
 - With neither flag, the run is `$MONEROSIM_RUN_DIR` if set, else the newest `archived_runs/<run_id>`.
+- An explicit `--run-dir` that is not a directory is an error (non-zero exit, the message names the path). It never falls back to the newest run. This holds when `--shared-dir` and `--log-dir` are both given too.
 - `start_here.sh` passes `--run-dir` for the run you select.
 
 ### Logs it reads
@@ -40,7 +41,8 @@ Common options such as `--run-dir` go before the subcommand: `tx-analyzer --run-
 - Compressed (`.gz`) logs are refused, with an error that names them. Run `gunzip` on them first.
 - It exits non-zero when it parsed no daemon log.
 - Only agents that run a daemon count as nodes. A daemon whose log was not parsed is reported as "no log", not as isolated. Miners are the agents whose registry `is_miner` attribute is set.
-- The parsed logs are cached in `<data-dir>/parsed_logs.v2.bincode`. `--no-cache` forces a re-parse.
+- The parsed logs are cached in `parsed_logs.v3.bincode`, stored with the run it came from: in `<run>/shadow.data` (else the run dir), or in `--data-dir` when you give one. It is not written to `./shadow.data`. A `.v2` file is ignored. The cache is used only when the log dir, the agent ids and IPs, and each log file's name, size and mtime all match; otherwise it is re-parsed. `--no-cache` forces a re-parse.
+- `network-graph` counts a connection to a node that has no log once. "Active connections" and "Still open" are half the endpoints whose peer has a log, plus one for each endpoint whose peer has none. Before this, such connections were halved too and the counts came out low.
 
 ## Rust Analyzer (`tx-analyzer`)
 
@@ -127,6 +129,19 @@ cargo build --release --bin tx-analyzer
 # Bandwidth analysis with category breakdown
 ./target/release/tx-analyzer bandwidth --by-category --per-node --top 20
 ```
+
+## Network connectivity (`scripts/analyze_network_connectivity.py`)
+
+A Python script that builds the P2P graph from the daemon logs and the config.
+
+```bash
+venv/bin/python scripts/analyze_network_connectivity.py --config <config.yaml> --run-dir archived_runs/<run_id>
+```
+
+- `--run-dir` supplies the logs, the registry, the generated `shadow_agents.yaml` and the output directory (`<run>/analysis_output/network_connectivity`). Without it, the run is `$MONEROSIM_RUN_DIR`, else the newest run.
+- `--logs <dir>` names a daemon log directory instead. It now needs `--run-dir` or `--registry-dir`; the newest run is no longer borrowed to go with it. Before, `--logs` alone paired your logs with the newest run's registry. Exit 2 without either, and exit 2 when `--logs` is not a directory.
+- `--registry-dir <dir>` names the agent registry. With `--logs` it replaces `--run-dir`; with no run at all, `--output` is required.
+- It exits 1 when it finds no nodes or no connections, so an empty `--logs` directory is a failure, not a report.
 
 ## Analysis Types
 

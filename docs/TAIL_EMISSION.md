@@ -69,7 +69,8 @@ off. monerosim therefore:
 ## Binary
 
 `patches/monero-sim-tail-emission.patch`, built into `monerod-sim` (alias
-`monerod-hf`) by `./setup.sh --sim-binary`. Off by default: without the flag
+`monerod-hf`) by `./setup.sh --sim-binary-only` (or `--sim-binary`, which
+also does the full install). Off by default: without the flag
 the daemon behaves exactly like stock.
 
 ## Validation (2026-10-12)

@@ -76,13 +76,16 @@ genuinely build different transactions on each side. 15→16 is near-ceremony.
 ## 3. Install
 
 ```bash
-./setup.sh --sim-binary          # build + install ~/.monerosim/bin/monerod-sim (alias monerod-hf)
-./update.sh --sim-binary --rebuild
+./setup.sh --sim-binary-only     # build + install ~/.monerosim/bin/monerod-sim (alias monerod-hf)
+./update.sh --sim-binary --rebuild   # the same build, no pull
 ```
 
 `monerod-hf` is now a symlink to `monerod-sim`, which also carries the
 native-mining patch (docs/NATIVE_MINING.md); `daemon: monerod-hf` keeps
 working. `--hardfork` is accepted as a synonym for `--sim-binary`.
+`--sim-binary-only` needs a completed `./setup.sh`. `setup.sh` and `update.sh`
+refuse to replace binaries while you have a live run or any `shadow` process;
+`--force` overrides.
 
 - Built in a **detached worktree** of the pinned checkout; the patch never
   touches the main monero tree. `git apply --check` is the tripwire: when

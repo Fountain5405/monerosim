@@ -27,12 +27,19 @@ This parses your YAML configuration and generates:
 
 The `--output` flag defaults to `shadow_output` if omitted.
 
+`--output` must name a new directory, an empty one, or one the generator made before. The generator writes a `.monerosim_output_dir` marker into every output directory. It clears old output (its config, `scripts/` and `topology.gml`) only from a marked directory, and leaves other entries there alone. It refuses a non-empty directory without the marker and changes nothing, including the output of an older monerosim, which has no marker: delete that directory by hand. `run_sim.sh` always uses a new directory.
+
 ### CLI Options
 
 | Flag | Description |
 |------|-------------|
 | `--config <path>` | Path to YAML configuration file (required) |
 | `--output <path>` | Output directory (default: `shadow_output`) |
+| `--daemon-stdout keep\|discard` | Keep or discard the daemons' console output. Overrides `general.daemon_stdout`. |
+| `--daemon-data-dir <dir>` | Put the daemons' data dirs at `<dir>/monero-<id>`. Overrides `general.daemon_data_dir` and `$MONEROSIM_DAEMON_DATA_DIR`. `run_sim.sh --ramdisk` passes its mount here. |
+| `--summary` | Load and validate the config, print one line of counts (agents, miners, users, relays, fallback seed hosts, parallelism, `stop_time`) and exit. Writes nothing. Overrides are not applied. |
+
+`run_sim.sh --daemon-stdout` and `--ramdisk` reach the generator as these flags. The config file is not rewritten, so the archived `input_config.yaml` is your file, and `source_state.txt` records the flags as `generator_args:`.
 
 ## Step 2: Run the Simulation
 
@@ -56,6 +63,63 @@ tail <run_dir>/shadow_run.log
 ```
 
 Do **not** use `tail -f` as it consumes unnecessary resources.
+
+### Preflight
+
+`./run_sim.sh --preflight-only --config <file>` inspects the config and estimates disk use, then exits. It creates no run directory and starts no Shadow. The agent counts it prints come from `monerosim --summary`: miners are the agents that have `hashrate`, and the total is the number of entries in the `agents:` map. The generator must exist for that, so preflight builds it (a cargo no-op when current). `--preflight-only --no-build` skips the build and uses the binary as it is.
+
+### Binary provenance
+
+Each run writes `<run_dir>/binary_provenance.txt`, after generation. It lists the generator and Shadow with their versions, every executable named in the generated Shadow config (the daemon behind a `-quiet` wrapper, not the wrapper), the agents' `python3`, and the installed `monerod` and `monerod-sim`, each with its sha256, mtime and path, then the contents of each binary's `.provenance` file. A missing binary is a `WARNING:` line in the file and on stderr. With `--no-build`, a generator older than the newest tracked file under `src/` also gets a `WARNING:` line: that run generates with code that is not the checkout's.
+
+## Run lifecycle
+
+A run's directory, `archived_runs/<run_id>/`, is in one of four states. `scripts/run_dirs.py list`, the wizard menus and the sweep, compress and prune tools show it.
+
+| State | Meaning |
+|-------|---------|
+| `live` | Its `run_sim.sh` or its Shadow is still running. |
+| `complete` | `summary.txt` exists. |
+| `failed` | It failed before Shadow started (the build, generation or a binary check). `.failed_before_launch` holds the reason. Nothing ran, and the run left no `/tmp/monerosim-<runid>/` directory. The run directory is kept for `build.log` and `monerosim.log`; delete it. |
+| `incomplete` | None of these: for example a run that was killed. |
+
+`run_sim.sh` writes `.owner_pid` (its own pid) and, at launch, `.shadow_pid` (Shadow's pid), each as `<pid> <start time>`, so a reused pid is not mistaken for the run. A run is live while either process lives. Run `scripts/check_sim.sh <run_dir>` to see Shadow's status in every launch shape.
+
+### Leaving a run: Ctrl-C and `--finish`
+
+Ctrl-C in the live monitor stops the monitor and `run_sim.sh`, and Shadow keeps running. `run_sim.sh` exits 130. SIGTERM does the same and exits 143. A dropped SSH session leaves a run in the same state. The message names the Shadow pid and `--finish`. Nothing is archived at that point.
+
+```bash
+./run_sim.sh --finish <run_dir>
+```
+
+`--finish` takes over a run whose `run_sim.sh` is gone. It waits for that run's Shadow to exit, then does the normal end of a run: archive, summary, exit status. It uses the options the run was started with (`--no-archive`, `--no-clean`, `--analyze`, `--archive-blockchain`), which `run_sim.sh` records in `shadow_output/run_env.sh`; other options on the `--finish` line are ignored. It needs no `--config`, and a relative `<run_dir>` is taken from where you call it. The exit code comes from `shadow_run.log`: a log that says "Shadow completed successfully" gives 0, a log that reached the end of the simulation gives 1, and anything else records -1 and exits 1. No memory samples are taken while it waits.
+
+`--finish` refuses, and exits non-zero, when the run's `run_sim.sh` is still alive, the run is already archived, it ended with `--no-archive`, it never started Shadow, `.shadow_pid` is malformed, or (for a `--ramdisk` run) the ramdisk or the daemon data dir is gone.
+
+A run that has lost its `run_sim.sh` is still live. The sweep (`scripts/sweep_stale_runs.sh`), `scripts/compress_archives.sh`, `scripts/prune_archives.sh`, `scripts/check_sim.sh` and the wizard all leave it alone, and the next launch's preflight lists it among the live runs.
+
+### The wizard's archive menus
+
+The archive menus in `start_here.sh` (analysis, prune, delete) read the archive base from `$MONEROSIM_ARCHIVE_BASE`, else `archived_runs/`. They show each run's state and size, and include runs that `--zfs-scratch` made as symlinks. A live run is shown but has no number, so it cannot be selected, and delete checks again just before it removes anything. Deleting a symlinked run removes the pool directory and then the link. Prune skips live runs and goes on to the next selection when it refuses one.
+
+### `--ramdisk`
+
+The tmpfs mount holds the daemons' data until the run is archived. A detached watchdog unmounts it once Shadow and the run's owner (`run_sim.sh`, or a later `--finish`) are both gone, unless the run is marked `.keep` (`--no-clean`, or a failed archive) or `.shadow_pid` is still in the run dir, which means the run was never archived. In those cases the mount stays, and `--finish` unmounts it after archiving. With `--no-clean`, `run_sim.sh` prints the `umount` command. `run_env.sh` records the mount as `MONEROSIM_RAMDISK_PATH`. The next launch on the box still unmounts any of your ramdisks that no process has open, so run `--finish` before launching again.
+
+### Alerts while a run is going
+
+A sampler runs every 30 s, with or without the live monitor. It writes `<run_dir>/memory_samples.csv`, `<run_dir>/memory_status` and `<run_dir>/memory_alerts.log`. It judges four conditions independently:
+
+| Level | Condition |
+|-------|-----------|
+| `warn`, `critical` | Memory pressure. |
+| `stalled` | The simulated clock has shown the same second for 15 wall minutes (`MONEROSIM_STALL_MINUTES`). Not judged before the first progress line, or once sim time reaches `stop_time` (teardown can take many minutes). Runs with `progress: false` print no progress lines, so they are never judged. |
+| `disk` | Free space is under the floor on the filesystem of the data dir, or of the tmp root (`/tmp`, or the scratch pool). The floor is the larger of 2% of the filesystem and 20 GB (`MONEROSIM_DISK_ALERT_GB`), capped at 25% of the filesystem so a small tmpfs does not alarm from the first sample. A full disk hangs Shadow silently. |
+
+`memory_status` has one `<level>|<message>` line for each active condition, most severe first, or `ok|` when there is none. A reader that wants one status takes line 1. `memory_alerts.log` gets a line when a condition starts or changes level, a repeat every 30 minutes while it lasts, and a `<LEVEL> CLEARED` line when it ends. A sampler that cannot run writes one `SAMPLER:` line, so a failed sampler does not look like a healthy run. `scripts/check_sim.sh` prints every active condition and the last three alerts.
+
+The live monitor shows `Free disk:` for the data dir and the tmp root, and its `Processes:` line counts only this run's process tree, so a box with several runs does not show their sum.
 
 ## Step 3: Wait for Completion
 
@@ -90,11 +154,12 @@ There is an LLM-generated analysis tool (`tx-analyzer`, the Rust binary at `targ
 | Log | Path |
 |-----|------|
 | Shadow main log | `<run_dir>/shadow_run.log` |
-| Daemon logs | `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` (archive: `<run_dir>/daemon_logs/monero-<node>/bitmonero.log`) |
+| Daemon logs | `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` (archive: `<run_dir>/daemon_logs/monero-<node>/bitmonero.log`). When monerod rotates its log (`max-log-file-size`), the rotated `bitmonero.log-<timestamp>[.gz]` pieces are archived beside it, and the monitor agent reads the tail of the rotated log. |
 | Agent logs (Python) | `<run_dir>/shadow.data/hosts/[hostname]/bash.*.stdout` |
 | Daemon console | `<run_dir>/shadow.data/hosts/[hostname]/<binary>-quiet.<id>.stdout` is empty by design (stdout is discarded by default); `<binary>-quiet.<id>.stderr` sits beside it. `--daemon-stdout keep` restores `monerod.<id>.stdout`. |
 | Wallet-rpc logs | `$MONEROSIM_SHARED_DIR/<id>_wallet/monero-wallet-rpc.log` (archive: `<run_dir>/wallets/<id>_wallet/monero-wallet-rpc.log`). Each wallet has its own file; before, every wallet appended to one file beside the binary. A `log-file` in `wallet_defaults` or `wallet_options` overrides it. |
 | Shared state | `$MONEROSIM_SHARED_DIR/*.json` |
+| Binaries and alerts | `<run_dir>/binary_provenance.txt`, `memory_samples.csv`, `memory_status`, `memory_alerts.log` (see Run lifecycle) |
 
 `$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR` are per-run paths under `/tmp/monerosim-<runid>/`; run `source <run_dir>/shadow_output/run_env.sh` to load them (see Step 1). The legacy global defaults (`/tmp/monero-[agent]/`, `/tmp/monerosim_shared/`) only apply when the generator is run standalone, outside `run_sim.sh`.
 
@@ -193,7 +258,8 @@ These appear on every Monerosim run. They are not portability issues, not config
 
 If any of the following appear, the simulation likely has a real problem:
 
-- **Non-zero exit code from `run_sim.sh`** — Shadow itself crashed.
+- **Non-zero exit code from `run_sim.sh`** — Shadow itself crashed. Exit 130 or 143 is not a failure: you or a signal stopped `run_sim.sh` and Shadow is still running (see [Run lifecycle](#run-lifecycle)).
+- **`STALLED` or `DISK` in `memory_alerts.log`**, or a banner on the monitor — the simulated clock froze, or a disk is nearly full. A full disk hangs Shadow; free space first.
 - **`[ERROR]` lines (not `[WARN]`) in `shadow_run.log`** — Shadow recorded an error condition. Read surrounding context.
 - **`Killed` or signal-related shutdowns of monerod processes mid-sim** — typically OOM, or a crash. Check `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` for the cause.
 - **`daemon_logs/` missing `bitmonero.log` for many nodes** at end of sim — many daemons failed to start or were killed. Daemon console output is discarded by default; use `--daemon-stdout keep` to get it back in `shadow.data/hosts/*/monerod.*.stdout`.
