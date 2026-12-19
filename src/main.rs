@@ -129,9 +129,17 @@ fn generated_entries(config_name: &std::ffi::OsStr) -> [&std::ffi::OsStr; 3] {
     ]
 }
 
+/// Marker the generator writes into every `--output` directory it generates
+/// into. Old output is cleared only from a directory that has it (or is empty).
+const OUTPUT_DIR_MARKER: &str = ".monerosim_output_dir";
+
 /// Entries to remove from `output_dir` before generating: the ones the
-/// generator itself writes. Errors, touching nothing, if the directory holds
-/// anything else; a missing or empty directory needs no cleanup.
+/// generator itself writes. A missing or empty directory needs no cleanup. A
+/// non-empty one must carry [`OUTPUT_DIR_MARKER`], proving an earlier run of
+/// this generator made it; otherwise (a user's directory that happens to hold
+/// a `scripts/`, or output of a version that wrote no marker) errors, touching
+/// nothing. Entries of a marked directory that are not the generator's own are
+/// left alone.
 fn plan_output_cleanup(output_dir: &Path, config_name: &std::ffi::OsStr) -> Result<Vec<PathBuf>> {
     if !output_dir.exists() {
         return Ok(Vec::new());
@@ -144,15 +152,23 @@ fn plan_output_cleanup(output_dir: &Path, config_name: &std::ffi::OsStr) -> Resu
         names.push(entry?.file_name());
     }
     names.sort();
-    if let Some(other) = names.iter().find(|n| !ours.contains(&n.as_os_str())) {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !names.iter().any(|n| n == OUTPUT_DIR_MARKER) {
         color_eyre::eyre::bail!(
-            "refusing to generate into '{}': it contains '{}', which the generator did not write. \
+            "refusing to generate into '{}': it contains '{}' but no {} marker, so this generator              did not create it (output of an older monerosim has no marker either). \
              Use a new or empty directory for --output",
             output_dir.display(),
-            other.to_string_lossy()
+            names[0].to_string_lossy(),
+            OUTPUT_DIR_MARKER
         );
     }
-    Ok(names.iter().map(|n| output_dir.join(n)).collect())
+    Ok(names
+        .iter()
+        .filter(|n| ours.contains(&n.as_os_str()))
+        .map(|n| output_dir.join(n))
+        .collect())
 }
 
 /// Refuse a pre-existing `general.shared_dir` that is neither empty nor marked
@@ -513,6 +529,11 @@ fn main() -> Result<()> {
             output_dir.display()
         )
     })?;
+    fs::write(
+        output_dir.join(OUTPUT_DIR_MARKER),
+        "created by monerosim; the next generation may clear its output here\n",
+    )
+    .wrap_err("Failed to write output directory marker")?;
     fs::create_dir_all(shared_dir).wrap_err("Failed to create shared directory")?;
     fs::write(
         shared_dir.join(SHARED_DIR_MARKER),

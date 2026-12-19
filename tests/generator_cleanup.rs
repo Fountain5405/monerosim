@@ -157,3 +157,77 @@ fn daemon_data_cleanup_only_removes_agent_dirs() {
     assert!(daemon.join("monero-not-an-agent/keep.txt").is_file());
     assert!(!daemon.join("monero-miner-001").exists());
 }
+
+const OUTPUT_MARKER: &str = ".monerosim_output_dir";
+
+/// N-2: an output directory the generator creates is marked, and the marked
+/// directory is cleared and regenerated into; entries that are not the
+/// generator's own survive.
+#[test]
+fn output_dir_gets_a_marker_and_is_reusable() {
+    for form in ["dir", "yaml"] {
+        let tmp = TempDir::new().unwrap();
+        let out = tmp.path().join("out");
+        let target = if form == "dir" {
+            out.clone()
+        } else {
+            out.join("my_config.yaml")
+        };
+        let o = run(tmp.path(), &target);
+        assert!(o.status.success(), "{form}: {}", stderr(&o));
+        assert!(out.join(OUTPUT_MARKER).is_file(), "{form}: marker written");
+        fs::write(out.join("scripts/stale.sh"), "stale").unwrap();
+        fs::write(out.join("note.txt"), "mine").unwrap();
+        let o = run(tmp.path(), &target);
+        assert!(o.status.success(), "{form} again: {}", stderr(&o));
+        assert!(!out.join("scripts/stale.sh").exists(), "{form}: old output cleared");
+        assert!(out.join("note.txt").is_file(), "{form}: foreign entry kept");
+    }
+}
+
+/// N-2: an existing empty directory is fine, and gets marked.
+#[test]
+fn empty_output_dir_is_accepted_and_marked() {
+    let tmp = TempDir::new().unwrap();
+    let out = tmp.path().join("out");
+    fs::create_dir_all(&out).unwrap();
+    let o = run(tmp.path(), &out);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(out.join(OUTPUT_MARKER).is_file());
+    assert!(out.join("shadow_agents.yaml").is_file());
+}
+
+/// N-2: a user directory that holds only a `scripts/` of its own (a name the
+/// generator also writes) is not the generator's: refused, nothing deleted.
+#[test]
+fn user_dir_with_its_own_scripts_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let out = tmp.path().join("out");
+    fs::create_dir_all(out.join("scripts")).unwrap();
+    fs::write(out.join("scripts/mine.sh"), "precious").unwrap();
+
+    let o = run(tmp.path(), &out);
+    assert_refused(&o, &out, "scripts");
+    assert_eq!(
+        fs::read_to_string(out.join("scripts/mine.sh")).unwrap(),
+        "precious"
+    );
+    assert!(!out.join("shadow_agents.yaml").exists());
+}
+
+/// N-2: output of an older generator has no marker: refused with a message
+/// that says why and what to do, nothing deleted.
+#[test]
+fn old_unmarked_generator_output_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let out = tmp.path().join("out");
+    fs::create_dir_all(out.join("scripts")).unwrap();
+    fs::write(out.join("shadow_agents.yaml"), "old").unwrap();
+    fs::write(out.join("topology.gml"), "old").unwrap();
+
+    let o = run(tmp.path(), &out);
+    assert_refused(&o, &out, "scripts");
+    assert!(stderr(&o).contains(OUTPUT_MARKER), "{}", stderr(&o));
+    assert_eq!(fs::read_to_string(out.join("shadow_agents.yaml")).unwrap(), "old");
+    assert!(out.join("scripts").is_dir());
+}
