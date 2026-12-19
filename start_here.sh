@@ -311,7 +311,7 @@ show_archived_runs() {
         local note=""
         [[ "${AR_PATH[$k]}" != "${AR_TARGET[$k]}" ]] && note="  ${DIM}-> ${AR_TARGET[$k]}${NC}"
         if [[ "${AR_STATE[$k]}" == "live" ]]; then
-            printf "%-2s %-9s %-11s %s%b\n" "--" "$(_human_size "${AR_SIZE[$k]}")" "${RED}live${NC}" "${AR_ID[$k]}" "$note"
+            printf "%-2s %-9s ${RED}%-11s${NC} %s%b\n" "--" "$(_human_size "${AR_SIZE[$k]}")" "live" "${AR_ID[$k]}" "$note"
             continue
         fi
         SEL_ID+=("${AR_ID[$k]}"); SEL_PATH+=("${AR_PATH[$k]}")
