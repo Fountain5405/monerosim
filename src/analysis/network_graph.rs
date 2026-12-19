@@ -18,9 +18,10 @@ pub struct NetworkSnapshot {
     pub timestamp: SimTime,
     /// Human-readable time description
     pub time_label: String,
-    /// Number of active connections: each connection is logged at both of its
-    /// ends, so this is half the endpoint count (rounded up when one end is
-    /// missing from the logs)
+    /// Number of active connections: a connection between two nodes with
+    /// parsed logs is logged at both ends (half the endpoints, rounded up); a
+    /// connection to a node with no parsed log (cuprated, missing log) has one
+    /// endpoint and counts once
     pub total_connections: usize,
     /// Number of active connection endpoints (one per node-side of a connection)
     #[serde(default)]
@@ -131,7 +132,8 @@ pub struct ConnectionChurnStats {
     /// Median age of connections still open at the end of the log
     #[serde(default)]
     pub median_open_age_sec: f64,
-    /// Connections still open at the end of the log (half the endpoint count)
+    /// Connections still open at the end of the log (counted as
+    /// `NetworkSnapshot::total_connections`)
     pub long_lived_connections: usize,
     /// Short-lived connections (< 60 seconds)
     pub short_lived_connections: usize,
@@ -288,6 +290,7 @@ pub fn analyze_network_graph(
         total_closes,
         &connection_durations,
         &connection_state,
+        &daemon_node_ids,
         end_time,
     );
 
@@ -319,6 +322,13 @@ pub fn analyze_network_graph(
     }
 }
 
+/// Connections from endpoint counts. `logged_peer`: endpoints whose peer has
+/// a parsed log, so the connection is seen from both ends (halved).
+/// `unlogged_peer`: endpoints whose peer has none, the only end there is.
+fn connection_count(logged_peer: usize, unlogged_peer: usize) -> usize {
+    logged_peer.div_ceil(2) + unlogged_peer
+}
+
 /// Create a network snapshot at a specific point in time
 fn create_snapshot(
     timestamp: SimTime,
@@ -328,6 +338,7 @@ fn create_snapshot(
 ) -> NetworkSnapshot {
     let mut node_degrees: HashMap<String, NodeDegree> = HashMap::new();
     let mut active_endpoints = 0usize;
+    let mut unlogged_peer_endpoints = 0usize;
 
     // Initialize all daemon nodes
     for &node_id in daemon_nodes {
@@ -350,11 +361,14 @@ fn create_snapshot(
 
         for conn in connections.values() {
             // Only count connections to other daemon nodes
-            if conn.peer_node.is_none() {
+            let Some(peer) = conn.peer_node.as_deref() else {
                 continue;
-            }
+            };
 
             active_endpoints += 1;
+            if !daemon_nodes.contains(peer) {
+                unlogged_peer_endpoints += 1;
+            }
 
             let degree = node_degrees.entry(node_id.clone()).or_insert(NodeDegree {
                 node_id: node_id.clone(),
@@ -405,7 +419,10 @@ fn create_snapshot(
     NetworkSnapshot {
         timestamp,
         time_label,
-        total_connections: active_endpoints.div_ceil(2),
+        total_connections: connection_count(
+            active_endpoints - unlogged_peer_endpoints,
+            unlogged_peer_endpoints,
+        ),
         active_endpoints,
         node_degrees,
         avg_outbound,
@@ -492,6 +509,7 @@ fn calculate_churn_stats(
     total_closes: usize,
     durations: &[f64],
     final_state: &HashMap<String, HashMap<String, ActiveConnection>>,
+    daemon_nodes: &HashSet<&str>,
     end_time: SimTime,
 ) -> ConnectionChurnStats {
     let avg_duration_sec = super::stats::mean(durations);
@@ -507,7 +525,16 @@ fn calculate_churn_stats(
         .flat_map(|conns| conns.values())
         .map(|c| end_time - c.open_time)
         .collect();
-    let long_lived = open_ages.len().div_ceil(2);
+    let unlogged_peer = final_state
+        .values()
+        .flat_map(|conns| conns.values())
+        .filter(|c| {
+            c.peer_node
+                .as_deref()
+                .is_some_and(|p| !daemon_nodes.contains(p))
+        })
+        .count();
+    let long_lived = connection_count(open_ages.len() - unlogged_peer, unlogged_peer);
 
     // Count short-lived connections (< 60 seconds)
     let short_lived = durations.iter().filter(|&&d| d < 60.0).count();
@@ -693,6 +720,35 @@ mod tests {
         assert_eq!(r.final_state.active_endpoints, 2);
         assert_eq!(r.final_state.total_connections, 1);
         assert_eq!(r.churn_stats.long_lived_connections, 1);
+    }
+
+    /// B2-3: a connection whose peer has no parsed log (cuprated, missing log)
+    /// has one endpoint only: it counts once, not half. a-b is logged at both
+    /// ends; a-c and b-c only at the logged end. That is 3 connections.
+    #[test]
+    fn a_connection_to_a_node_without_a_log_is_counted_once() {
+        let agents = vec![
+            agent("a", "1.0.0.1"),
+            agent("b", "1.0.0.2"),
+            agent("c", "1.0.0.3"),
+        ];
+        let mut da = NodeLogData::new("a".into());
+        da.connection_events = vec![
+            ev(1.0, "1.0.0.2", "ab", Outbound, true),
+            ev(1.0, "1.0.0.3", "ac", Outbound, true),
+        ];
+        let mut db = NodeLogData::new("b".into());
+        db.connection_events = vec![
+            ev(1.1, "1.0.0.1", "ba", Inbound, true),
+            ev(1.1, "1.0.0.3", "bc", Outbound, true),
+        ];
+        let log_data: HashMap<String, NodeLogData> =
+            [("a".to_string(), da), ("b".to_string(), db)].into();
+        let r = analyze_network_graph(&log_data, &agents, None, 12);
+        assert_eq!(r.nodes_without_log, vec!["c".to_string()]);
+        assert_eq!(r.final_state.active_endpoints, 4);
+        assert_eq!(r.final_state.total_connections, 3);
+        assert_eq!(r.churn_stats.long_lived_connections, 3);
     }
 
     /// MEAS-9: closed-connection durations and the ages of still-open ones

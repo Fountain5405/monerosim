@@ -95,11 +95,13 @@ fn network_graph_honours_expected_outbound_and_splits_durations() {
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let s = stdout(&o);
     assert!(s.contains("Validation (expected max outbound: 1)"), "{s}");
-    // 6 connection endpoints are open at the end of the logs: 3 connections;
-    // 12 endpoints closed earlier (these are measured separately)
-    assert!(s.contains("Active connections: 3 (6 endpoints)"), "{s}");
+    // 6 connection endpoints are open at the end of the logs: 4 connections
+    // (miner-001<->user-02 and user-01<->user-02 are logged at both ends, 2
+    // each; the two endpoints to relay-001, which has no log, count once each,
+    // B2-3); 12 endpoints closed earlier (measured separately)
+    assert!(s.contains("Active connections: 4 (6 endpoints)"), "{s}");
     assert!(s.contains("Closed connections: 12 measured"), "{s}");
-    assert!(s.contains("Still open: 3 connections"), "{s}");
+    assert!(s.contains("Still open: 4 connections"), "{s}");
     assert!(s.contains("No log (not analysed): relay-001"), "{s}");
     assert!(!s.contains("Isolated nodes"), "{s}");
     // times are relative to the simulation start, not hours since 1970
