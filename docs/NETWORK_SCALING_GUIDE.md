@@ -65,12 +65,10 @@ Create a configuration file `config_large_scale.yaml`:
 ```yaml
 general:
   stop_time: "1h"
-  fresh_blockchain: true
 
 network:
   path: "topology_5k.gml"  # Use the generated GML file
   peer_mode: "Dynamic"
-  topology: "Mesh"
 
 agents:
   user_agents:
@@ -175,7 +173,6 @@ Configure agents to be placed sparsely on the large topology.
 network:
   path: "topology_5k.gml"  # Path to generated GML file
   peer_mode: "Dynamic"     # Use dynamic peer discovery
-  topology: "Mesh"         # Network topology type
 
 agents:
   user_agents:
@@ -197,7 +194,7 @@ agents:
 
 **Sparse Placement:**
 - Agents are distributed across available GML nodes
-- IP addresses are taken from pre-allocated GML node IPs
+- IP addresses are taken from pre-allocated GML node IPs. Without them, each GML node (AS) gets a /24, or a /16 when the GML has more than 1,200 nodes (such as `topology_5k.gml`)
 - Ensures geographic distribution when possible
 
 ### Step 3: Generate Shadow Configuration
@@ -259,9 +256,11 @@ top -p $(pgrep shadow)
 network:
   path: "topology_5k.gml"     # Path to GML topology file
   peer_mode: "Dynamic"        # Dynamic, Hardcoded, or Hybrid
-  topology: "Mesh"            # Star, Mesh, Ring, or DAG
-  seed_nodes: []              # Optional explicit seed nodes
+  # topology: Ring            # Star, Mesh, Ring or Dag; Hardcoded and Hybrid only
+  # seed_nodes: [relay-001]   # Optional seed agents, by agent id (Dynamic or Hybrid)
 ```
+
+`topology` under `peer_mode: Dynamic` is an error, and so is an empty `seed_nodes` list. See [CONFIGURATION.md](CONFIGURATION.md#network-section) for what each mode does.
 
 ### Agent Configuration
 
@@ -294,7 +293,6 @@ agents:
 ```yaml
 general:
   stop_time: "2h"              # Simulation duration
-  fresh_blockchain: true       # Start with new blockchain
   log_level: "info"            # Logging verbosity
 ```
 

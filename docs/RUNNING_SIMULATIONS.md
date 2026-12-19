@@ -93,6 +93,7 @@ There is an LLM-generated analysis tool (`tx-analyzer`, the Rust binary at `targ
 | Daemon logs | `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` (archive: `<run_dir>/daemon_logs/monero-<node>/bitmonero.log`) |
 | Agent logs (Python) | `<run_dir>/shadow.data/hosts/[hostname]/bash.*.stdout` |
 | Daemon console | `<run_dir>/shadow.data/hosts/[hostname]/<binary>-quiet.<id>.stdout` is empty by design (stdout is discarded by default); `<binary>-quiet.<id>.stderr` sits beside it. `--daemon-stdout keep` restores `monerod.<id>.stdout`. |
+| Wallet-rpc logs | `$MONEROSIM_SHARED_DIR/<id>_wallet/monero-wallet-rpc.log` (archive: `<run_dir>/wallets/<id>_wallet/monero-wallet-rpc.log`). Each wallet has its own file; before, every wallet appended to one file beside the binary. A `log-file` in `wallet_defaults` or `wallet_options` overrides it. |
 | Shared state | `$MONEROSIM_SHARED_DIR/*.json` |
 
 `$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR` are per-run paths under `/tmp/monerosim-<runid>/`; run `source <run_dir>/shadow_output/run_env.sh` to load them (see Step 1). The legacy global defaults (`/tmp/monero-[agent]/`, `/tmp/monerosim_shared/`) only apply when the generator is run standalone, outside `run_sim.sh`.
@@ -222,7 +223,7 @@ agents:
     enable_alerts: true
 ```
 
-The monitor writes status information internally during the simulation. Review its logs post-simulation.
+The monitor writes status information internally during the simulation. Review its logs post-simulation. It runs one last poll before the stop (`max(2 x the last poll's duration, 30 s)` early) and writes `final_report.json` with status `completed`.
 
 What the monitor reports:
 
@@ -252,6 +253,6 @@ Using a typical configuration:
 
 **Permission errors on shadow.data**: Monero wallet-rpc sometimes creates directories with restrictive permissions. The Monerosim CLI handles this automatically when cleaning up, but if you need to manually delete: `chmod -R 755 shadow.data && rm -rf shadow.data`.
 
-**Processes not connecting**: Check that `peer_mode` is set correctly and that seed nodes are reachable for Hardcoded/Hybrid modes.
+**Processes not connecting**: Check that `peer_mode` is set correctly. In Hardcoded mode each daemon dials only its template neighbours, so check that they run. Under Dynamic and Hybrid, check that the seed agents (the miners, or `network.seed_nodes`) are running.
 
 **High memory usage**: Large simulations (100+ agents) require 16GB+ RAM. Consider reducing agent count or using a shorter `stop_time` for initial testing.

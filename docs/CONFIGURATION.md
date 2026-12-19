@@ -29,7 +29,6 @@ general:
   stop_time: "8h"                  # Required. Simulation duration (e.g., "30m", "2h", "8h")
   simulation_seed: 12345           # Global seed for deterministic simulations (default: 12345)
   parallelism: 0                   # Shadow worker threads: 0=all free physical cores (run_sim.sh), 1=deterministic, N=fixed
-  fresh_blockchain: true           # Start from genesis block
   log_level: info                  # Agent log level: trace/debug/info/warn/error
   shadow_log_level: info           # Shadow's own log level
   progress: true                   # Show simulation progress on stderr
@@ -37,7 +36,7 @@ general:
   bootstrap_end_time: "4h"         # High bandwidth / no packet loss until this time
   difficulty_cache_ttl: 30         # Seconds to cache difficulty in autonomous miners
   process_threads: 1               # Thread-pool size INSIDE each simulated daemon (not Shadow's; see `parallelism`)
-  native_preemption: false         # Shadow native preemption (breaks determinism)
+  native_preemption: false         # Shadow native preemption (breaks determinism); unset = auto, see below
 
   # Default options applied to all daemons (overridable per-agent)
   daemon_defaults:
@@ -67,22 +66,47 @@ general:
 | `stop_time` | string | required | Simulation duration |
 | `simulation_seed` | u64 | 12345 | Seed for deterministic simulations |
 | `parallelism` | u32 | 0 (auto) | Shadow worker threads, one per physical core. `run_sim.sh` gives each run its own cores: it skips cores that other live Shadow runs have pinned and starts Shadow under `taskset` with the rest. 0 takes one core per simulated host, up to every free core (Shadow never runs more workers than hosts; its own auto mode would count only one socket's cores, 64 of 128 on a 2 x 64-core box). N takes N cores (again at most one per host), which leaves the rest of the machine to runs started later. Set N if another simulation may run at the same time; see [Running several simulations at once](#running-several-simulations-at-once). Never more than the physical cores: two workers per core ran 1.29x slower. |
-| `fresh_blockchain` | bool | true | Start from genesis |
 | `log_level` | string | "info" | Agent log level |
 | `shadow_log_level` | string | "info" | Shadow log level |
 | `progress` | bool | true | Show progress on stderr |
-| `enable_dns_server` | bool | - | Enable DNS discovery agent |
+| `enable_dns_server` | bool | false | Enable DNS discovery agent. Every shipped config sets it to `true`. |
 | `bootstrap_end_time` | string | - | Bootstrap period end time |
 | `difficulty_cache_ttl` | u32 | 30 | Difficulty cache TTL (seconds) |
 | `process_threads` | u32 | 1 | Thread-pool size inside **each simulated daemon**: monerod gets `--max-concurrency=N --prep-blocks-threads=N`; cuprated pins its tokio/rayon/storage pools to N. Not applied to wallet-rpc or Python agents. **Not** Shadow's worker-thread count (that is `parallelism`): cost scales with N x number of daemons, so keep it small (1 or 2). `0` omits the monerod flags, so every node sizes its pools from the host's core count. |
 | `daemon_stdout` | enum | `discard` | Where the daemons' console output goes: `discard` sends stdout to /dev/null via a wrapper (the daemon's log file has every line stdout had; stderr is kept), `keep` lets Shadow write `<binary>.<id>.stdout`. Analyses read `daemon_logs/<node>/bitmonero.log`; see `scripts/daemon_output.py`. With `discard`, keep `daemon_defaults.max-log-file-size: 0` (the shipped configs do), because a rotated log loses lines. |
-| `native_preemption` | bool | false (auto `true` at >= 100 agents when unset) | Shadow native preemption: escapes busy loops, ~7% slower; see PERFORMANCE_AND_SCALE.md |
+| `native_preemption` | bool | unset: Shadow's default (false), or `true` at >= 100 daemon nodes | Shadow native preemption: escapes busy loops, ~7% slower; see PERFORMANCE_AND_SCALE.md. When unset, the generator turns it on if the config has 100 or more daemon nodes (agents with a `daemon` key or a `daemon_0`/`daemon_1` phase; the auto-added `monero-seed-001`..`006` do not count) and prints a `Note:` line. This holds for every config, plain YAML or scenario-expanded. An explicit `true` or `false` always wins. |
 | `daemon_defaults` | map | - | Default daemon CLI options |
-| `wallet_defaults` | map | - | Default wallet CLI options |
-| `runahead` | string | - | Shadow runahead duration |
-| `python_venv` | string | - | Path to Python virtual environment |
+| `wallet_defaults` | map | - | Default wallet CLI options. wallet-rpc writes its log to `<shared_dir>/<id>_wallet/monero-wallet-rpc.log`, which `run_sim.sh` archives with the wallet under `wallets/`. Set `log-file` here or in an agent's `wallet_options` to change it |
+| `runahead` | string | - | Shadow runahead duration. A lower bound on Shadow's round length; see [Switch bandwidth and latency](#switch-bandwidth-and-latency) |
+| `python_venv` | string | unset | A virtualenv directory for every Python process the generator launches (agents, miner distributor, monitor, DNS server). `<dir>/bin/python3` must exist and be executable, or generation fails and the error names the key. A relative path resolves against the directory monerosim runs from, the repo root. With a custom venv the wrapper runs `<dir>/bin/python3` with `PYTHONPATH` set to the repo dir only (the repo `venv/` is left out), so that environment needs the agent library's requirements (`scripts/requirements.txt`) installed. An agent's own `python_venv` overrides this. Unset: the repo's default wrapper, unchanged. |
+| `shared_dir` | string | a per-run dir under `/tmp`, or `$MONEROSIM_SHARED_DIR` | Directory for inter-agent files: registries, wallet dirs (`<id>_wallet/`), ringdb dirs. `run_sim.sh` sets it for each run. |
+| `daemon_data_dir` | string | a per-run dir under `/tmp`, or `$MONEROSIM_DAEMON_DATA_DIR` | Base directory for daemon data: each agent gets `<daemon_data_dir>/monero-<id>`. `run_sim.sh` sets it for each run. |
+| `fallback_seeds` | enum | `auto` | How to host Monero's hardcoded fallback seed IPs: `auto` (6 injected `monero-seed-001`..`006` hosts), `custom` (only the ones you declare) or `off`. Not the same as `network.seed_nodes`. See `docs/SCENARIO_FORMAT.md` and `docs/FLOW.md`. |
+| `reachable_fraction` | f64 | 1.0 | Fraction of eligible nodes whose P2P port is reachable. The rest are firewalled: Shadow blocks inbound connections to their P2P port (needs shadowformonero v0.2.4+), as mainnet's NAT majority (~15% reachable). Chosen by seeded hash per role, so the same seed gives the same set. `--reachable` on the command line overrides it. Must be in [0, 1]. See [Seeded node pools](#seeded-node-pools). |
+| `reachable_by_role` | map | unset | Per-role `reachable_fraction` that replaces the global value for that role (it does not multiply). Roles: `user` (has a wallet) and `relay` (daemon only). Example: `{user: 0.15, relay: 0.10}`. Other keys are ignored. |
+| `hidden_fraction` | f64 | 0.0 | Fraction of eligible nodes that also run `--hide-my-port` (the daemon stops advertising its P2P port). A hidden node is always a firewalled one: the hidden set is drawn from the firewalled set, so the hidden count is capped at the firewalled count, and a role that `reachable_by_role` makes fully reachable has no hidden nodes. Must be in [0, 1]. |
+| `turnover` | map | unset (no turnover) | Peer turnover: eligible daemons cycle offline and online. Keys: `mean_session` and `mean_downtime` (required, durations above 0; online and offline lengths are exponential around these means), `fraction` (default 1.0; share of eligible nodes that cycle), `min_session` (floor, default 300s), `max_session` (ceiling, default none), `min_downtime` (floor, default 30s). A restarted daemon keeps its data dir. For a user only the daemon cycles. Per-agent `turnover: true/false` overrides membership. Miners and `is_seed_node` agents never cycle. The command line has `--turnover-session`, `--turnover-downtime` and `--turnover-max-session`. |
+| `node_implementations` | map | empty (every node runs monerod) | Implementation id to fraction of the eligible pool, e.g. `cuprated: 0.5`. Each fraction must be in [0, 1]. See `docs/CUPRATE_INTEGRATION.md`. |
+| `experimental_cuprate_boot` | bool | false | Place cuprate nodes even when preflight refuses them. Boot-testing only. Without it, selecting a cuprate node that preflight refuses is a generation error. |
+| `emission` | map | stock emission | Block-reward schedule: `mode: stock` or `mode: tail` (0.6 XMR per block from `from_height`, a block height or `auto`, which is the default). See `docs/TAIL_EMISSION.md`. |
 | `mining.mode` | string | "generateblocks" | Block-production mode: `generateblocks` or `native`. See `docs/NATIVE_MINING.md` |
-| `mining.chain_snapshot` | string | "auto" | Native mode only: preload a difficulty-warmed chain (`auto`, `off`, or a preset name/path; `auto` is a soft default — falls back to no preload with a warning if no matching preset exists). YAML booleans are accepted as aliases (`false` == `off`, `true` == `auto`). See `docs/CHAIN_SNAPSHOT.md` |
+| `mining.rx_full_dataset` | bool | true | Native mode only: give each miner the full ~2 GB RandomX dataset (~1-2 ms per hash) instead of light mode (~20 ms per hash). With literal hashrates light mode is too slow. See `docs/NATIVE_MINING.md` |
+| `mining.chain_snapshot` | string | "off" | Native mode only: preload a difficulty-warmed chain: `off` (no preload), `auto` (use the repo preset that matches this run; with no match it warns and continues without one), or a preset name or path. YAML booleans are accepted as aliases (`false` == `off`, `true` == `auto`). See `docs/CHAIN_SNAPSHOT.md` |
+
+### Validation
+
+The generator checks the whole config before it generates anything. Every message names the key, and the agent where there is one.
+
+- **Unknown keys are errors**, at every level: top level (a `metadata:` block is accepted), `general`, `performance`, `network`, `distribution`, `turnover`, `mining`, `emission` and each agent. An agent key must be a field in the [Agent Field Reference](#agent-field-reference) or a `daemon_N*` / `wallet_N*` phase key. A misspelled key no longer vanishes silently.
+- **`general.fresh_blockchain` is removed.** A config that sets it fails with an error that says so. It never did anything. Every run starts from an empty chain unless `general.mining.chain_snapshot` names a snapshot. Delete the key.
+- **Durations** (`stop_time`, `start_time`, phase `start` / `stop`, the turnover durations, and the agent fields that take seconds) accept a string such as `"30m"`, `"2h"` or `"120s"`, or an integer, which is seconds. `bootstrap_end_time` and `runahead` are passed through as strings; give them a string.
+- **Values**: an explicit `start_time` must parse and be before `stop_time`. An agent with no `start_time` whose default start is at or after `stop_time` is an error. A daemon that is not a miner starts at 7200 s plus its index by default, so a run shorter than that needs explicit start times. Fractions (`reachable_fraction`, `hidden_fraction`, `reachable_by_role`, `node_implementations`, `turnover.fraction`) must be in [0, 1]. Turnover means must be above 0. Wallet phases are checked like daemon phases. Agent ids must be lowercase DNS labels (letters, digits and `-`, at most 63 characters) and unique.
+- **`network`** needs exactly one of `path` (GML) or `type` (switch). `bandwidth` and `latency` go with `type`; `distribution` goes with `path`.
+- In a scenario file, a `<key>_stagger` needs its `<key>`, and unknown `timing:` or top-level keys are errors. The old agent `type:` shorthand is gone; write the fields out.
+
+### Seeded node pools
+
+`node_implementations`, `turnover`, `reachable_fraction` / `reachable_by_role`, `hidden_fraction` and `network.distribution.prefix_sharing` each pick nodes from a pool. The pool is the agents that run a local daemon and are not miners or `is_seed_node`. Wallet-only agents (remote daemon) and script-only agents are never in a pool. Fractions are of that pool, so `turnover: true` on a wallet-only agent does nothing. Reachability also leaves out nodes that pin `hide-my-port: false`. The pick is seeded by `simulation_seed`, so the same seed gives the same nodes.
 
 ### Running several simulations at once
 
@@ -220,10 +244,24 @@ The network section configures the virtual network topology. There are two modes
 network:
   type: "1_gbit_switch"
   peer_mode: Dynamic
-  topology: Dag
 ```
 
-All hosts share a single high-bandwidth switch. Good for development and testing.
+All hosts share one switch. Good for development and testing. `type` must be `1_gbit_switch`; any other value is an error. Each host gets its own address from a counter, one /16 per host, so an address does not depend on the agent's name. About 31,000 hosts fit; more is an error. With no `network:` block at all you get this network with the defaults (Dynamic peer mode).
+
+#### Switch bandwidth and latency
+
+```yaml
+network:
+  type: "1_gbit_switch"
+  bandwidth: "10 Mbit"
+  latency: "50 ms"
+```
+
+`bandwidth` is the speed of every host, up and down. `latency` is the one-way latency between any two hosts, so a round trip is twice that: with 50 ms, a P2P handshake takes about 100 ms. Both take a whole number above 0 and a unit, with or without a space: `Kbit`, `Mbit` or `Gbit` for bandwidth; `us`, `ms` or `s` for latency. Anything else is an error. If you set only one, the other keeps the built-in switch's value (1 Gbit, 1 ms). With neither set the built-in switch is used as before.
+
+With either key set the generator writes a one-node `topology.gml` next to the Shadow config and every host gets the configured bandwidth. Both keys are errors on a GML network.
+
+`general.runahead` is a lower bound on Shadow's round length. A runahead above the latency delays packets beyond it, so when the latency matters keep `runahead` at or below `latency`, or leave it unset.
 
 ### GML-Based Network (realistic)
 
@@ -234,6 +272,8 @@ network:
 ```
 
 Uses a GML topology file (typically generated from CAIDA AS-links data) for realistic internet topology with variable bandwidth, latency, and packet loss per link.
+
+Each GML node is an AS and has its own address block. In a GML of 1,200 nodes or fewer each AS gets a /24. In a larger one (the 5,000-node GML, the 1,217-node GML) each AS gets a /16, from its region's address table. A GML so large that a region runs out of /16s (about 15,000 nodes) is an error.
 
 Optional distribution strategy for GML topologies:
 ```yaml
@@ -250,6 +290,16 @@ network:
       africa: 3
       oceania: 2
 ```
+
+`Global` spreads agents over the six regions in proportion to their share of the topology. `Sequential` fills nodes 0, 1, 2, ... in order, so agents crowd into the first region. `Weighted` places each role group by the weights:
+
+- A role group is the agents that share an id prefix (`relay-001`, `relay-002`, ... are `relay`) and the same miner status.
+- Within a group, each region gets a count within one of the group's size times the region's share of the weights. A single agent is a weighted draw. Region does not follow agent-id order.
+- The placement depends on `simulation_seed`. Another seed gives other nodes.
+- A region you leave out gets its default weight (North America 17, Europe 25, Asia 25, South America 17, Africa 8, Oceania 8). Set a region to 0 to leave it empty.
+- An agent with `topology_node` stays on that node.
+
+A placement on a GML node that does not exist is an error. A GML with fewer than 31 nodes has fewer than six non-empty regions; agents go only to nodes that exist.
 
 Optional honest-node `/24` co-location (`prefix_sharing`): mainnet honest
 nodes are concentrated on relatively few network prefixes (Kirschner 2026:
@@ -273,31 +323,61 @@ values near the high end as a stress case rather than a literal target.
 
 ### Peer Discovery Modes
 
-| Mode | Description |
-|------|-------------|
-| `Dynamic` | Automatic seed selection, miners prioritized. No manual config needed. |
-| `Hardcoded` | Explicit seed nodes required. Use with topology templates. |
-| `Hybrid` | Combines GML topology with dynamic discovery. |
+`peer_mode` chooses how daemons find each other. Three terms are used below:
 
-For Hardcoded/Hybrid modes, provide seed nodes:
+- **Members** are the agents that run a local daemon and are not eclipsed (`attributes.eclipsed`), in agent id order. The auto-added `monero-seed-NNN` hosts are not members. Wallet-only and script-only agents are never members, seeds, ring miners or dial targets.
+- **Template** is the `topology` shape (see below) laid over the members. It applies to Hardcoded and Hybrid only. Setting `topology` under Dynamic is an error.
+- **Link** is one template edge. It is configured on both daemons.
+
+| Mode | What the generator sets |
+|------|-------------------------|
+| `Dynamic` (default) | Miners link in a ring (`--add-priority-node`). Every other daemon gets the miners as `--seed-node`. Fallback seeds and the DNS server work as usual, and monerod discovers more peers on its own. |
+| `Hardcoded` | Each member gets `--add-exclusive-node` for its template neighbours and nothing else, so the P2P graph is the template. monerod with exclusive peers dials only those, but still accepts inbound connections. |
+| `Hybrid` | Dynamic's wiring, plus `--add-priority-node` to each template neighbour: persistent links alongside normal discovery. Priority links count against `out-peers`. |
+
+Under Hardcoded, a real run realises the template exactly. Each link is held as one connection in each direction, so a monitor that counts connections sees two per link.
+
+Hardcoded and Hybrid:
+
 ```yaml
 network:
   type: "1_gbit_switch"
   peer_mode: Hardcoded
-  seed_nodes:
-    - "10.0.0.1:28080"
-    - "10.0.0.2:28080"
-  topology: Star             # Star, Mesh, Ring, or Dag
+  topology: Ring             # Star, Mesh, Ring, or Dag (default)
 ```
+
+Hardcoded rules:
+- No `seed_nodes`, no `peers.priority` on any agent, no `fallback_seeds: custom` and no declared `monero-seed-NNN` agent: each is an error. Auto fallback seeds are not injected.
+- `attributes.is_seed_node` has no effect (a warning).
+- `peers.exclusive` on an agent adds links. An eclipsed agent gets only its own pins.
+
+A cuprated member under Hardcoded or Hybrid is an error: cuprated has no exclusive or priority peers.
 
 ### Topology Templates
 
-| Template | Description |
-|----------|-------------|
-| `Star` | All nodes connect to a central hub (first agent) |
-| `Mesh` | Fully connected. Gets slow with >50 agents |
-| `Ring` | Circular connections. Minimum 3 agents |
-| `Dag` | Hierarchical connections. Default |
+| Template | Links | Members needed |
+|----------|-------|----------------|
+| `Star` | Every member links to the first member. | 2 |
+| `Mesh` | Every pair. A warning above 50 members. | 2 |
+| `Ring` | Each member links to the one before and after, wrapping round. | 3 |
+| `Dag` | A binary tree: member `i` links to member `(i-1)/2`. The default. | 2 |
+
+Too few members is an error. monerod stops dialing at `out-peers` outgoing connections (12 by default), priority and exclusive peers included. A link still forms if either end dials it, so only a link between two members that each have more template neighbours than `out-peers` can go missing. That is a Mesh of more than 13 members. The generator warns and names the value to set; it does not raise `out-peers` itself. It reads `daemon_defaults.out-peers`, or 12, and ignores per-agent overrides.
+
+### seed_nodes
+
+`network.seed_nodes` is a list of **agent ids**, not addresses:
+
+```yaml
+network:
+  type: "1_gbit_switch"
+  peer_mode: Dynamic
+  seed_nodes: [relay-001, relay-002]
+```
+
+In Dynamic and Hybrid mode the listed agents replace the miners as the seed list: other daemons get `--seed-node` for each of them, and each listed agent gets `--add-priority-node` to every miner. Each entry must be a known agent that runs a local daemon and is not eclipsed. An unknown id, an `ip:port` entry, an eclipsed or daemon-less agent, an empty list, and any `seed_nodes` under Hardcoded are all errors, and the message names the entry.
+
+`seed_nodes` is not `general.fallback_seeds`. The first picks the seed agents; the second hosts Monero's hardcoded fallback seed IPs.
 
 ## Agents Section
 
@@ -357,6 +437,8 @@ agents:
     enable_alerts: true
     status_file: monerosim_monitor.log
 ```
+
+The generator tells the monitor the stop time. The monitor then runs one last poll before the stop, starting `max(2 x the last poll's duration, 30 s)` before it, and writes `final_report.json` with status `completed`. Its `summary.txt` figures are therefore at most that much older than the end, not up to a poll interval.
 
 ### Wallet-Only Agent (Remote Daemon)
 
@@ -435,7 +517,7 @@ agents:
 | `daemon` | string or object | `"monerod"` for local, or `{address, strategy}` for remote |
 | `wallet` | string | Wallet binary name (e.g., `"monero-wallet-rpc"`) |
 | `script` | string | Python script module (e.g., `"agents.autonomous_miner"`) |
-| `start_time` | string | When to start this agent (e.g., `"0s"`, `"3h"`) |
+| `start_time` | string or integer | When to start this agent (e.g., `"0s"`, `"3h"`, or `10800` for seconds). Must be before `general.stop_time` |
 | `hashrate` | u32 | Mining hashrate (presence identifies agent as miner) |
 | `transaction_interval` | u32 | Seconds between transactions (regular users) |
 | `activity_start_time` | u32 | Seconds from sim start when activity begins |
@@ -444,6 +526,9 @@ agents:
 | `initial_fund_amount` | string | Miner distributor: initial fund amount in XMR |
 | `max_transaction_amount` | string | Max transaction amount in XMR |
 | `min_transaction_amount` | string | Min transaction amount in XMR |
+| `md_n_recipients` | u32 | Miner distributor: recipients per batch transaction (default 8). `md_n_recipients * md_out_per_tx` is capped by Monero's limit of 16 outputs per transaction |
+| `md_out_per_tx` | u32 | Miner distributor: outputs each recipient gets per transaction (default 2) |
+| `md_output_amount` | f64 | Miner distributor: XMR per output (default 5.0) |
 | `poll_interval` | u32 | Monitor: seconds between status checks |
 | `status_file` | string | Monitor: path for status output |
 | `enable_alerts` | bool | Monitor: enable alert notifications |
@@ -452,7 +537,10 @@ agents:
 | `wallet_options` | map | Per-agent wallet CLI overrides |
 | `daemon_env` | map | Environment variables for daemon |
 | `wallet_env` | map | Environment variables for wallet |
-| `attributes` | map | Custom key-value pairs passed to agent scripts |
+| `attributes` | map | Custom key-value pairs passed to agent scripts, as strings. Settings that only a script reads go here, not at agent level: `tx_send_probability` on a user (default `0.75`) and `md_funding_cycle_interval` on the miner distributor (a duration, default 300s) |
+| `daemon_args` / `wallet_args` | list | Legacy extra CLI arguments; prefer `daemon_options` / `wallet_options` |
+| `python_venv` | string | A virtualenv directory for this agent's Python wrapper. Overrides `general.python_venv`; same rules (`<dir>/bin/python3` must exist, a relative path resolves against the repo root, `PYTHONPATH` is the repo dir only). Accepted but unused on an agent with no Python script |
+| `peers` | map | P2P peering pins, by agent id: `exclusive` (list; `--add-exclusive-node`, so the daemon dials only these but still accepts inbound), `priority` (list; `--add-priority-node`, sticky), `in_peers` (`--in-peers`; 0 refuses inbound), `out_peers` (`--out-peers`). Ids resolve to `ip:port` at generation time. Not allowed: `priority` under `peer_mode: Hardcoded` |
 | `subnet_group` | string | Group agents into same /24 subnet (daemon agents only; ignored for script-only agents) |
 | `topology_node` | u32 | Pin this agent to a specific GML topology node id, overriding index-based distribution. Works for daemon and script-only agents. Agents pinned to one node share its AS and so its /24; a node's /24 holds 245 hosts, and pinning more script-only agents onto one node is an error |
 | `turnover` | bool | Override this agent's `general.turnover` membership: `true` forces the daemon into the offline/online turnover cycle regardless of `fraction` — including a node that pins `hide-my-port: false` (normally exempt as an always-reachable hub); `false` always excludes it. Unset keeps the default (pinned-reachable excluded, others sampled at `fraction`). Miners and seed nodes are always excluded regardless. |

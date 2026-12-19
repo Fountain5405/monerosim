@@ -49,13 +49,14 @@ Keep it current with `./update.sh --cuprate --rebuild` (`--all` includes it too)
 `node_implementations.cuprated` is a **fraction of the eligible pool, not of all nodes.**
 Getting this wrong is the most common surprise.
 
-Eligibility (`src/agent/user_agents.rs:120-137`) — every agent that runs a daemon, **except**:
+Eligibility (`runs_poolable_daemon` in `src/topology/prefix_sharing.rs`, used by the pick in `src/agent/user_agents.rs`) — every agent that runs a **local** daemon, **except**:
 
 | Excluded | Why |
 |---|---|
 | miners (`cfg.is_miner()`) | mine via `generateblocks`, which is a stub in cuprate |
 | seed nodes (`is_seed_node`) | the bootstrap backbone stays monerod |
 | daemon-phase nodes (`has_daemon_phases()`) | upgrade-phase scenarios are monerod-only |
+| wallet-only and script-only agents | no local daemon to swap. They take no slot in the pool, so they do not shift which relays run cuprated |
 
 Everything else qualifies — **including wallet-bearing `user-*` agents**, since cuprate can back
 a real `monero-wallet-rpc` (sync and send, both proven). Daemon-only `relay-*` agents and
@@ -84,7 +85,10 @@ Nodes are sorted by `seeded_hash(seed, "nodeimpl:<agent-id>")` and the first *fr
   eligible, which grew the pool from 245 to 295 and moved every node — same config, same seed,
   different assignment.
 - Pinning a wallet to a daemon by IP in a config is fragile: the implementation behind that IP
-  can change. `test_configs/cuprate_wallet_rpc.yaml` has this problem today.
+  can change. `test_configs/cuprate_wallet_rpc.yaml` has this problem today: its pins assume
+  relay-001 and relay-002 run cuprated and relay-004 and relay-005 run monerod. With the pool that
+  excludes wallet-only agents, relay-004, relay-005 and relay-006 run cuprated, so the pins need
+  re-checking in the generated `shadow_agents.yaml`.
 
 ---
 

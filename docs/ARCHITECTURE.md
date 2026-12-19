@@ -155,7 +155,7 @@ Post-simulation analysis is provided by a Rust binary, but it was LLM-generated 
 network:
   type: "1_gbit_switch"
 ```
-All hosts share a single high-bandwidth switch. Best for development and small-scale testing.
+All hosts share a single high-bandwidth switch (1 Gbit and 1 ms by default; `bandwidth` and `latency` change both). Best for development and small-scale testing.
 
 **GML-based** (realistic):
 ```yaml
@@ -169,8 +169,10 @@ Uses CAIDA AS-links data for authentic internet topology. Supports variable band
 | Mode | Description | Best for |
 |------|-------------|----------|
 | Dynamic | Automatic seed selection prioritizing miners | Research simulations |
-| Hardcoded | Explicit topology (Star/Mesh/Ring/DAG templates) | Controlled experiments |
-| Hybrid | GML topology + dynamic discovery | Production-like simulations |
+| Hardcoded | Each daemon dials only its neighbours in a topology template (Star/Mesh/Ring/Dag), so the P2P graph is the template | Controlled experiments |
+| Hybrid | The same template as persistent links, plus normal discovery | Fixed core links with realistic discovery |
+
+`network.seed_nodes` takes agent ids. See [CONFIGURATION.md](CONFIGURATION.md#peer-discovery-modes).
 
 ### IP Allocation
 
@@ -232,7 +234,7 @@ shadow_output/
   agent_registry.json     # Agent metadata for discovery
   miners.json             # Miner hashrate distribution
   public_nodes.json       # Public node registry
-  [agent]_wallet/         # Pre-created wallet directories
+  [agent]_wallet/         # Pre-created wallet directories (also hold monero-wallet-rpc.log)
 
 shadow.data/              # Created by Shadow during simulation
   hosts/

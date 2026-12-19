@@ -30,7 +30,7 @@ These knobs **increase wall time** (reduce ratio):
 | **M total nodes** (users + relays + miners) | Scheduler cost per tick | Shadow advances every host every tick. More hosts = slower. |
 | `transaction_interval` below the storm floor | Shadow chokes on tx propagation events | Auto-config raises this to `N × M × K / C` (see `calibrate.py`). |
 | `poll_interval` on `simulation-monitor` too low | Monitor RPC-polls every node each cycle | Auto-config uses `M / (C × rate)` with a 300s floor. |
-| `md_funding_cycle_interval` on `miner-distributor` too low (default 300s) | Funding cycle sends a batch tx every interval; too frequent overloads the network | Default 5min is sane; only override if you need denser funding. |
+| `attributes.md_funding_cycle_interval` on `miner-distributor` too low (default 300s) | Funding cycle sends a batch tx every interval; too frequent overloads the network | Default 5min is sane; only override if you need denser funding. |
 
 These knobs **decrease wall time** (improve ratio) but come with tradeoffs:
 
@@ -38,7 +38,7 @@ These knobs **decrease wall time** (improve ratio) but come with tradeoffs:
 |---|---|---|
 | `runahead: 500ms` (default 100ms) | Shadow batches more events before sync | Slightly less accurate timing between hosts |
 | `process_threads: 2` (default 1) | Thread-pool size inside each simulated daemon (monerod `--max-concurrency`/`--prep-blocks-threads`; cuprated pools). Not wallet-rpc, not Python agents, and **not** Shadow's worker threads (`parallelism`) | `1` = deterministic but slow. Cost scales with N x daemons: large values (the eclipse templates once used 64-192) multiply per-daemon thread state across every node. `0` = monerod sizes its pools from the host core count (256 here) in every node |
-| `native_preemption: false` (Shadow default; auto `true` at >= 100 agents) | Skips the per-syscall preemption-timer bookkeeping | ~7% less wall time measured; a busy loop without syscalls can then freeze the run. See [Native preemption](#native-preemption) |
+| `native_preemption: false` (Shadow default; auto `true` at >= 100 daemon nodes when unset) | Skips the per-syscall preemption-timer bookkeeping | ~7% less wall time measured; a busy loop without syscalls can then freeze the run. See [Native preemption](#native-preemption) |
 | `daemon_defaults.log-level: monitor` (default 1) | Cuts monerod log volume substantially while keeping the lines the live monitor and post-run analyzer parse | See [Tuning monerod log-level](#tuning-monerod-log-level). `log-level: 0` would silence the monitor; `monitor` is the safe perf knob. |
 | `shadow_log_level: error` (default warning) | Drops Shadow's own log spam | Lose some Shadow diagnostics |
 | `performance.model_unblocked_syscall_latency: false` (default true) | Skips per-syscall sim-time bookkeeping for non-blocking calls | **Don't enable.** See [Modeling syscall latency](#modeling-syscall-latency) — empirically stalls Monerosim runs even at quickstart scale. |
@@ -154,7 +154,7 @@ latency, a loop that never makes a syscall freezes the whole simulation.
 - `false` (Shadow's default, and what the scale ladders use): Shadow
   waits for the next syscall.
 - `true` (set in `quickstart`, the eclipse templates, and automatically
-  for configs with >= 100 agents unless set): after 100 ms of native CPU
+  for configs with >= 100 daemon nodes unless set): after 100 ms of native CPU
   without returning control (`native_preemption_native_interval`),
   Shadow interrupts the code via a timer signal and moves its simulated
   time forward 10 ms (`native_preemption_sim_interval`).
@@ -163,9 +163,10 @@ latency, a loop that never makes a syscall freezes the whole simulation.
 
 A 1,011-node upgrade run in May 2026 froze at sim 6 h 07 when one daemon
 hit "DB resize needed" and spun on a futex (`archived_runs/20260504_104925_large_upgrade_short/`).
-That is why `scripts/scenario_parser.py` turns preemption on for >= 100
-agents (`LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD` in
-`scripts/timing_constants.py`). Setting `general.native_preemption: false`
+That is why the generator turns preemption on for >= 100 daemon nodes
+(`LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD` in `src/config/types.rs`) when
+`general.native_preemption` is unset. Until 2026-12 only the scenario parser
+did this; plain YAML configs now get it too. Setting `general.native_preemption: false`
 explicitly overrides it. Every scale-ladder rung does: the 1k/2k/3k
 rungs on the 128-core box and the 125/250/500 rungs on the 32 GB box all
 finished with 0 failed processes and no freeze. The risk is still real in

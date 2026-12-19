@@ -28,6 +28,8 @@ timing:         # Optional overrides for bootstrap/activity timing
 
 `general` and `network` are passed through as-is to the expanded config. `agents` is expanded (ranges, staggers, auto values). `timing` controls the automatic timing calculations and is consumed during expansion.
 
+The parser rejects what it does not know: a top-level key other than these four or `performance`, an unknown `timing:` key, and a `<key>_stagger` with no `<key>` next to it are errors. The agent `type:` shorthand (`type: miner` and so on) was removed; write the fields out. The expanded file is then checked by the generator, which also rejects unknown keys (see CONFIGURATION.md, "Validation").
+
 ### Shadow Performance Settings (under `general:`)
 
 These are Shadow simulator settings — top-level fields under `general:`, **not** under `daemon_defaults:` or `wallet_defaults:`.
@@ -37,12 +39,12 @@ These are Shadow simulator settings — top-level fields under `general:`, **not
 | `runahead` | `100ms` | Shadow runahead window. Larger = faster but less accurate |
 | `parallelism` | `0` | Shadow worker threads. `0` = one per host, up to every physical core no other live Shadow run is using (`run_sim.sh` plans the cores). Set N (e.g. `64`) when another simulation may run at the same time, or the first run takes all the cores. Never more than the physical cores. See CONFIGURATION.md, "Running several simulations at once" |
 | `process_threads` | `1` | Thread-pool size inside each simulated daemon (monerod `--max-concurrency`/`--prep-blocks-threads`; cuprated pools). Not wallet-rpc, not agents, not Shadow (`parallelism`). Keep small: cost scales with N x daemons. `0` = program defaults (host-core-sized pools per node), `1` = deterministic |
-| `native_preemption` | `false` | Enable Shadow native preemption for better wall-time performance |
+| `native_preemption` | unset | Shadow native preemption. When unset, the generator (not the scenario parser) turns it on at 100 or more daemon nodes and prints a `Note:`, for scenario and plain YAML alike. `true` or `false` here always wins. See CONFIGURATION.md |
 | `fallback_seeds` | `auto` | How to host Monero's hardcoded fallback seed IPs. See below. |
 
 `daemon_defaults:` contains only monerod CLI flags. `wallet_defaults:` contains only wallet-rpc CLI flags.
 
-> **Heads-up on the name.** `general.fallback_seeds` (a mode enum) is **not** the same as `network.seed_nodes` (a list of `ip:port` strings used in Hardcoded/Hybrid peer-discovery modes). Both can appear in the same config and they do different things.
+> **Heads-up on the name.** `general.fallback_seeds` (a mode enum) is **not** the same as `network.seed_nodes` (a list of agent ids that replaces the miners as the seed list in Dynamic and Hybrid peer modes). Both can appear in the same config and they do different things.
 
 #### `fallback_seeds` mode
 

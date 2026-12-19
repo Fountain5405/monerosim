@@ -102,6 +102,8 @@ Bash has been removed from the daemon and wallet launch paths entirely — Shado
 
 Shadow's `ShadowProcess` has no `working_directory` field, so `cd` requires bash. The wrapper scripts set the working directory and environment, then `exec python3 -m agents.<module>` so bash is replaced by the Python interpreter — Shadow's SIGTERM then reaches the agent's own handler in `base_agent.py` instead of being absorbed by an idle bash parent. These scripts are pre-written at generation time (in `shadow_output/scripts/`) and executed as a single Shadow process.
 
+Every word of the `exec` line is shell-quoted when it is not a plain word, so an attribute value with a space or a `;` reaches the agent as one argument and runs nothing. With `general.python_venv` (or an agent's own `python_venv`) set, the line runs `<venv>/bin/python3` and `PYTHONPATH` holds the repo dir only; see [CONFIGURATION.md](CONFIGURATION.md).
+
 Python agents handle their own RPC readiness retries via `wait_until_ready()` with exponential backoff in `base_agent.py`, so no bash retry loop is needed in the wrapper.
 
 ## The Startup Sequence
@@ -144,9 +146,10 @@ IPs are assigned through a priority chain:
 
 1. **Subnet group** (if configured) -- All agents in the same `subnet_group` get IPs from the same /24, useful for simulating Sybil attacks from a single subnet.
 2. **GML pre-allocation** -- If the GML topology node already has an IP attribute.
-3. **AS-aware assignment** -- Maps the GML node's Autonomous System number to a region-appropriate IP range (ARIN ranges for North America, RIPE for Europe, etc.).
-4. **Global registry** -- Round-robin across 6 geographic regions based on agent index.
-5. **Fallback** -- 192.168.x.x ranges if everything else fails.
+3. **AS-aware assignment** -- Maps the GML node's Autonomous System number to a region-appropriate IP range (ARIN ranges for North America, RIPE for Europe, etc.). Each AS gets a /24 in a GML of 1,200 nodes or fewer, and its own /16 in a larger one.
+4. **Switch network** -- With no GML, each host gets the next address from a counter, one /16 per host. The address does not depend on the agent id.
+5. **Global registry** -- Round-robin across 6 geographic regions based on agent index.
+6. **Fallback** -- 198.18.x.x ranges if everything else fails.
 
 Geographic distribution cycles agents across continents:
 
@@ -168,7 +171,7 @@ Shadow isolates each host's network, but `/tmp` is shared across all hosts. Mone
 | `agent_registry.json` | Rust orchestrator (pre-simulation) | All Python agents | Agent IDs, IPs, ports, capabilities, attributes |
 | `miners.json` | Rust orchestrator (pre-simulation) | Autonomous miners, DNS server | Miner IDs, IPs, hashrate weights |
 | `public_nodes.json` | Rust orchestrator (pre-simulation) | Wallet-only agents | Daemon nodes available for remote connection |
-| `[agent]_wallet/` | Rust orchestrator (pre-simulation), wallet-rpc (runtime) | wallet-rpc | Wallet data directories |
+| `[agent]_wallet/` | Rust orchestrator (pre-simulation), wallet-rpc (runtime) | wallet-rpc | Wallet data directories; also wallet-rpc's log, `monero-wallet-rpc.log` |
 
 The registries and wallet directories are created **before the simulation starts** by the Rust orchestrator. Python agents read registries at runtime to discover peers. The `AgentDiscovery` class caches registry reads with a 5-second TTL to avoid excessive filesystem I/O.
 
@@ -187,13 +190,14 @@ Monero nodes find each other through two mechanisms that Monerosim configures:
 The orchestrator generates `--add-priority-node` and `--seed-node` arguments per daemon:
 
 - **Miners** connect to each other in a ring topology via `--add-priority-node`. This ensures the mining network is always connected regardless of peer discovery.
-- **Regular nodes** use `--seed-node` to connect to miners (in Dynamic mode) or to explicitly listed nodes (in Hardcoded mode).
+- **Regular nodes** use `--seed-node` to connect to miners (Dynamic mode), or to the agents listed in `network.seed_nodes` when it is set.
+- **Hardcoded mode** gives each daemon `--add-exclusive-node` for its template neighbours (`network.topology`) and no seed list, so the P2P graph is the template. **Hybrid** is Dynamic plus `--add-priority-node` to the template neighbours. See [CONFIGURATION.md](CONFIGURATION.md#peer-discovery-modes).
 
 ### 2. DNS-based peer discovery
 
 If `enable_dns_server: true` is set, the orchestrator creates a DNS server agent that responds to Monero's built-in seed domain queries (`seeds.moneroseeds.se`, etc.) with miner IPs from `miners.json`. This lets monerod's native peer discovery work inside the simulation.
 
-Without the DNS server, monerod would try to resolve these domains and fail, requiring `--disable-seed-nodes` on every daemon.
+Without the DNS server, monerod would try to resolve these domains and fail. The generator does not pass `--disable-seed-nodes`: monerod has no such flag.
 
 ### 3. Hardcoded fallback seed IPs
 
@@ -201,7 +205,7 @@ monerod's binary contains 6 hardcoded fallback seed IPs at `src/p2p/net_node.inl
 
 The IP list is **read live from the Monero source tree** at orchestrator startup, so it always matches the binary you're running. Search order: `MONERO_SRC_DIR` env var, then `<repo>/sibling_repos/monero-shadow`, `<repo>/sibling_repos/monero`, then the same names as siblings of the monerosim repo. If the source isn't reachable, monerosim falls back to a baked-in constant in `src/lib.rs`.
 
-The `general.fallback_seeds` field controls how monerosim handles this. (Note: distinct from `network.seed_nodes`, which is the explicit peer-discovery list for Hardcoded/Hybrid modes.)
+The `general.fallback_seeds` field controls how monerosim handles this. (Note: distinct from `network.seed_nodes`, a list of agent ids that replaces the miners as the seed list in Dynamic and Hybrid modes.)
 
 - **`auto` (default)**: orchestrator auto-injects 6 daemon-only hosts named `monero-seed-001` … `monero-seed-006`, each pinned to one fallback IP and running stock `monerod`. The fallback path resolves inside the simulation. Adds 6 hosts to the simulation total. A seed declared in `agents:` under its slot name keeps its own settings (this is how to pick its binary or timing). For a config built from a scenario file, scenario expansion (`_add_fallback_seeds` in `scripts/scenario_parser.py`) writes any undeclared `monero-seed-001`..`006` into the expanded monerosim YAML with `daemon: monerod` and `start_time` 0s-5s, so the expanded file lists every host. The orchestrator (`src/agent/fallback_seeds.rs`) still injects any undeclared slot at generation time; for an expanded scenario nothing is left to inject, and this covers hand-written monerosim YAMLs. Generation logs a warning (`stock_seed_warning`) when the seeds run stock `monerod` and no other daemon does, because stock seeds can reject a modified network's blocks.
 - **`custom`**: only the `monero-seed-NNN` agents the user declares exist (any subset, in any order). Each is pinned by slot name, not declaration order (`monero-seed-001` gets the first fallback IP, and so on) — useful for adding offline phases or custom timing.
@@ -270,7 +274,7 @@ shadow_output/
   agent_registry.json     # Agent metadata for discovery
   miners.json             # Miner hashrate distribution
   public_nodes.json       # Public node registry
-  miner-001_wallet/       # Pre-created wallet directories
+  miner-001_wallet/       # Pre-created wallet directories (the wallet-rpc log is written here too)
   user-001_wallet/
   ...
 ```

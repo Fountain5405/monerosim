@@ -238,7 +238,7 @@ imported by the user-facing agents above.
 
 ### Network topologies
 
-**Switch-based** (`type: "1_gbit_switch"`) - Simple shared network. Good for testing.
+**Switch-based** (`type: "1_gbit_switch"`) - Simple shared network. Good for testing. Optional `bandwidth` and `latency` set the speed of every host and the one-way latency between hosts.
 
 **GML-based** (`path: "topology.gml"`) - Realistic internet topology from CAIDA AS-links data. Supports variable bandwidth, latency, and packet loss per link. Agents are distributed geographically across 6 continents.
 
@@ -247,15 +247,10 @@ imported by the user-facing agents above.
 | Mode | Status | Description |
 |------|--------|-------------|
 | Dynamic | **tested** | Automatic seed selection prioritizing miners. This is what every shipped config and test uses. |
-| Hardcoded | partial / untested at runtime | Explicit seed nodes. The schema accepts `peer_mode: Hardcoded` + a `seed_nodes:` list, and validation runs, but no shipped scenario exercises this path end-to-end. Treat as experimental. |
-| Hybrid | partial / untested at runtime | Same caveat as Hardcoded. |
+| Hardcoded | tested in simulation | Each daemon gets `--add-exclusive-node` for its neighbours in a topology template (`Star`, `Mesh`, `Ring`, `Dag`) and dials only those, so the P2P graph is the template. Each link is held as one connection per direction. |
+| Hybrid | generation tested | Dynamic's wiring plus the template as persistent `--add-priority-node` links. Its flags are checked by tests; no simulation result is recorded for it yet. |
 
-The `Topology` enum (`Star`, `Mesh`, `Ring`, `Dag`) is currently only
-consumed by size-constraint validation (e.g., "Ring needs ≥3 agents");
-there is no peer-list-generation code path that materializes a star
-or ring at simulation time. The default `Topology::Dag` is effectively
-a placeholder. Plan to drive simulations with `peer_mode: Dynamic`
-unless you are specifically extending the Hardcoded/Hybrid pathway.
+`network.seed_nodes` is a list of agent ids (Dynamic and Hybrid). `topology` applies to Hardcoded and Hybrid; setting it under Dynamic is an error. Details, errors and the Switch `bandwidth` / `latency` keys are in [docs/CONFIGURATION.md](docs/CONFIGURATION.md#network-section).
 
 ## Project Structure
 
