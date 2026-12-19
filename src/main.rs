@@ -386,6 +386,12 @@ fn main() -> Result<()> {
     // costs (docs/20261003_startup_cost.md).
     apply_clock_flags(&mut new_config.performance, args.bootfast, args.allfast);
 
+    // The overrides above changed the config after load_config validated it,
+    // so run the value checks again (a `--turnover-session 0s` must not slip by).
+    monerosim::config::validate_config(&new_config).map_err(|e| {
+        color_eyre::eyre::eyre!("Invalid configuration after command-line overrides: {}", e)
+    })?;
+
     // Determine output directory and final config path
     let (output_dir, shadow_config_path) =
         if args.output.extension().map_or(false, |ext| ext == "yaml") {
