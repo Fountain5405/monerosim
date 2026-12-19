@@ -310,13 +310,49 @@ impl AsSubnetManager {
         as_str.parse::<u32>().ok()
     }
 
-    /// Get the /24 subnet base for an AS number.
+    /// Get the /24 subnet base ("a.b.c") for an AS number in a GML of
+    /// `total_nodes` nodes.
     ///
     /// Maps AS numbers to region-appropriate IP ranges (see the `*_OCTETS`
     /// tables above) to simulate a realistic global Internet with diverse IP
-    /// addresses. Each region cycles through its RIR-derived first octets;
-    /// each AS gets its own /24 subnet within its region's IP range.
-    pub fn get_subnet_base(as_number: &str) -> Option<String> {
+    /// addresses. Each region cycles through its RIR-derived first octets.
+    ///
+    /// - Up to 1,200 nodes: each AS gets its own /24 (legacy layout, hardcoded
+    ///   AS 0..1199 region ranges).
+    /// - Over 1,200 nodes: each AS gets its own /16 (`a.b.0.0/16`), with the
+    ///   region taken from `calculate_region_boundaries(total_nodes)` so it
+    ///   matches the region the agent distributor used. `None` when a region
+    ///   has more ASes than its table has /16s (first octets x 256; the
+    ///   smallest, South America, covers 2,560, i.e. GMLs up to ~15,000 nodes).
+    pub fn get_subnet_base(as_number: &str, total_nodes: usize) -> Option<String> {
+        if total_nodes <= FALLBACK_AS_START as usize {
+            return Self::legacy_subnet_base(as_number);
+        }
+        let as_num = Self::parse_as_number(as_number)?;
+        let as_idx = as_num as usize;
+        // AS numbers are synthetic node indices 0..N-1: use the distributor's
+        // regions so the address agrees with where the node was placed.
+        let boundaries = calculate_region_boundaries(total_nodes);
+        let Some(r) = boundaries
+            .iter()
+            .position(|&(_, start, end)| as_idx >= start && as_idx <= end)
+        else {
+            // An AS outside 0..N-1: keep the legacy out-of-range mapping.
+            return Self::legacy_subnet_base(as_number);
+        };
+        let table = ALL_REGION_OCTET_TABLES[r];
+        let offset = as_idx - boundaries[r].1;
+        // One /16 per AS: (first, second) = (table[offset % len], offset / len).
+        let second = offset / table.len();
+        if second > 255 {
+            return None; // region has more ASes than its table has /16s
+        }
+        Some(format!("{}.{}.0", table[offset % table.len()], second))
+    }
+
+    /// The pre-GEN-9 layout (one /24 per AS from the hardcoded 0..1199 region
+    /// ranges): still used for every GML of 1,200 nodes or fewer.
+    fn legacy_subnet_base(as_number: &str) -> Option<String> {
         let as_num = Self::parse_as_number(as_number)?;
         let region = AsRegion::from_as_number(as_num);
 
@@ -396,10 +432,11 @@ impl AsSubnetManager {
 
     /// Assign an IP address based on AS number.
     ///
-    /// Returns a unique IP within the AS's /24 subnet.
+    /// Returns a unique IP within the AS's subnet (see [`Self::get_subnet_base`]
+    /// for the layout at `total_nodes`).
     /// Host addresses start at 10 to avoid reserved addresses (0, 1 for gateway, etc.)
-    pub fn assign_as_aware_ip(&mut self, as_number: &str) -> Option<String> {
-        let subnet_base = Self::get_subnet_base(as_number)?;
+    pub fn assign_as_aware_ip(&mut self, as_number: &str, total_nodes: usize) -> Option<String> {
+        let subnet_base = Self::get_subnet_base(as_number, total_nodes)?;
 
         // Get or initialize the host counter for this AS (start at 10)
         let counter = self
@@ -420,7 +457,11 @@ impl AsSubnetManager {
 
         // Track statistics
         if let Some(as_num) = Self::parse_as_number(as_number) {
-            let region = AsRegion::from_as_number(as_num);
+            let region = if total_nodes > FALLBACK_AS_START as usize {
+                get_region_for_node(as_num as usize, total_nodes)
+            } else {
+                AsRegion::from_as_number(as_num)
+            };
             *self.assignments_per_region.entry(region).or_insert(0) += 1;
         }
 
@@ -482,51 +523,51 @@ mod tests {
     fn test_subnet_base_calculation() {
         // AS 0 (North America, offset 0) -> ARIN first octet 3
         assert_eq!(
-            AsSubnetManager::get_subnet_base("0"),
+            AsSubnetManager::get_subnet_base("0", 1200),
             Some("3.0.0".to_string())
         );
 
         // AS 1 (North America, offset 1) -> ARIN first octet 4
         assert_eq!(
-            AsSubnetManager::get_subnet_base("1"),
+            AsSubnetManager::get_subnet_base("1", 1200),
             Some("4.0.0".to_string())
         );
 
         // AS 255 (Europe, offset 55) -> RIPE octet 84, second=2
         assert_eq!(
-            AsSubnetManager::get_subnet_base("255"),
+            AsSubnetManager::get_subnet_base("255", 1200),
             Some("84.2.0".to_string())
         );
 
         // AS 256 (Europe, offset 56) -> RIPE octet 85, second=2
         assert_eq!(
-            AsSubnetManager::get_subnet_base("256"),
+            AsSubnetManager::get_subnet_base("256", 1200),
             Some("85.2.0".to_string())
         );
 
         // AS 1199 (Oceania, offset 99) -> APNIC/OC octet 122, second=12
         assert_eq!(
-            AsSubnetManager::get_subnet_base("1199"),
+            AsSubnetManager::get_subnet_base("1199", 1200),
             Some("122.12.0".to_string())
         );
 
         // AS 1200 (first fallback AS, offset 0) -> union octet 0 (NA's 3),
         // second 0, third pinned to 1 so it cannot collide with AS 0's 3.0.0.
         assert_eq!(
-            AsSubnetManager::get_subnet_base("1200"),
+            AsSubnetManager::get_subnet_base("1200", 1200),
             Some("3.0.1".to_string())
         );
 
         // AS 1227 used to map to loopback 127.24.0 (the >1200-node GML bug).
         assert_eq!(
-            AsSubnetManager::get_subnet_base("1227"),
+            AsSubnetManager::get_subnet_base("1227", 1200),
             Some("62.0.1".to_string())
         );
 
         // AS 65535 (fallback, offset 64335): union octet 64335%84=75 (AF's 197),
         // second (64335/84)%256=253, third 1+(64335/21504)%255=3
         assert_eq!(
-            AsSubnetManager::get_subnet_base("65535"),
+            AsSubnetManager::get_subnet_base("65535", 1200),
             Some("197.253.3".to_string())
         );
     }
@@ -560,7 +601,7 @@ mod tests {
         // killing the Shadow run at DNS registration. Every AS the generator
         // can emit for a 10k-node topology must land in a routable /24.
         for as_num in 0..=10_000u32 {
-            let subnet = AsSubnetManager::get_subnet_base(&as_num.to_string()).unwrap();
+            let subnet = AsSubnetManager::get_subnet_base(&as_num.to_string(), 10_001).unwrap();
             assert!(
                 !is_reserved(&subnet),
                 "AS {} mapped to reserved /24 {}",
@@ -576,7 +617,7 @@ mod tests {
         // relies on /24 diversity), including across the 1199/1200 boundary.
         let mut seen: HashMap<String, u32> = HashMap::new();
         for as_num in 0..=10_000u32 {
-            let subnet = AsSubnetManager::get_subnet_base(&as_num.to_string()).unwrap();
+            let subnet = AsSubnetManager::get_subnet_base(&as_num.to_string(), 10_001).unwrap();
             if let Some(prev) = seen.insert(subnet.clone(), as_num) {
                 panic!("AS {} and AS {} share /24 {}", prev, as_num, subnet);
             }
@@ -588,19 +629,19 @@ mod tests {
         let mut manager = AsSubnetManager::new();
 
         // First agent in AS 0 (North America) -> ARIN octet 3
-        let ip1 = manager.assign_as_aware_ip("0").unwrap();
+        let ip1 = manager.assign_as_aware_ip("0", 1200).unwrap();
         assert_eq!(ip1, "3.0.0.10");
 
         // Second agent in AS 0 -> same subnet, next host
-        let ip2 = manager.assign_as_aware_ip("0").unwrap();
+        let ip2 = manager.assign_as_aware_ip("0", 1200).unwrap();
         assert_eq!(ip2, "3.0.0.11");
 
         // First agent in AS 1 (North America) -> ARIN octet 4
-        let ip3 = manager.assign_as_aware_ip("1").unwrap();
+        let ip3 = manager.assign_as_aware_ip("1", 1200).unwrap();
         assert_eq!(ip3, "4.0.0.10");
 
         // First agent in AS 500 (Asia, offset 0) -> APNIC octet 1
-        let ip4 = manager.assign_as_aware_ip("500").unwrap();
+        let ip4 = manager.assign_as_aware_ip("500", 1200).unwrap();
         assert_eq!(ip4, "1.0.0.10");
     }
 
@@ -656,6 +697,70 @@ mod tests {
                 );
             }
         }
+    }
+
+    // ---- GEN-9: GMLs over 1,200 nodes get one /16 per AS ----
+
+    /// (first, second) octets of an AS's /24 base ("a.b.c").
+    fn pair(subnet: &str) -> (u8, u8) {
+        let (a, b, _) = octets(subnet);
+        (a, b)
+    }
+
+    #[test]
+    fn large_gml_gives_every_as_its_own_slash16_in_its_region() {
+        for n in [1201usize, 3000, 5000, 15_000] {
+            let mut seen: HashMap<(u8, u8), u32> = HashMap::new();
+            for as_num in 0..n as u32 {
+                let subnet = AsSubnetManager::get_subnet_base(&as_num.to_string(), n)
+                    .unwrap_or_else(|| panic!("N={n}: AS {as_num} has no subnet"));
+                let (a, b) = pair(&subnet);
+                if let Some(prev) = seen.insert((a, b), as_num) {
+                    panic!("N={n}: AS {prev} and AS {as_num} share /16 {a}.{b}");
+                }
+                // The IP's first octet is from the region the distributor
+                // places this node in.
+                let region = get_region_for_node(as_num as usize, n);
+                assert!(
+                    ALL_REGION_OCTET_TABLES[region.index()].contains(&a),
+                    "N={n}: AS {as_num} is in {region:?} but got first octet {a}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_review_case_as_0_and_as_1200_no_longer_share_a_slash16() {
+        // 3.0.0.0/24 and 3.0.1.0/24 before the fix.
+        let a = AsSubnetManager::get_subnet_base("0", 3000).unwrap();
+        let b = AsSubnetManager::get_subnet_base("1200", 3000).unwrap();
+        assert_ne!(pair(&a), pair(&b), "{a} vs {b}");
+    }
+
+    #[test]
+    fn a_region_past_its_octet_table_capacity_has_no_subnet_instead_of_sharing() {
+        // 20,000 nodes: South America holds 3,333 ASes but its 10 first
+        // octets x 256 second octets cover 2,560.
+        let n = 20_000;
+        let sa_start = calculate_region_boundaries(n)[3].1 as u32;
+        assert!(AsSubnetManager::get_subnet_base(&(sa_start + 2559).to_string(), n).is_some());
+        assert!(AsSubnetManager::get_subnet_base(&(sa_start + 2560).to_string(), n).is_none());
+    }
+
+    #[test]
+    fn gmls_of_1200_nodes_or_fewer_keep_the_old_addresses() {
+        // The legacy per-AS /24 layout is untouched at or below 1,200 nodes.
+        for n in [30usize, 60, 150, 1200] {
+            assert_eq!(
+                AsSubnetManager::get_subnet_base("17", n),
+                Some("66.0.0".to_string()),
+                "N={n}"
+            );
+        }
+        assert_eq!(
+            AsSubnetManager::get_subnet_base("29", 30),
+            Some("18.1.0".to_string())
+        );
     }
 
     // ---- GEN-10: region boundaries on small GMLs ----
@@ -761,10 +866,10 @@ mod tests {
         let mut manager = AsSubnetManager::new();
 
         // Assign IPs across different regions
-        manager.assign_as_aware_ip("0"); // North America
-        manager.assign_as_aware_ip("50"); // North America
-        manager.assign_as_aware_ip("200"); // Europe
-        manager.assign_as_aware_ip("500"); // Asia
+        manager.assign_as_aware_ip("0", 1200); // North America
+        manager.assign_as_aware_ip("50", 1200); // North America
+        manager.assign_as_aware_ip("200", 1200); // Europe
+        manager.assign_as_aware_ip("500", 1200); // Asia
 
         assert_eq!(manager.unique_as_count(), 4);
 

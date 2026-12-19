@@ -25,7 +25,7 @@ pub(crate) fn node_subnet_base(gml: &GmlGraph, node_id: u32) -> Option<String> {
     if node.get_ip().is_some() {
         return None;
     }
-    AsSubnetManager::get_subnet_base(&get_node_as_number(node)?)
+    AsSubnetManager::get_subnet_base(&get_node_as_number(node)?, gml.nodes.len())
 }
 
 /// Get IP address for an agent using the centralized Global IP Registry
@@ -134,7 +134,23 @@ pub fn get_agent_ip(
 
                 // Priority 2: Try AS-aware assignment using the legacy AS subnet manager
                 if let Some(as_number) = get_node_as_number(gml_node) {
-                    if let Some(as_ip) = subnet_manager.assign_as_aware_ip(&as_number) {
+                    // A GML past what the per-AS /16 layout covers must not
+                    // quietly drop to the dynamic registry (shared /16s).
+                    let total_nodes = gml.nodes.len();
+                    if AsSubnetManager::get_subnet_base(&as_number, total_nodes).is_none()
+                        && as_number.parse::<u32>().is_ok()
+                    {
+                        return Err(color_eyre::eyre::eyre!(
+                            "GML topology with {} nodes is too large for per-AS /16 address \
+                             allocation: AS {} (node {}) does not fit its region's address table",
+                            total_nodes,
+                            as_number,
+                            network_node_id
+                        ));
+                    }
+                    if let Some(as_ip) =
+                        subnet_manager.assign_as_aware_ip(&as_number, gml.nodes.len())
+                    {
                         // Check if this AS IP conflicts with our registry
                         if let Some(conflicting_agent) = ip_registry.get_agent_for_ip(&as_ip) {
                             if conflicting_agent != agent_id {
