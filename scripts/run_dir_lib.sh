@@ -11,7 +11,9 @@
 # State (run_dir_state): live (.owner_pid, the run's run_sim.sh, OR
 # .shadow_pid, the run's Shadow, names a process that exists AND, when a
 # start-time token is present, still has that start time),
-# complete (summary.txt present), incomplete (neither).
+# failed (.failed_before_launch present: the build, generation or a binary
+# check failed before Shadow started; nothing ran, the dir can be deleted),
+# complete (summary.txt present), incomplete (none of these).
 # Both pid files hold "<pid> <starttime>". A run whose run_sim.sh died while
 # its Shadow runs on is live; `./run_sim.sh --finish <run_dir>` archives it.
 
@@ -102,10 +104,12 @@ run_dir_is_live() {
     pid_file_is_live "$1/.owner_pid" || pid_file_is_live "$1/.shadow_pid"
 }
 
-# run_dir_state DIR -> echo live | complete | incomplete
+# run_dir_state DIR -> echo live | failed | complete | incomplete
 run_dir_state() {
     if run_dir_is_live "$1"; then
         echo live
+    elif [[ -f "$1/.failed_before_launch" ]]; then
+        echo failed
     elif [[ -f "$1/summary.txt" ]]; then
         echo complete
     else

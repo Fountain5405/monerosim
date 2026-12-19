@@ -140,6 +140,11 @@ prune_one() {
         return 1
     fi
 
+    if [[ "$(run_dir_state "$archive")" == failed ]]; then
+        echo "Skipping $archive: failed before launch ($(cut -d' ' -f2- "$archive/.failed_before_launch")); nothing ran, so there is nothing to prune. The directory can be deleted." >&2
+        return 1
+    fi
+
     if is_eclipse_run "$archive"; then
         echo "Eclipse run $archive: keeping every node, compressing instead of deleting"
         local cargs=(--peerlist-dumps)

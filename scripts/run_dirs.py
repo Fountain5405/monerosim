@@ -16,8 +16,10 @@ A run's state comes from the breadcrumbs run_sim.sh leaves:
                     still has that exact start time (guards against pid reuse)
     .shadow_pid  -> same format, for the run's Shadow: also "live", so a run
                     whose run_sim.sh died while Shadow runs on stays live
+    .failed_before_launch -> "failed" when no pid is live: the build, generation
+                    or a binary check failed before Shadow started; nothing ran
     summary.txt  -> "complete" (run_sim.sh writes it last)
-    neither      -> "incomplete" (crashed, killed, or --no-archive)
+    none of these -> "incomplete" (crashed, killed, or --no-archive)
 
 scripts/run_dir_lib.sh is the bash twin of this module; keep them in sync.
 """
@@ -38,10 +40,12 @@ RUN_ID_RE = re.compile(r"^(\d{8})_(\d{6})_")
 OWNER_PID_FILE = ".owner_pid"
 SHADOW_PID_FILE = ".shadow_pid"
 COMPLETE_MARKER = "summary.txt"
+FAILED_MARKER = ".failed_before_launch"
 RUN_ENV_FILE = Path("shadow_output") / "run_env.sh"
 TMP_PREFIX = "monerosim-"
 
 STATE_LIVE = "live"
+STATE_FAILED = "failed"
 STATE_COMPLETE = "complete"
 STATE_INCOMPLETE = "incomplete"
 
@@ -129,6 +133,8 @@ def live_pid(run_dir: Path, proc_root: Path = Path("/proc")) -> Optional[int]:
 def run_state(run_dir: Path, proc_root: Path = Path("/proc")) -> str:
     if live_pid(run_dir, proc_root) is not None:
         return STATE_LIVE
+    if (run_dir / FAILED_MARKER).is_file():
+        return STATE_FAILED
     if (run_dir / COMPLETE_MARKER).is_file():
         return STATE_COMPLETE
     return STATE_INCOMPLETE
@@ -272,7 +278,7 @@ def list_live_runs(
 @dataclass
 class ArchivedRun:
     run_id: str
-    state: str                   # live | complete | incomplete (via run_state)
+    state: str                   # live | failed | complete | incomplete (via run_state)
     size: int                    # bytes of the resolved target (du -sb)
     path: Path                   # <base>/<run_id>; a symlink for --zfs-scratch runs
     resolved: Path               # where the data really is

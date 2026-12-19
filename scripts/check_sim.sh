@@ -5,7 +5,7 @@
 #
 # RUN_DIR resolves as: explicit argument > $MONEROSIM_RUN_DIR > newest under
 # archived_runs/ ($MONEROSIM_ARCHIVE_BASE). A shadow.data/ path is accepted
-# too. The chosen run is echoed as "run: <dir> (live|complete|incomplete)".
+# too. The chosen run is echoed as "run: <dir> (live|failed|complete|incomplete)".
 # Daemon logs come from <run>/daemon_logs/ (archived) or the live /tmp
 # namespace breadcrumbed in <run>/shadow_output/run_env.sh.
 
@@ -50,6 +50,11 @@ fi
 SHADOW_DATA_DIR="${MONEROSIM_SHADOW_DATA_DIR:-$RUN_DIR/shadow.data}"
 [[ -d "$SHADOW_DATA_DIR/hosts" ]] || SHADOW_DATA_DIR="$RUN_DIR/shadow.data"
 HOSTS_DIR="$SHADOW_DATA_DIR/hosts"
+if [[ "$RUN_STATE" == failed ]]; then
+    log_err "Run failed before Shadow started: $(cat "$RUN_DIR/.failed_before_launch" 2>/dev/null)"
+    log_info "Its build.log and monerosim.log are in $RUN_DIR; the directory can be deleted."
+    exit 1
+fi
 if [[ ! -d "$HOSTS_DIR" ]]; then
     log_err "No shadow.data/hosts under $RUN_DIR (not started yet, pruned, or --no-archive)"
     exit 1
