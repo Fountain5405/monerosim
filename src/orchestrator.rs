@@ -12,6 +12,7 @@ use crate::config::{
 };
 use crate::gml_parser::{self, get_autonomous_systems, validate_topology, GmlGraph};
 use crate::ip::{get_agent_ip, AgentType, AsSubnetManager, GlobalIpRegistry};
+use crate::process::python_cmd::{flag, python_exec_line};
 use crate::shadow::{
     AgentInfo, AgentRegistry, MinerInfo, MinerRegistry, PublicNodeInfo, PublicNodeRegistry,
     ShadowConfig, ShadowExperimental, ShadowFileSource, ShadowGeneral, ShadowGraph, ShadowHost,
@@ -352,15 +353,13 @@ fn emit_dns_server_host(
 
     // Create DNS server process
     let dns_script = "agents.dns_server";
-    let dns_args = format!(
-        "--id {} --bind-ip {} --port 53 --shared-dir {} --log-level DEBUG",
-        dns_agent_id,
-        dns_ip,
-        shared_dir_path.to_string_lossy()
-    );
-
-    // `exec` so bash is replaced by python3 — see add_user_agent_process.
-    let dns_python_cmd = format!("exec python3 -m {} {}", dns_script, dns_args);
+    let mut dns_args: Vec<String> = Vec::new();
+    dns_args.extend(flag("--id", dns_agent_id));
+    dns_args.extend(flag("--bind-ip", dns_ip));
+    dns_args.extend(flag("--port", 53));
+    dns_args.extend(flag("--shared-dir", shared_dir_path.to_string_lossy()));
+    dns_args.extend(flag("--log-level", "DEBUG"));
+    let dns_python_cmd = python_exec_line("python3", dns_script, &dns_args);
 
     // Create wrapper script for DNS server with fully-resolved paths
     let dns_wrapper_script = format!(

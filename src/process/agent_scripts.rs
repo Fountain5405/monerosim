@@ -3,6 +3,7 @@
 //! This file handles generation of Shadow process configurations
 //! for Python agent scripts.
 
+use super::python_cmd::{flag, python_exec_line};
 use crate::shadow::ShadowProcess;
 use crate::utils::duration::parse_duration_to_seconds;
 use crate::utils::script::write_wrapper_script;
@@ -39,36 +40,35 @@ pub struct UserAgentProcessArgs<'a> {
 /// Supports full agents (local daemon + wallet), wallet-only agents (remote daemon),
 /// and script-only agents (no daemon or wallet).
 pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
-    let mut agent_args = vec![
-        format!("--id {}", args.agent_id),
-        format!("--shared-dir {}", args.shared_dir.to_string_lossy()),
-        format!("--rpc-host {}", args.agent_ip),
-        format!("--log-level DEBUG"),
-    ];
+    let mut agent_args: Vec<String> = Vec::new();
+    agent_args.extend(flag("--id", args.agent_id));
+    agent_args.extend(flag("--shared-dir", args.shared_dir.to_string_lossy()));
+    agent_args.extend(flag("--rpc-host", args.agent_ip));
+    agent_args.extend(flag("--log-level", "DEBUG"));
 
     // Add local daemon RPC port if available
     if let Some(port) = args.daemon_rpc_port {
-        agent_args.push(format!("--daemon-rpc-port {}", port));
+        agent_args.extend(flag("--daemon-rpc-port", port));
     }
 
     // Add wallet RPC port if available
     if let Some(port) = args.wallet_rpc_port {
-        agent_args.push(format!("--wallet-rpc-port {}", port));
+        agent_args.extend(flag("--wallet-rpc-port", port));
     }
 
     // Add P2P port if available
     if let Some(port) = args.p2p_port {
-        agent_args.push(format!("--p2p-port {}", port));
+        agent_args.extend(flag("--p2p-port", port));
     }
 
     // Add remote daemon configuration for wallet-only agents
     if let Some(remote_addr) = args.remote_daemon {
-        agent_args.push(format!("--remote-daemon {}", remote_addr));
+        agent_args.extend(flag("--remote-daemon", remote_addr));
     }
 
     // Add daemon selection strategy if specified
     if let Some(strategy) = args.daemon_selection_strategy {
-        agent_args.push(format!("--daemon-selection-strategy {}", strategy));
+        agent_args.extend(flag("--daemon-selection-strategy", strategy));
     }
 
     // Add attributes from config as command-line arguments
@@ -77,23 +77,15 @@ pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
         for (key, value) in attrs {
             // Map transaction_interval to --tx-frequency for backward compatibility
             if key == "transaction_interval" {
-                agent_args.push(format!("--tx-frequency {}", value));
+                agent_args.extend(flag("--tx-frequency", value));
             }
-            // Pass ALL attributes as --attributes key value pairs
+            // Pass ALL attributes as --attributes key value triples
             // This bypasses Shadow filesystem isolation issues
-            agent_args.push(format!("--attributes {} {}", key, value));
+            agent_args.extend(["--attributes".to_string(), key.clone(), value.clone()]);
         }
     }
 
-    // `exec` so bash is replaced by python3 — Shadow's SIGTERM at shutdown
-    // then goes directly to the agent (which has its own SIGTERM handler in
-    // base_agent.py) instead of being absorbed by an idle bash parent.
-    let python_cmd =
-        if args.script.contains('.') && !args.script.contains('/') && !args.script.contains('\\') {
-            format!("exec python3 -m {} {}", args.script, agent_args.join(" "))
-        } else {
-            format!("exec python3 {} {}", args.script, agent_args.join(" "))
-        };
+    let python_cmd = python_exec_line("python3", args.script, &agent_args);
 
     // Resolve HOME for fully-qualified paths (no shell expansion needed)
     let home_dir = args
@@ -108,7 +100,7 @@ pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
     // wait_until_ready() with exponential backoff in base_agent.py.
     let wallet_export = match args.wallet_rpc_cmd {
         // Outer double-quotes make the assignment a single word; the inner
-        // single-quoted segments produced by shell_quote_args are then
+        // plain or single-quoted words produced by shell_quote_args are then
         // literal (no glob/word-split). Safe because our args never
         // contain $, ", \, or backtick.
         Some(cmd) => format!("export WALLET_RPC_CMD=\"{}\"\n", cmd),
@@ -195,43 +187,26 @@ pub struct MiningAgentProcessArgs<'a> {
 /// for RPC connections and agent attributes.
 pub fn create_mining_agent_process(args: MiningAgentProcessArgs<'_>) -> Vec<ShadowProcess> {
     // Build Python command with all required arguments
-    let mut script_args = vec![
-        format!("--id {}", args.agent_id),
-        format!("--rpc-host {}", args.ip_addr),
-        format!("--daemon-rpc-port {}", args.daemon_rpc_port),
-        format!("--shared-dir {}", args.shared_dir.to_string_lossy()),
-        format!("--log-level DEBUG"),
-    ];
+    let mut script_args: Vec<String> = Vec::new();
+    script_args.extend(flag("--id", args.agent_id));
+    script_args.extend(flag("--rpc-host", args.ip_addr));
+    script_args.extend(flag("--daemon-rpc-port", args.daemon_rpc_port));
+    script_args.extend(flag("--shared-dir", args.shared_dir.to_string_lossy()));
+    script_args.extend(flag("--log-level", "DEBUG"));
 
     // Add wallet RPC port if provided
     if let Some(wallet_port) = args.wallet_rpc_port {
-        script_args.push(format!("--wallet-rpc-port {}", wallet_port));
+        script_args.extend(flag("--wallet-rpc-port", wallet_port));
     }
 
     // Add attributes as key-value pairs
     if let Some(attrs) = args.attributes {
         for (key, value) in attrs {
-            script_args.push(format!("--attributes {} {}", key, value));
+            script_args.extend(["--attributes".to_string(), key.clone(), value.clone()]);
         }
     }
 
-    // `exec` so bash is replaced by python3 (see add_user_agent_process).
-    let python_cmd = if args.mining_script.contains('.')
-        && !args.mining_script.contains('/')
-        && !args.mining_script.contains('\\')
-    {
-        format!(
-            "exec python3 -m {} {}",
-            args.mining_script,
-            script_args.join(" ")
-        )
-    } else {
-        format!(
-            "exec python3 {} {}",
-            args.mining_script,
-            script_args.join(" ")
-        )
-    };
+    let python_cmd = python_exec_line("python3", args.mining_script, &script_args);
 
     // Resolve HOME for fully-qualified paths (no shell expansion needed)
     let home_dir = args
@@ -243,7 +218,7 @@ pub fn create_mining_agent_process(args: MiningAgentProcessArgs<'_>) -> Vec<Shad
     // Create wrapper script with fully-resolved paths.
     let wallet_export = match args.wallet_rpc_cmd {
         // Outer double-quotes make the assignment a single word; the inner
-        // single-quoted segments produced by shell_quote_args are then
+        // plain or single-quoted words produced by shell_quote_args are then
         // literal (no glob/word-split). Safe because our args never
         // contain $, ", \, or backtick.
         Some(cmd) => format!("export WALLET_RPC_CMD=\"{}\"\n", cmd),
@@ -302,5 +277,83 @@ export PATH="$PATH:{}/.monerosim/bin"
             );
             Vec::new()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    /// The generated `exec python3 ...` line, run through bash with `exec
+    /// python3` swapped for a function that prints its argv NUL-separated:
+    /// what bash makes of the wrapper text is what the agent would receive.
+    fn argv_of_exec_line(wrapper: &str) -> Vec<String> {
+        let line = wrapper
+            .lines()
+            .find(|l| l.starts_with("exec "))
+            .expect("wrapper has an exec line");
+        let script = format!(
+            "f() {{ printf '%s\\0' \"$@\"; }}\n{}",
+            line.replacen("exec ", "f ", 1)
+        );
+        let out = Command::new("bash").arg("-c").arg(script).output().unwrap();
+        assert!(out.status.success());
+        // printf ends every word with NUL, so the split leaves one empty tail.
+        let mut words: Vec<String> = out
+            .stdout
+            .split(|b| *b == 0)
+            .map(|w| String::from_utf8(w.to_vec()).unwrap())
+            .collect();
+        words.pop();
+        words
+    }
+
+    /// GEN-12: an attribute value with a space and a `;` is one argv word and
+    /// the text after the `;` is not run as a command.
+    #[test]
+    fn attribute_with_shell_metacharacters_is_one_argv_word() {
+        let tmp = tempfile::tempdir().unwrap();
+        let scripts = tmp.path().join("scripts");
+        std::fs::create_dir_all(&scripts).unwrap();
+        let marker = tmp.path().join("pwned");
+        let label = format!("group A; touch {}", marker.display());
+
+        let mut attrs = BTreeMap::new();
+        attrs.insert("label".to_string(), label.clone());
+        attrs.insert("targets".to_string(), "a b".to_string());
+        attrs.insert("empty".to_string(), String::new());
+        let env = BTreeMap::new();
+        let mut processes = Vec::new();
+        add_user_agent_process(UserAgentProcessArgs {
+            processes: &mut processes,
+            agent_id: "user-001",
+            agent_ip: "10.0.0.1",
+            daemon_rpc_port: None,
+            wallet_rpc_port: None,
+            p2p_port: None,
+            script: "agents.regular_user",
+            attributes: Some(&attrs),
+            environment: &env,
+            shared_dir: Path::new("/tmp/shared"),
+            current_dir: "/repo",
+            index: 0,
+            custom_start_time: None,
+            remote_daemon: None,
+            daemon_selection_strategy: None,
+            scripts_dir: &scripts,
+            wallet_rpc_cmd: None,
+            shutdown_time: None,
+        });
+        let wrapper = std::fs::read_to_string(scripts.join("agent_user-001_wrapper.sh")).unwrap();
+        let argv = argv_of_exec_line(&wrapper);
+
+        let pairs: Vec<&[String]> = argv.windows(3).filter(|w| w[0] == "--attributes").collect();
+        assert!(pairs.iter().any(|w| w[1] == "label" && w[2] == label));
+        assert!(pairs.iter().any(|w| w[1] == "targets" && w[2] == "a b"));
+        assert!(pairs.iter().any(|w| w[1] == "empty" && w[2].is_empty()));
+        assert!(!marker.exists(), "the text after ';' ran as a command");
+        // Plain words are not quoted: the common wrapper keeps its old text.
+        assert!(wrapper.contains("exec python3 -m agents.regular_user --id user-001 --shared-dir /tmp/shared --rpc-host 10.0.0.1 --log-level DEBUG "));
     }
 }

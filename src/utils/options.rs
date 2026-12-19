@@ -80,9 +80,10 @@ pub fn options_to_args(options: &BTreeMap<String, OptionValue>) -> Vec<String> {
 
 /// Join argv-style elements into a single shell command string, quoting
 /// each element so the shell will reproduce it verbatim. Use this when
-/// you need to ferry a command through `shell=True` or `bash -c '...'`
-/// (e.g. `WALLET_RPC_CMD`); for direct Shadow process launches, prefer
-/// passing the `Vec<String>` itself as `ProcessArgs::List`.
+/// you need to ferry a command through `shell=True`, `bash -c '...'` or a
+/// wrapper script (`WALLET_RPC_CMD`, the agent wrappers); for direct Shadow
+/// process launches, prefer passing the `Vec<String>` itself as
+/// `ProcessArgs::List`.
 pub fn shell_quote_args(args: &[String]) -> String {
     args.iter()
         .map(|a| shell_quote(a))
@@ -90,12 +91,19 @@ pub fn shell_quote_args(args: &[String]) -> String {
         .join(" ")
 }
 
-/// POSIX-shell-quote a single argument: wrap in single quotes, escaping
-/// any embedded single quotes with the standard `'\''` dance. Always
-/// quotes — the cost is two extra bytes; the upside is unconditional
-/// safety regardless of metacharacters.
+/// POSIX-shell-quote a single argument. A non-empty word made only of
+/// letters, digits and `-_./:=,@%+` is returned as is (the shell treats it
+/// as one literal word, and generated scripts stay readable); anything else
+/// is wrapped in single quotes, with embedded single quotes escaped by the
+/// standard `'\''` dance.
 fn shell_quote(arg: &str) -> String {
-    if arg.contains('\'') {
+    let plain = !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:=,@%+".contains(c));
+    if plain {
+        arg.to_string()
+    } else if arg.contains('\'') {
         format!("'{}'", arg.replace('\'', r"'\''"))
     } else {
         format!("'{}'", arg)
@@ -124,4 +132,37 @@ pub fn merge_options(
     }
 
     merged
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn q(words: &[&str]) -> String {
+        shell_quote_args(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn plain_words_stay_unquoted() {
+        assert_eq!(
+            q(&[
+                "--id",
+                "user-001",
+                "--rpc-host=10.0.0.1:18081",
+                "/a/b_c.d,e@f%g+h"
+            ]),
+            "--id user-001 --rpc-host=10.0.0.1:18081 /a/b_c.d,e@f%g+h"
+        );
+    }
+
+    #[test]
+    fn everything_else_is_single_quoted() {
+        assert_eq!(q(&["group A; touch /tmp/x"]), "'group A; touch /tmp/x'");
+        assert_eq!(q(&[""]), "''");
+        assert_eq!(
+            q(&["a$b", "c|d", "e>f", "$(x)", "`x`", "*"]),
+            "'a$b' 'c|d' 'e>f' '$(x)' '`x`' '*'"
+        );
+        assert_eq!(q(&["it's"]), r"'it'\''s'");
+    }
 }

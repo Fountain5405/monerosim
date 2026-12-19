@@ -9,6 +9,7 @@ use crate::config::AgentDefinitions;
 use crate::gml_parser::GmlGraph;
 use crate::ip::allocator::node_subnet_base;
 use crate::ip::{get_agent_ip, AgentType, AsSubnetManager, GlobalIpRegistry};
+use crate::process::python_cmd::{flag, python_exec_line};
 use crate::shadow::ShadowHost;
 use crate::topology::placement::apply_topology_pins;
 use crate::utils::duration::parse_duration_to_seconds;
@@ -112,16 +113,15 @@ pub fn process_pure_script_agents(
             }
         }
 
-        let mut script_args = vec![
-            format!("--id {}", script_id),
-            format!("--shared-dir {}", shared_dir.to_string_lossy()),
-            format!("--log-level DEBUG"),
-        ];
+        let mut script_args: Vec<String> = Vec::new();
+        script_args.extend(flag("--id", script_id));
+        script_args.extend(flag("--shared-dir", shared_dir.to_string_lossy()));
+        script_args.extend(flag("--log-level", "DEBUG"));
 
         // Add attributes as arguments
         if let Some(attrs) = &pure_script_config.attributes {
             for (key, value) in attrs {
-                script_args.push(format!("--{} {}", key, value));
+                script_args.extend(flag(&format!("--{}", key), value));
             }
         }
 
@@ -131,13 +131,7 @@ pub fn process_pure_script_agents(
             .clone()
             .unwrap_or_else(|| "agents.pure_script".to_string());
 
-        // `exec` so bash is replaced by python3 — see add_user_agent_process.
-        let python_cmd = if script.contains('.') && !script.contains('/') && !script.contains('\\')
-        {
-            format!("exec python3 -m {} {}", script, script_args.join(" "))
-        } else {
-            format!("exec python3 {} {}", script, script_args.join(" "))
-        };
+        let python_cmd = python_exec_line("python3", &script, &script_args);
 
         // Include venv site-packages in PYTHONPATH so pip-installed deps (e.g. requests) are found
         let home_dir = environment

@@ -8,6 +8,7 @@
 use crate::config::{AgentConfig, AgentDefinitions};
 use crate::gml_parser::GmlGraph;
 use crate::ip::{get_agent_ip, AgentType, AsSubnetManager, GlobalIpRegistry};
+use crate::process::python_cmd::{flag, python_exec_line};
 use crate::shadow::ShadowHost;
 use crate::utils::script::write_wrapper_script;
 use std::collections::BTreeMap;
@@ -79,36 +80,34 @@ pub fn process_simulation_monitor(
         // Convert output_dir to absolute path string
         let output_dir_str = output_dir.to_string_lossy();
 
-        let mut agent_args = vec![
-            format!("--id {}", simulation_monitor_id),
-            format!("--shared-dir {}", shared_dir.to_string_lossy()),
-            format!("--output-dir {}", output_dir_str),
-            format!("--log-level DEBUG"),
-        ];
+        let mut agent_args: Vec<String> = Vec::new();
+        agent_args.extend(flag("--id", simulation_monitor_id));
+        agent_args.extend(flag("--shared-dir", shared_dir.to_string_lossy()));
+        agent_args.extend(flag("--output-dir", &output_dir_str));
+        agent_args.extend(flag("--log-level", "DEBUG"));
 
         // Add configuration-specific arguments from AgentConfig fields
         if let Some(poll_interval) = simulation_monitor_config.poll_interval {
-            agent_args.push(format!("--poll-interval {}", poll_interval));
+            agent_args.extend(flag("--poll-interval", poll_interval));
         }
 
         // Status file - use shared directory for portability
         if let Some(status_file) = &simulation_monitor_config.status_file {
             if status_file.starts_with('/') {
                 // Absolute path - use as-is
-                agent_args.push(format!("--status-file {}", status_file));
+                agent_args.extend(flag("--status-file", status_file));
             } else {
                 // Relative path - put in shared directory
-                agent_args.push(format!(
-                    "--status-file {}/{}",
-                    shared_dir.to_string_lossy(),
-                    status_file
+                agent_args.extend(flag(
+                    "--status-file",
+                    format!("{}/{}", shared_dir.to_string_lossy(), status_file),
                 ));
             }
         } else {
             // Default status file in shared directory
-            agent_args.push(format!(
-                "--status-file {}/monerosim_monitor.log",
-                shared_dir.to_string_lossy()
+            agent_args.extend(flag(
+                "--status-file",
+                format!("{}/monerosim_monitor.log", shared_dir.to_string_lossy()),
             ));
         }
 
@@ -123,7 +122,7 @@ pub fn process_simulation_monitor(
         // Add any additional arguments from attributes
         if let Some(attrs) = &simulation_monitor_config.attributes {
             for (key, value) in attrs {
-                agent_args.push(format!("--{} {}", key, value));
+                agent_args.extend(flag(&format!("--{}", key), value));
             }
         }
 
@@ -133,13 +132,7 @@ pub fn process_simulation_monitor(
             .clone()
             .unwrap_or_else(|| "agents.simulation_monitor".to_string());
 
-        // `exec` so bash is replaced by python3 — see add_user_agent_process.
-        let python_cmd = if script.contains('.') && !script.contains('/') && !script.contains('\\')
-        {
-            format!("exec python3 -m {} {}", script, agent_args.join(" "))
-        } else {
-            format!("exec python3 {} {}", script, agent_args.join(" "))
-        };
+        let python_cmd = python_exec_line("python3", &script, &agent_args);
 
         // Resolve HOME for fully-qualified paths (no shell expansion needed)
         let home_dir = environment

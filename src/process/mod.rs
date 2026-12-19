@@ -2,6 +2,7 @@
 
 pub mod agent_scripts;
 pub mod daemon_launch;
+pub mod python_cmd;
 pub mod wallet;
 
 pub use agent_scripts::{

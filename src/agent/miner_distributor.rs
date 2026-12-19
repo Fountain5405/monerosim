@@ -8,6 +8,7 @@
 use crate::config::{AgentConfig, AgentDefinitions, PeerMode};
 use crate::gml_parser::GmlGraph;
 use crate::ip::{get_agent_ip, AgentType, AsSubnetManager, GlobalIpRegistry};
+use crate::process::python_cmd::{flag, python_exec_line};
 use crate::shadow::ShadowHost;
 use crate::utils::script::write_wrapper_script;
 use std::collections::BTreeMap;
@@ -55,52 +56,52 @@ pub fn process_miner_distributor(
         )?;
         let mut processes = Vec::new();
 
-        let mut agent_args = vec![
-            format!("--id {}", miner_distributor_id),
-            format!("--shared-dir {}", shared_dir.to_string_lossy()),
-            format!("--log-level DEBUG"),
-        ];
+        let mut agent_args: Vec<String> = Vec::new();
+        agent_args.extend(flag("--id", miner_distributor_id));
+        agent_args.extend(flag("--shared-dir", shared_dir.to_string_lossy()));
+        agent_args.extend(flag("--log-level", "DEBUG"));
+        let attr = |name: &str, value: &dyn std::fmt::Display| {
+            [
+                "--attributes".to_string(),
+                name.to_string(),
+                value.to_string(),
+            ]
+        };
 
         // Pass all known miner distributor config fields as attributes
         // These are read by the Python agent via --attributes key value
         if let Some(v) = &miner_distributor_config.min_transaction_amount {
-            agent_args.push(format!("--attributes min_transaction_amount {}", v));
+            agent_args.extend(attr("min_transaction_amount", v));
         }
         if let Some(v) = &miner_distributor_config.max_transaction_amount {
-            agent_args.push(format!("--attributes max_transaction_amount {}", v));
+            agent_args.extend(attr("max_transaction_amount", v));
         }
         if let Some(v) = &miner_distributor_config.initial_fund_amount {
-            agent_args.push(format!("--attributes initial_fund_amount {}", v));
+            agent_args.extend(attr("initial_fund_amount", v));
         }
         // md_* parameters for batch transaction sizing (max 16 outputs per tx in Monero)
         if let Some(v) = miner_distributor_config.md_n_recipients {
-            agent_args.push(format!("--attributes md_n_recipients {}", v));
+            agent_args.extend(attr("md_n_recipients", &v));
         }
         if let Some(v) = miner_distributor_config.md_out_per_tx {
-            agent_args.push(format!("--attributes md_out_per_tx {}", v));
+            agent_args.extend(attr("md_out_per_tx", &v));
         }
         if let Some(v) = miner_distributor_config.md_output_amount {
-            agent_args.push(format!("--attributes md_output_amount {}", v));
+            agent_args.extend(attr("md_output_amount", &v));
         }
 
         // Add any custom attributes from config
         if let Some(attrs) = &miner_distributor_config.attributes {
             for (key, value) in attrs {
-                agent_args.push(format!("--attributes {} {}", key, value));
+                agent_args.extend(attr(key, value));
             }
         }
 
-        // `exec` so bash is replaced by python3 — see add_user_agent_process.
         let script = miner_distributor_config
             .script
             .clone()
             .unwrap_or_else(|| "agents.miner_distributor".to_string());
-        let python_cmd = if script.contains('.') && !script.contains('/') && !script.contains('\\')
-        {
-            format!("exec python3 -m {} {}", script, agent_args.join(" "))
-        } else {
-            format!("exec python3 {} {}", script, agent_args.join(" "))
-        };
+        let python_cmd = python_exec_line("python3", &script, &agent_args);
 
         // Resolve HOME for fully-qualified paths (no shell expansion needed)
         let home_dir = environment
