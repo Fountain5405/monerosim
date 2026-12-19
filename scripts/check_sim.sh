@@ -67,7 +67,14 @@ CONFIG_FILE=""
 [[ -f "$RUN_DIR/input_config.yaml" ]] && CONFIG_FILE=$(readlink -f "$RUN_DIR/input_config.yaml")
 
 # THIS run's Shadow process (runs are concurrent: never "any shadow on the box").
-SHADOW_PID=$(pgrep -u "$(id -u)" -f -- "shadow -d $SHADOW_DATA_DIR " 2>/dev/null | head -1 || true)
+# .shadow_pid (written by run_sim.sh at launch, start time checked) names it.
+# Runs without one (hand-run Shadow, older run_sim.sh): match the argv, with
+# anything between "shadow" and "-d" (run_sim.sh puts --parallelism N or
+# --use-cpu-pinning false there).
+SHADOW_PID=$(run_dir_shadow_pid "$RUN_DIR" || true)
+if [[ -z "$SHADOW_PID" ]]; then
+    SHADOW_PID=$(pgrep -u "$(id -u)" -f -- "shadow .*-d $SHADOW_DATA_DIR " 2>/dev/null | head -1 || true)
+fi
 
 # ============================================================
 # Parse config for timeline milestones (if available)
@@ -139,6 +146,9 @@ if [ -n "$SHADOW_PID" ]; then
     log_ok "Shadow running (PID $SHADOW_PID)"
     ELAPSED=$(ps -o etime= -p "$SHADOW_PID" 2>/dev/null | xargs)
     log_info "Wall-clock elapsed: ${ELAPSED:-unknown}"
+    if ! run_dir_owner_is_live "$RUN_DIR" && [[ -f "$RUN_DIR/.shadow_pid" ]]; then
+        log_warn "This run's run_sim.sh is gone. Archive the run when Shadow exits with: ./run_sim.sh --finish $RUN_DIR"
+    fi
 elif [[ "$RUN_STATE" == "live" ]]; then
     log_warn "run_sim.sh is alive (pid $(cat "$RUN_DIR/.owner_pid" | awk '{print $1}')) but no Shadow process for this run (starting up or archiving?)"
 else
