@@ -1310,13 +1310,16 @@ check_disk_space() {
 # .owner_pid, so no tool takes it for a live or a crashed run. The /tmp
 # namespace is removed: no daemon ever ran in it, and left behind it would be
 # reported as a "crashed/killed run" by every later launch. Only a namespace
-# this run created is removed (it holds our .owner_pid); a pinned path is not ours.
+# this run created is removed: its .owner_pid names this process, pid and
+# start time. A pinned path, or another run's namespace with the same id (a
+# same-second launch from another archive base), is not ours.
 fail_before_launch() {
     local reason=$1
     log_err "$reason"
     printf '%s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$reason" > "$RUN_DIR/.failed_before_launch"
     rm -f "$RUN_DIR/.owner_pid"
-    if [[ -n "${RUN_TMP_DIR:-}" && -f "$RUN_TMP_DIR/.owner_pid" && "$RUN_TMP_DIR" == "$RUN_TMP_ROOT"/monerosim-* ]]; then
+    if [[ -n "${RUN_TMP_DIR:-}" && "$RUN_TMP_DIR" == "$RUN_TMP_ROOT"/monerosim-* ]] \
+            && [[ "$(cat "$RUN_TMP_DIR/.owner_pid" 2>/dev/null)" == "$$ $(proc_starttime "$$")" ]]; then
         rm -rf -- "${RUN_TMP_DIR:?}"
     fi
     [[ -n "$DATA_BASE" ]] && { rmdir "$DATA_BASE/$RUN_ID" 2>/dev/null || true; }

@@ -14,6 +14,8 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO" || exit 1
 RUN_SIM="${RUN_SIM_SH:-$REPO/run_sim.sh}"
+# shellcheck source=run_dir_lib.sh
+source "$REPO/scripts/run_dir_lib.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/prelaunch.XXXX") || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "${T:?}"' EXIT
 fails=0
@@ -117,7 +119,8 @@ if has fail_before_launch; then
         RUN_ID=20260101_000000_x; RUN_DIR="$T/case/runs/$RUN_ID"; RUN_TMP_ROOT="$T/case/tmp"
         RUN_TMP_DIR="$RUN_TMP_ROOT/monerosim-$RUN_ID"; DATA_BASE="$T/case/data"
         echo "build log" > "$RUN_DIR/build.log"; echo "gen log" > "$RUN_DIR/monerosim.log"
-        echo "1 2" > "$RUN_DIR/.owner_pid"; echo "1 2" > "$RUN_TMP_DIR/.owner_pid"
+        # As run_sim.sh writes them: this process, with its start time.
+        write_owner_pid "$RUN_DIR/.owner_pid"; write_owner_pid "$RUN_TMP_DIR/.owner_pid"
         echo x > "$RUN_TMP_DIR/shared/registry.json"
     }
     mk_run; reset
@@ -133,7 +136,14 @@ if has fail_before_launch; then
     ( fail_before_launch "x" ) >/dev/null 2>&1
     [[ -e "$RUN_TMP_DIR/shared/registry.json" ]] && pass "a namespace this run did not create is left alone" || fail "removed a path it does not own"
 
-    mk_run; RUN_TMP_DIR="$T/case/elsewhere"; mkdir -p "$RUN_TMP_DIR"; echo "1 2" > "$RUN_TMP_DIR/.owner_pid"
+    mk_run; echo "1 2" > "$RUN_TMP_DIR/.owner_pid"   # another run's namespace with the same id
+    ( fail_before_launch "x" ) >/dev/null 2>&1
+    [[ -e "$RUN_TMP_DIR/shared/registry.json" ]] && pass "a namespace owned by another process is left alone" || fail "removed another run's namespace"
+    mk_run; echo "$$ 1" > "$RUN_TMP_DIR/.owner_pid"  # our pid, another start time: a reused pid
+    ( fail_before_launch "x" ) >/dev/null 2>&1
+    [[ -e "$RUN_TMP_DIR/shared/registry.json" ]] && pass "our pid with another start time is not ours" || fail "removed a namespace by pid alone"
+
+    mk_run; RUN_TMP_DIR="$T/case/elsewhere"; mkdir -p "$RUN_TMP_DIR"; write_owner_pid "$RUN_TMP_DIR/.owner_pid"
     ( fail_before_launch "x" ) >/dev/null 2>&1
     [[ -e "$RUN_TMP_DIR/.owner_pid" ]] && pass "never removes a directory outside RUN_TMP_ROOT/monerosim-*" || fail "removed $RUN_TMP_DIR"
 fi
