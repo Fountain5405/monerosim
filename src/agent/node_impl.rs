@@ -47,7 +47,7 @@ pub struct NodeLaunchSpec<'a> {
     pub process_threads: u32,
     /// Whether a DNS server is present in the sim (gates DNS/seed flags).
     pub enable_dns_server: bool,
-    /// Whether this node is a miner (affects seed-node handling).
+    /// Whether this node is a miner (not read by any implementation today).
     pub is_miner: bool,
     /// Merged daemon options (defaults + per-agent + injected floors) — already
     /// assembled by the caller.
@@ -175,12 +175,9 @@ impl NodeImplementation for MonerodImpl {
             format!("--p2p-bind-port={}", spec.p2p_port),
         ]);
 
-        // DNS and seed-node settings.
+        // DNS settings.
         if !spec.enable_dns_server {
             args.push("--disable-dns-checkpoints".to_string());
-        }
-        if spec.is_miner && !spec.enable_dns_server {
-            args.push("--disable-seed-nodes".to_string());
         }
 
         // Peer/connection args (pre-formatted by the caller to preserve the
@@ -456,6 +453,24 @@ mod tests {
             daemon_options: opts,
             peer_args: peers,
             peer_addrs: peers,
+        }
+    }
+
+    /// No monerod accepts `--disable-seed-nodes` (GEN-3); a miner without a DNS
+    /// server must not get it.
+    #[test]
+    fn monerod_render_never_emits_disable_seed_nodes() {
+        let opts = BTreeMap::new();
+        let peers: Vec<String> = Vec::new();
+        for is_miner in [true, false] {
+            let mut s = spec(&opts, &peers, "/data/monero-miner-001", "11.0.0.5");
+            s.is_miner = is_miner;
+            let r = MonerodImpl.render(&s, None);
+            assert!(
+                !r.args.iter().any(|a| a == "--disable-seed-nodes"),
+                "{:?}",
+                r.args
+            );
         }
     }
 
