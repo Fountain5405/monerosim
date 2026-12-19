@@ -140,8 +140,10 @@ Options:
                          Mounts at /tmp/monerosim_ramdisk_<pid>/ and overrides
                          general.daemon_data_dir. SIZE optional (e.g. 8G, 16G);
                          omit to auto-size from estimated chain growth.
-                         Requires sudo. Cleaned up after shadow exits, even if
-                         you Ctrl-C run_sim.sh in the meantime.
+                         Requires sudo. Unmounted once the run is archived. If
+                         run_sim.sh stops first (Ctrl-C, TERM), the mount stays
+                         until ./run_sim.sh --finish <run_dir> archives the run;
+                         with --no-clean it stays until you unmount it.
   --zfs-scratch [MOUNTPOINT]   Run on a file-backed ZFS scratch pool
                          (scripts/zfs_scratch.sh); MOUNTPOINT defaults to
                          $MONEROSIM_SCRATCH. Exits 1 if the pool is not
