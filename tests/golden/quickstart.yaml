@@ -96,6 +96,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/miner-001_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/miner-001_wallet/monero-wallet-rpc.log
       - --log-level=1
       - --daemon-ssl-allow-any-cert
       environment:
@@ -212,6 +213,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/miner-002_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/miner-002_wallet/monero-wallet-rpc.log
       - --log-level=1
       - --daemon-ssl-allow-any-cert
       environment:
@@ -328,6 +330,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/miner-003_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/miner-003_wallet/monero-wallet-rpc.log
       - --log-level=1
       - --daemon-ssl-allow-any-cert
       environment:
@@ -444,6 +447,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/miner-004_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/miner-004_wallet/monero-wallet-rpc.log
       - --log-level=1
       - --daemon-ssl-allow-any-cert
       environment:
@@ -560,6 +564,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/miner-005_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/miner-005_wallet/monero-wallet-rpc.log
       - --log-level=1
       - --daemon-ssl-allow-any-cert
       environment:
@@ -1065,6 +1070,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/user-01_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/user-01_wallet/monero-wallet-rpc.log
       - --log-level=1
       - --daemon-ssl-allow-any-cert
       environment:
@@ -1163,6 +1169,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/user-02_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/user-02_wallet/monero-wallet-rpc.log
       - --log-level=1
       - --daemon-ssl-allow-any-cert
       environment:
@@ -1261,6 +1268,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/user-03_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/user-03_wallet/monero-wallet-rpc.log
       - --log-level=1
       - --daemon-ssl-allow-any-cert
       environment:

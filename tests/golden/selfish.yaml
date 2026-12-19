@@ -137,6 +137,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/attacker-miner_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/attacker-miner_wallet/monero-wallet-rpc.log
       - --daemon-ssl-allow-any-cert
       environment:
         DIFFICULTY_CACHE_TTL: '30'
@@ -279,6 +280,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/honest-001_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/honest-001_wallet/monero-wallet-rpc.log
       - --daemon-ssl-allow-any-cert
       environment:
         DIFFICULTY_CACHE_TTL: '30'

@@ -95,6 +95,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/miner-001_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/miner-001_wallet/monero-wallet-rpc.log
       - --daemon-ssl-allow-any-cert
       environment:
         DIFFICULTY_CACHE_TTL: '30'
@@ -212,6 +213,7 @@ hosts:
       - --shared-ringdb-dir=TMPDIR/shared/miner-002_ringdb
       - --confirm-external-bind
       - --allow-mismatched-daemon-version
+      - --log-file=TMPDIR/shared/miner-002_wallet/monero-wallet-rpc.log
       - --daemon-ssl-allow-any-cert
       environment:
         DIFFICULTY_CACHE_TTL: '30'

@@ -56,6 +56,20 @@ pub fn build_wallet_args(
     // shutdown_signal: SIGKILL to recover. See docs/UPGRADE_WALLET_SIGKILL.md.
     // process_threads is still applied to monerod (see daemon.rs).
 
+    // wallet-rpc's default log is <binary dir>/monero-wallet-rpc.log, one file
+    // appended to by every wallet of every run. Put it in the agent's wallet
+    // dir instead: run_sim.sh archives `<shared_dir>/*_wallet` with the run.
+    // (wallet-rpc creates the dir itself if it is missing.) A user-set
+    // log-file, in the options or in the phase's custom args, wins.
+    let user_log_file = merged_wallet_options.contains_key("log-file")
+        || custom_args.map_or(false, |c| c.iter().any(|a| a.starts_with("--log-file")));
+    if !user_log_file {
+        args.push(format!(
+            "--log-file={}/{}_wallet/monero-wallet-rpc.log",
+            shared_dir, agent_id
+        ));
+    }
+
     args.extend(options_to_args(&merged_wallet_options));
     args.push("--daemon-ssl-allow-any-cert".to_string());
 
@@ -185,5 +199,53 @@ mod tests {
         );
         assert!(!a.iter().any(|x| x.starts_with("--rpc-ssl=")));
         assert!(!a.iter().any(|x| x.starts_with("--daemon-ssl=")));
+    }
+
+    fn args_with(
+        opts: Option<&BTreeMap<String, OptionValue>>,
+        custom: Option<&Vec<String>>,
+    ) -> Vec<String> {
+        build_wallet_args(
+            "user-001",
+            "10.0.0.1",
+            "http://10.0.0.1:18081",
+            18082,
+            &BTreeMap::new(),
+            custom,
+            None,
+            opts,
+            "/tmp/shared",
+        )
+    }
+
+    /// Without --log-file wallet-rpc appends to <binary dir>/monero-wallet-rpc.log,
+    /// shared by every wallet of every run (GEN-6). The log goes into the
+    /// agent's wallet dir, which run_sim.sh archives with the wallet.
+    #[test]
+    fn log_file_defaults_into_the_wallet_dir() {
+        let a = args_with(None, None);
+        let logs: Vec<_> = a.iter().filter(|x| x.starts_with("--log-file")).collect();
+        assert_eq!(
+            logs,
+            ["--log-file=/tmp/shared/user-001_wallet/monero-wallet-rpc.log"]
+        );
+    }
+
+    /// A user-set log-file (wallet option or phase custom arg) wins; no duplicate.
+    #[test]
+    fn user_log_file_suppresses_the_default() {
+        let mut opts = BTreeMap::new();
+        opts.insert(
+            "log-file".to_string(),
+            OptionValue::String("/x/w.log".to_string()),
+        );
+        let a = args_with(Some(&opts), None);
+        let logs: Vec<_> = a.iter().filter(|x| x.starts_with("--log-file")).collect();
+        assert_eq!(logs, ["--log-file=/x/w.log"]);
+
+        let custom = vec!["--log-file=/y/w.log".to_string()];
+        let a = args_with(None, Some(&custom));
+        let logs: Vec<_> = a.iter().filter(|x| x.starts_with("--log-file")).collect();
+        assert_eq!(logs, ["--log-file=/y/w.log"]);
     }
 }
