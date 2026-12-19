@@ -1,13 +1,10 @@
-#!/usr/bin/env python3
-import os
+"""Levin codec round trip: serialize a handshake body, parse it back, check the fields."""
 import struct
-import sys
-# Repository root (analysis/eclipse/ -> ../..), so `agents` imports from this checkout.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
 from agents import levin_lib as L
 
 
-def main():
+def _roundtrip():
     sec = {
         "node_data": L.basic_node_data(L.NETWORK_ID_MAINNET, 18080, 0xDEADBEEF),
         "payload_data": L.core_sync_data(1, 1, b"\x00" * 32, 1),
@@ -17,26 +14,26 @@ def main():
         ]),
     }
     blob = L.serialize(sec)
-    print("serialized %d bytes" % len(blob))
-    d = L.parse(blob)
-    print("top keys:", sorted(d.keys()))
+    return blob, L.parse(blob)
+
+
+def test_levin_section_round_trips():
+    blob, d = _roundtrip()
+    assert sorted(d) == ["local_peerlist_new", "node_data", "payload_data"]
     nd = d["node_data"]
-    print("network_id len:", len(nd["network_id"]), "==16:", len(nd["network_id"]) == 16)
-    print("my_port:", nd["my_port"], "peer_id:", hex(nd["peer_id"]))
+    assert len(nd["network_id"]) == 16
+    assert nd["my_port"] == 18080 and nd["peer_id"] == 0xDEADBEEF
     pl = d["local_peerlist_new"]
-    print("peerlist count:", len(pl))
-    e0 = pl[0]
-    mip = e0["adr"]["addr"]["m_ip"]
-    ip = ".".join(str((mip >> (8 * k)) & 0xFF) for k in range(4))
-    print("entry0 ip decoded:", ip, "==181.0.0.10:", ip == "181.0.0.10", "port:", e0["adr"]["addr"]["m_port"])
-    hdr = L.pack_header(L.COMMAND_HANDSHAKE, len(blob), L.LEVIN_PACKET_RESPONSE, return_code=1, expect_response=False)
+    assert len(pl) == 2
+    mip = pl[0]["adr"]["addr"]["m_ip"]
+    assert ".".join(str((mip >> (8 * k)) & 0xFF) for k in range(4)) == "181.0.0.10"
+    assert pl[0]["adr"]["addr"]["m_port"] == 18080
+
+
+def test_levin_header_packs_to_33_bytes_with_the_signature():
+    blob, _ = _roundtrip()
+    hdr = L.pack_header(L.COMMAND_HANDSHAKE, len(blob), L.LEVIN_PACKET_RESPONSE,
+                        return_code=1, expect_response=False)
     sig, cb, hr, cmd, rcode, flags, ver = struct.unpack("<QQBiiII", hdr)
-    print("header len:", len(hdr), "sig_ok:", sig == L.LEVIN_SIGNATURE, "cmd:", cmd, "flags:", flags, "ver:", ver, "cb:", cb)
-    ok = (len(nd["network_id"]) == 16 and nd["my_port"] == 18080 and len(pl) == 2
-          and ip == "181.0.0.10" and len(hdr) == 33 and sig == L.LEVIN_SIGNATURE)
-    print("ALL_OK" if ok else "FAILED")
-    sys.exit(0 if ok else 1)
-
-
-if __name__ == "__main__":
-    main()
+    assert len(hdr) == 33
+    assert sig == L.LEVIN_SIGNATURE and cb == len(blob) and cmd == L.COMMAND_HANDSHAKE
