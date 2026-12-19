@@ -1574,12 +1574,26 @@ start_memory_monitor() {
 
     # One PSS sample of Shadow's process tree per interval (see mem-sample in
     # scripts/run_sim_helpers.py for why not `ps -u $USER -o rss`). The helper
-    # also classifies memory pressure into ok / warn / critical.
-    local level prev_level="ok" last_alert=0 now msg
+    # also classifies the run into ok / warn / critical (memory pressure),
+    # stalled (sim time frozen) and disk (a filesystem it writes to nearly
+    # full). It runs with or without the live monitor (--no-monitor), so every
+    # alert reaches the alerts file. The file keeps its memory_alerts.log name:
+    # check_sim.sh and study tooling read it.
+    local level prev_level="ok" last_alert=0 now msg sampler_warned=false
+    local -a sample_args=(--stop-secs "${STOP_TIME_SECS:-0}")
+    [[ -n "${DATA_DIR:-}" ]] && sample_args+=(--disk-path "$DATA_DIR")
+    sample_args+=(--disk-path "$RUN_TMP_ROOT")
     while kill -0 "$shadow_pid" 2>/dev/null; do
-        level=$(python3 scripts/run_sim_helpers.py mem-sample \
+        if ! level=$(python3 scripts/run_sim_helpers.py mem-sample \
             --root-pid "$shadow_pid" --shadow-log "$shadow_log" \
-            --csv "$csv_file" --status-file "$status_file" 2>/dev/null || echo "ok")
+            --csv "$csv_file" --status-file "$status_file" "${sample_args[@]}" 2>/dev/null); then
+            level="ok"
+            # Say so once: a sampler that cannot run must not look like a healthy run.
+            if [[ "$sampler_warned" != true ]]; then
+                sampler_warned=true
+                echo "$(date '+%Y-%m-%d %H:%M:%S') SAMPLER: mem-sample failed; memory, stall and disk alerts are not working" >> "$alerts_file"
+            fi
+        fi
         now=$(date +%s)
         # Record alerts on every escalation and every 30 min while they last.
         if [[ "$level" != "ok" ]] && { [[ "$level" != "$prev_level" ]] || (( now - last_alert >= 1800 )); }; then
@@ -1597,24 +1611,45 @@ start_memory_monitor() {
     done
 }
 
-# Loud multi-line banner for a memory-pressure status (level, message).
+# Loud multi-line banner for a run alert (level, message): memory pressure
+# (warn / critical), a frozen sim clock (stalled) or a nearly full disk (disk).
 print_memory_banner() {
-    local level=$1 msg=$2 line
-    if [[ "$level" == "critical" ]]; then
-        echo -e "${RED}${BOLD}!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!${NC}"
-        echo -e "${RED}${BOLD}!!  MEMORY CRITICAL: RAM EXHAUSTED AND THE SIMULATION HAS STALLED       !!${NC}"
-        echo -e "${RED}${BOLD}!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!${NC}"
-        while IFS= read -r line; do
-            echo -e "${RED}${BOLD}  ${line}${NC}"
-        done < <(fold -s -w 72 <<< "$msg")
-        echo -e "${RED}${BOLD}  The run is not being stopped. Expect little further progress and an${NC}"
-        echo -e "${RED}${BOLD}  eventual OOM kill unless memory is freed.${NC}"
-    else
-        echo -e "${YELLOW}${BOLD}*** MEMORY WARNING: RAM nearly exhausted ***${NC}"
-        while IFS= read -r line; do
-            echo -e "${YELLOW}  ${line}${NC}"
-        done < <(fold -s -w 72 <<< "$msg")
-    fi
+    local level=$1 msg=$2 line title note=""
+    case "$level" in
+        disk)
+            title="DISK NEARLY FULL: THE SIMULATION WILL HANG WHEN IT FILLS"
+            note="Free space on the run's disk now. The run is not being stopped." ;;
+        stalled)
+            title="SIMULATION STALLED: SIM TIME IS NOT ADVANCING"
+            note="The run is not being stopped. Check disk space, memory and shadow.log." ;;
+        critical)
+            title="MEMORY CRITICAL: RAM EXHAUSTED AND THE SIMULATION HAS STALLED"
+            note="The run is not being stopped. Expect little further progress and an
+eventual OOM kill unless memory is freed." ;;
+        *)
+            echo -e "${YELLOW}${BOLD}*** MEMORY WARNING: RAM nearly exhausted ***${NC}"
+            while IFS= read -r line; do
+                echo -e "${YELLOW}  ${line}${NC}"
+            done < <(fold -s -w 72 <<< "$msg")
+            return ;;
+    esac
+    echo -e "${RED}${BOLD}!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!${NC}"
+    echo -e "${RED}${BOLD}!!  ${title}${NC}"
+    echo -e "${RED}${BOLD}!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!${NC}"
+    while IFS= read -r line; do
+        echo -e "${RED}${BOLD}  ${line}${NC}"
+    done < <(fold -s -w 72 <<< "$msg")
+    while IFS= read -r line; do
+        echo -e "${RED}${BOLD}  ${line}${NC}"
+    done <<< "$note"
+}
+
+# Free KB on the filesystem holding PATH, or its nearest existing parent
+# (shadow.data does not exist until Shadow creates it).
+free_kb_at() {
+    local p=$1
+    while [[ ! -e "$p" && "$p" != / ]]; do p=$(dirname "$p"); done
+    df -k "$p" 2>/dev/null | tail -1 | awk '{print $4}'
 }
 
 # ============================================================
@@ -1731,14 +1766,11 @@ exit 0' INT
         output+="\n"; lines=$((lines + 1))
 
         # Process counts
-        local shadow_cnt=0 monerod_cnt=0 wallet_cnt=0
-        while read -r comm; do
-            case "$comm" in
-                shadow)     shadow_cnt=$((shadow_cnt + 1)) ;;
-                monerod)    monerod_cnt=$((monerod_cnt + 1)) ;;
-                monero-wa*) wallet_cnt=$((wallet_cnt + 1)) ;;
-            esac
-        done < <(ps -u "$USER" -o comm= 2>/dev/null)
+        # This run's own processes: Shadow's pid tree, not every monerod of the
+        # user (concurrent runs would be summed). TODO: read .shadow_pid once it
+        # exists; $shadow_pid is the same process.
+        local monerod_cnt=0 wallet_cnt=0 shadow_cnt=0
+        read -r monerod_cnt wallet_cnt shadow_cnt < <(python3 scripts/run_sim_helpers.py proc-counts --root-pid "$shadow_pid" 2>/dev/null || echo "0 0 0")
         output+="Processes:  ${monerod_cnt} monerod  |  ${wallet_cnt} wallet-rpc  |  ${shadow_cnt} shadow\n"; lines=$((lines + 1))
 
         # Memory: latest PSS sample of this run's process tree, written by
@@ -1758,16 +1790,18 @@ exit 0' INT
         [[ -s "$ARCHIVE_DIR/memory_status" ]] && mem_status=$(head -1 "$ARCHIVE_DIR/memory_status")
         mem_level=${mem_status%%|*}
         mem_msg=${mem_status#*|}
-        if [[ "$mem_level" == "critical" || "$mem_level" == "warn" ]]; then
+        if [[ -n "$mem_level" && "$mem_level" != "ok" ]]; then
             local banner
             banner=$(print_memory_banner "$mem_level" "$mem_msg")
             output+="${banner}\n"; lines=$((lines + $(printf '%s\n' "$banner" | wc -l)))
         fi
 
         # Free disk space
-        local free_kb
-        free_kb=$(df -k . | tail -1 | awk '{print $4}')
-        output+="Free disk:  $(format_kb "$free_kb")\n"; lines=$((lines + 1))
+        # The filesystems the run writes to: the Shadow data dir and the /tmp
+        # tree holding the daemon dirs, not the checkout's.
+        local free_data free_tmp
+        free_data=$(free_kb_at "$DATA_DIR"); free_tmp=$(free_kb_at "$RUN_TMP_ROOT")
+        output+="Free disk:  $(format_kb "${free_data:-0}") (data dir)  |  $(format_kb "${free_tmp:-0}") ($RUN_TMP_ROOT)\n"; lines=$((lines + 1))
         if [[ -n "$SCRATCH_MOUNT" ]]; then
             scratch_watch_tick "$(date +%s)"; output+="${SCRATCH_STATUS_LINE}\n"; lines=$((lines + 1))
             [[ -z "$SCRATCH_BANNER" ]] || { output+="${SCRATCH_BANNER}\n"; lines=$((lines + 1)); }

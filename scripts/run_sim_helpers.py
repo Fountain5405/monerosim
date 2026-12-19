@@ -1107,10 +1107,109 @@ def mem_stall_status(rows: list[dict], window_s: int = 1800,
     return level, msg
 
 
+# Alert levels, mildest first. mem_stall_status owns ok/warn/critical (memory
+# pressure); stall_status adds 'stalled', disk_status adds 'disk'. A status line
+# holds one level, the worst, with every message.
+ALERT_RANK = {'ok': 0, 'warn': 1, 'stalled': 2, 'critical': 3, 'disk': 4}
+
+# Sim time that has not moved for this many wall minutes is a hang. Shadow logs a
+# progress line about every wall second and even a 1000-node run advances its
+# whole-second sim clock every few wall seconds, so a quarter of an hour without
+# one is a hang, not slowness. MONEROSIM_STALL_MINUTES overrides it.
+STALL_MINUTES_DEFAULT = 15
+# Free space under max(DISK_MIN_FRAC of the filesystem, DISK_MIN_GB) raises 'disk'
+# (MONEROSIM_DISK_ALERT_GB overrides the GB figure). Capped at a quarter of the
+# filesystem so a small tmpfs is not alarmed from the first sample.
+DISK_MIN_GB_DEFAULT = 20.0
+DISK_MIN_FRAC_DEFAULT = 0.02
+DISK_CAP_FRAC = 0.25
+
+
+def _hms(sim_s: int) -> str:
+    return f'{sim_s // 3600:02d}:{sim_s % 3600 // 60:02d}:{sim_s % 60:02d}'
+
+
+def stall_status(rows: list[dict], stall_s: int, stop_s: int = 0) -> tuple[str, str]:
+    """'stalled' when the sim clock has shown the same second for stall_s wall seconds.
+
+    Needs a first progress line (sim_s >= 0); before that start-up may take long
+    and nothing is judged. A run whose sim time reached stop_s (when known) is
+    finishing, and Shadow's teardown can take many minutes, so it is never stalled.
+    """
+    if not rows or rows[-1]['sim_s'] < 0:
+        return 'ok', ''
+    last = rows[-1]
+    if stop_s and last['sim_s'] >= stop_s:
+        return 'ok', ''
+    since = last
+    for r in reversed(rows):
+        if r['sim_s'] != last['sim_s']:
+            break
+        since = r
+    frozen = last['epoch'] - since['epoch']
+    if frozen < stall_s:
+        return 'ok', ''
+    return 'stalled', (
+        f"simulated time has been stuck at {_hms(last['sim_s'])} for {frozen // 60} min "
+        f"of wall time (since {since['timestamp']}). Check free disk space and the "
+        f"memory line; the run is not being stopped.")
+
+
+def _existing_ancestor(path: str, exists=os.path.exists) -> str:
+    path = os.path.abspath(path)
+    while not exists(path) and os.path.dirname(path) != path:
+        path = os.path.dirname(path)
+    return path
+
+
+def disk_status(paths: Iterable[str], min_free_gb: float = DISK_MIN_GB_DEFAULT,
+                min_free_frac: float = DISK_MIN_FRAC_DEFAULT,
+                statvfs=os.statvfs, st_dev=lambda p: os.stat(p).st_dev,
+                exists=os.path.exists) -> tuple[str, str]:
+    """'disk' when any filesystem holding `paths` has less than
+    max(min_free_frac of its size, min_free_gb) free (capped at DISK_CAP_FRAC of
+    it). A path that does not exist yet (Shadow creates shadow.data itself) is
+    measured at its nearest existing parent; a filesystem is reported once.
+    A full disk hangs Shadow with every other sign of health intact."""
+    gb = 1024 ** 3
+    seen, low = set(), []
+    for p in paths:
+        probe = _existing_ancestor(p, exists)
+        try:
+            dev = st_dev(probe)
+            vfs = statvfs(probe)
+        except OSError:
+            continue
+        if dev in seen:
+            continue
+        seen.add(dev)
+        total = vfs.f_blocks * vfs.f_frsize
+        free = vfs.f_bavail * vfs.f_frsize
+        floor = min(max(min_free_frac * total, min_free_gb * gb), DISK_CAP_FRAC * total)
+        if total and free < floor:
+            low.append(f'{p}: {free / gb:.1f} GB free of {total / gb:.0f} GB '
+                       f'({100 * free / total:.1f}%), under the {floor / gb:.0f} GB floor')
+    if not low:
+        return 'ok', ''
+    return 'disk', ('DISK NEARLY FULL: ' + '; '.join(low)
+                    + '. A full disk hangs Shadow silently; free space now.')
+
+
+def combine_status(parts: Iterable[tuple[str, str]]) -> tuple[str, str]:
+    """The worst level of `parts` and the messages of every non-ok one."""
+    parts = [(lv, m) for lv, m in parts if lv != 'ok']
+    if not parts:
+        return 'ok', ''
+    return (max((lv for lv, _ in parts), key=ALERT_RANK.__getitem__),
+            ' ; '.join(m for _, m in parts))
+
+
 def cmd_mem_sample(args: argparse.Namespace) -> int:
     """Append one sample to --csv (writing the header first if the file is
-    new) and write the current mem_stall_status to --status-file as
-    '<level>|<message>'. Prints the level on stdout for run_sim.sh."""
+    new) and write the current status to --status-file as '<level>|<message>':
+    memory pressure (mem_stall_status), a frozen sim clock (stall_status) and a
+    nearly full disk (disk_status, one --disk-path per place the run writes).
+    Prints the level on stdout for run_sim.sh."""
     csv_path = Path(args.csv)
     sample = collect_mem_sample(args.root_pid, args.shadow_log)
     new = not csv_path.exists() or csv_path.stat().st_size == 0
@@ -1118,13 +1217,38 @@ def cmd_mem_sample(args: argparse.Namespace) -> int:
         if new:
             fh.write(MEM_CSV_HEADER + '\n')
         fh.write(','.join(str(sample[k]) for k in MEM_CSV_FIELDS) + '\n')
-    level, msg = mem_stall_status(load_mem_samples(str(csv_path)))
+    rows = load_mem_samples(str(csv_path))
+    level, msg = combine_status([
+        mem_stall_status(rows),
+        stall_status(rows, int(args.stall_minutes * 60), args.stop_secs),
+        disk_status(args.disk_path, args.disk_min_gb, args.disk_min_frac),
+    ])
     if args.status_file:
         tmp = args.status_file + '.tmp'
         with open(tmp, 'w') as fh:
             fh.write(f'{level}|{msg}\n')
         os.replace(tmp, args.status_file)
     print(level)
+    return 0
+
+
+def cmd_proc_counts(args: argparse.Namespace) -> int:
+    """Print '<monerod> <wallet-rpc> <shadow>' counted in --root-pid's process
+    tree only, so a box with several runs does not show their sum."""
+    counts = {'monerod': 0, 'wallet': 0, 'shadow': 0}
+    for pid in _proc_tree(args.root_pid, args.proc):
+        try:
+            with open(f'{args.proc}/{pid}/comm') as fh:
+                comm = fh.read().strip()
+        except OSError:
+            continue
+        if comm == 'shadow':
+            counts['shadow'] += 1
+        elif comm.startswith('monerod'):
+            counts['monerod'] += 1
+        elif comm.startswith('monero-wallet'):
+            counts['wallet'] += 1
+    print(f"{counts['monerod']} {counts['wallet']} {counts['shadow']}")
     return 0
 
 
@@ -1777,7 +1901,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_ms.add_argument('--shadow-log', required=True)
     p_ms.add_argument('--csv', required=True)
     p_ms.add_argument('--status-file', default='')
+    p_ms.add_argument('--stall-minutes', type=float,
+                      default=float(os.environ.get('MONEROSIM_STALL_MINUTES', STALL_MINUTES_DEFAULT)),
+                      help='Wall minutes of unchanged sim time that count as a stall '
+                           '(default 15, or $MONEROSIM_STALL_MINUTES).')
+    p_ms.add_argument('--stop-secs', type=int, default=0,
+                      help='Configured stop time in sim seconds; a run at or past it is finishing, not stalled.')
+    p_ms.add_argument('--disk-path', action='append', default=[],
+                      help='A path the run writes to; alert when its filesystem is nearly full (repeatable).')
+    p_ms.add_argument('--disk-min-gb', type=float,
+                      default=float(os.environ.get('MONEROSIM_DISK_ALERT_GB', DISK_MIN_GB_DEFAULT)))
+    p_ms.add_argument('--disk-min-frac', type=float, default=DISK_MIN_FRAC_DEFAULT)
     p_ms.set_defaults(func=cmd_mem_sample)
+
+    # proc-counts
+    p_pc = sub.add_parser(
+        'proc-counts',
+        help="Print 'monerod wallet-rpc shadow' counts for one process tree.",
+    )
+    p_pc.add_argument('--root-pid', type=int, required=True)
+    p_pc.add_argument('--proc', default='/proc', help=argparse.SUPPRESS)
+    p_pc.set_defaults(func=cmd_proc_counts)
 
     # chain-growth-stats
     p_cg = sub.add_parser(
