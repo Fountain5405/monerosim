@@ -1795,10 +1795,6 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                     shared_dir,
                     current_dir,
                     index: i,
-                    stop_time: environment
-                        .get("stop_time")
-                        .map(|s| s.as_str())
-                        .unwrap_or("1800"),
                     custom_start_time: Some(&agent_start_time),
                     remote_daemon: user_agent_config.remote_daemon_address(),
                     daemon_selection_strategy: user_agent_config
@@ -1887,10 +1883,6 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                     shared_dir,
                     current_dir,
                     index: i,
-                    stop_time: environment
-                        .get("stop_time")
-                        .map(|s| s.as_str())
-                        .unwrap_or("1800"),
                     custom_start_time: Some(&agent_start_time),
                     remote_daemon: user_agent_config.remote_daemon_address(),
                     daemon_selection_strategy: user_agent_config

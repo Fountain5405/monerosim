@@ -26,7 +26,6 @@ pub fn process_pure_script_agents(
     environment: &BTreeMap<String, String>,
     shared_dir: &Path,
     current_dir: &str,
-    _stop_time: &str,
     gml_graph: Option<&GmlGraph>,
     using_gml_topology: bool,
     agent_offset: usize,

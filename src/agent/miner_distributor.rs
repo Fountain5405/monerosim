@@ -22,7 +22,6 @@ pub fn process_miner_distributor(
     environment: &BTreeMap<String, String>,
     shared_dir: &Path,
     current_dir: &str,
-    _stop_time: &str,
     gml_graph: Option<&GmlGraph>,
     using_gml_topology: bool,
     agent_offset: usize,

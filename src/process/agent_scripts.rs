@@ -23,7 +23,6 @@ pub struct UserAgentProcessArgs<'a> {
     pub shared_dir: &'a Path,
     pub current_dir: &'a str,
     pub index: usize,
-    pub stop_time: &'a str,
     pub custom_start_time: Option<&'a str>,
     pub remote_daemon: Option<&'a str>,
     pub daemon_selection_strategy: Option<&'a str>,
@@ -45,7 +44,6 @@ pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
         format!("--shared-dir {}", args.shared_dir.to_string_lossy()),
         format!("--rpc-host {}", args.agent_ip),
         format!("--log-level DEBUG"),
-        format!("--stop-time {}", args.stop_time),
     ];
 
     // Add local daemon RPC port if available
@@ -86,9 +84,6 @@ pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
             agent_args.push(format!("--attributes {} {}", key, value));
         }
     }
-
-    // Remove stop-time from agent args since agents handle their own lifecycle
-    agent_args.retain(|arg| !arg.starts_with("--stop-time"));
 
     // `exec` so bash is replaced by python3 — Shadow's SIGTERM at shutdown
     // then goes directly to the agent (which has its own SIGTERM handler in
