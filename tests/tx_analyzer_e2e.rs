@@ -283,3 +283,75 @@ fn a_mistyped_run_dir_is_an_error_not_the_newest_run() {
         assert!(!stdout(&o).contains("Log data parsed"), "analysed a run");
     }
 }
+
+fn cached_run(cwd: &Path, run: &Path, env_run: bool) -> Output {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_tx-analyzer"));
+    c.current_dir(cwd)
+        .env_remove("MONEROSIM_RUN_DIR")
+        .env_remove("MONEROSIM_SHARED_DIR")
+        .env_remove("MONEROSIM_DAEMON_DATA_DIR")
+        .env_remove("MONEROSIM_ARCHIVE_BASE");
+    if env_run {
+        c.env("MONEROSIM_RUN_DIR", run);
+    } else {
+        c.arg("--run-dir").arg(run);
+    }
+    c.arg("-o")
+        .arg(cwd.join("out"))
+        .arg("summary")
+        .output()
+        .unwrap()
+}
+
+fn cache_files(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|r| r.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    v.retain(|p| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("parsed_logs"))
+    });
+    v
+}
+
+/// P-4: the parse cache is written to the run that was analysed, not to
+/// ./shadow.data of the working directory, when the run comes from
+/// $MONEROSIM_RUN_DIR; and a cache built for run A is never served for run B.
+#[test]
+fn the_parse_cache_belongs_to_its_run() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = tmp.path().join("20261218_000001_a");
+    let b = tmp.path().join("20261218_000002_b");
+    for r in [&a, &b] {
+        copy_dir(&fixture_run(), r);
+        std::fs::create_dir_all(r.join("shadow_output")).unwrap();
+    }
+    let cwd = tmp.path().join("cwd");
+    std::fs::create_dir_all(&cwd).unwrap();
+
+    // run A from the environment: the cache lands in A, not in cwd
+    let o = cached_run(&cwd, &a, true);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(stdout(&o).contains("Log data parsed: 3 nodes"));
+    assert!(!cwd.join("shadow.data").exists(), "cache written to cwd");
+    let a_cache: Vec<PathBuf> = cache_files(&a)
+        .into_iter()
+        .chain(cache_files(&a.join("shadow.data")))
+        .collect();
+    assert_eq!(a_cache.len(), 1, "cache in the analysed run: {a_cache:?}");
+
+    // B has one daemon log fewer; plant A's cache where B would look for its
+    // own (newer than B's logs, so a freshness check on mtime alone accepts it)
+    std::fs::remove_dir_all(b.join("daemon_logs/monero-user-02")).unwrap();
+    for dest in [b.clone(), b.join("shadow.data"), cwd.join("shadow.data")] {
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::copy(&a_cache[0], dest.join(a_cache[0].file_name().unwrap())).unwrap();
+    }
+    let o = cached_run(&cwd, &b, false);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        stdout(&o).contains("Log data parsed: 2 nodes"),
+        "served A's cache for B: {}",
+        stdout(&o)
+    );
+}

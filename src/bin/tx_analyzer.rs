@@ -326,13 +326,23 @@ fn main() -> Result<()> {
     };
 
     // Parse logs (with caching)
-    // v2: block heights are the block's, not the fluffy sender's chain height
-    // (MEAS-2); a v1 cache holds off-by-one heights, so it must not be reused.
-    let cache_path = data_dir.join("parsed_logs.v2.bincode");
+    // v3: the file starts with the key of the logs it was parsed from (run,
+    // agents, each log file's size and mtime); a cache whose key differs is
+    // never used (P-4). v2 had only an mtime check and no key.
+    // The cache lives with the run that was analysed: --data-dir if given,
+    // else the run's shadow.data (or the run dir itself), else ./shadow.data.
+    let cache_dir: PathBuf = match (&cli.data_dir, &resolved_run_dir) {
+        (Some(d), _) => d.clone(),
+        (None, Some(r)) if r.join("shadow.data").is_dir() => r.join("shadow.data"),
+        (None, Some(r)) => r.clone(),
+        (None, None) => data_dir.clone(),
+    };
+    let cache_path = cache_dir.join("parsed_logs.v3.bincode");
+    let cache_key = cache_key(&log_dir, &agents);
     let start = std::time::Instant::now();
 
     let log_data = if !cli.no_cache {
-        if let Some(cached) = try_load_cache(&cache_path, &log_dir) {
+        if let Some(cached) = try_load_cache(&cache_path, &cache_key) {
             log::info!(
                 "Loaded parsed logs from cache in {:.1}s",
                 start.elapsed().as_secs_f64()
@@ -342,7 +352,7 @@ fn main() -> Result<()> {
             log::info!("Parsing logs from {}...", log_dir.display());
             let data = analysis::parse_all_logs(&log_dir, &agents)?;
             log::info!("Parsed logs in {:.1}s", start.elapsed().as_secs_f64());
-            if let Err(e) = save_cache(&cache_path, &data) {
+            if let Err(e) = save_cache(&cache_path, &cache_key, &data) {
                 log::warn!("Failed to write cache: {}", e);
             }
             data
@@ -2214,37 +2224,65 @@ fn load_transactions(shared_dir: &PathBuf) -> Result<Vec<Transaction>> {
     Ok(transactions)
 }
 
-/// Try to load parsed log data from a bincode cache file.
-/// Returns None if the cache doesn't exist, is stale, or fails to deserialize.
-fn try_load_cache(cache_path: &Path, hosts_dir: &Path) -> Option<HashMap<String, NodeLogData>> {
-    let cache_meta = fs::metadata(cache_path).ok()?;
-    let cache_mtime = cache_meta.modified().ok()?;
+/// What a parse cache was built from. Stored at the head of the cache file and
+/// compared on load: a cache is used only for the same log directory, the same
+/// agents, and log files of the same names, sizes and mtimes (P-4).
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct CacheKey {
+    log_dir: String,
+    /// (agent id, ip), sorted
+    agents: Vec<(String, String)>,
+    /// (path relative to log_dir, size, mtime in ns), sorted; every file one
+    /// or two levels down (`monero-<id>/bitmonero.log*`, legacy `<host>/*`)
+    files: Vec<(String, u64, i128)>,
+}
 
-    // Walk hosts_dir to find the newest log file; if any is newer than cache, invalidate
-    if let Ok(entries) = fs::read_dir(hosts_dir) {
-        for entry in entries.flatten() {
-            let host_dir = entry.path();
-            if !host_dir.is_dir() {
+fn cache_key(log_dir: &Path, agents: &[AnalysisAgentInfo]) -> CacheKey {
+    let mut agent_keys: Vec<(String, String)> = agents
+        .iter()
+        .map(|a| (a.id.clone(), a.ip_addr.clone()))
+        .collect();
+    agent_keys.sort();
+    let mut files = Vec::new();
+    for dir in fs::read_dir(log_dir).into_iter().flatten().flatten() {
+        let mut entries = vec![dir.path()];
+        if dir.path().is_dir() {
+            entries = fs::read_dir(dir.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .collect();
+        }
+        for path in entries {
+            let Ok(meta) = fs::metadata(&path) else { continue };
+            if !meta.is_file() {
                 continue;
             }
-            if let Ok(files) = fs::read_dir(&host_dir) {
-                for file in files.flatten() {
-                    if let Ok(meta) = file.metadata() {
-                        if let Ok(mtime) = meta.modified() {
-                            if mtime > cache_mtime {
-                                log::info!(
-                                    "Cache stale: {} is newer than cache",
-                                    file.path().display()
-                                );
-                                return None;
-                            }
-                        }
-                    }
-                }
-            }
+            let mtime_ns = meta
+                .modified()
+                .ok()
+                .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos() as i128);
+            let rel = path.strip_prefix(log_dir).unwrap_or(&path);
+            files.push((rel.to_string_lossy().into_owned(), meta.len(), mtime_ns));
         }
     }
+    files.sort();
+    CacheKey {
+        log_dir: fs::canonicalize(log_dir)
+            .unwrap_or_else(|_| log_dir.to_path_buf())
+            .to_string_lossy()
+            .into_owned(),
+        agents: agent_keys,
+        files,
+    }
+}
 
+/// Try to load parsed log data from a bincode cache file.
+/// Returns None if the cache doesn't exist, was built from other logs (its
+/// key differs from `key`), or fails to deserialize.
+fn try_load_cache(cache_path: &Path, key: &CacheKey) -> Option<HashMap<String, NodeLogData>> {
     let file = fs::File::open(cache_path).ok()?;
     let decoder = match zstd::Decoder::new(file) {
         Ok(d) => d,
@@ -2253,7 +2291,21 @@ fn try_load_cache(cache_path: &Path, hosts_dir: &Path) -> Option<HashMap<String,
             return None;
         }
     };
-    let reader = std::io::BufReader::new(decoder);
+    let mut reader = std::io::BufReader::new(decoder);
+    match bincode::deserialize_from::<_, CacheKey>(&mut reader) {
+        Ok(stored) if &stored == key => {}
+        Ok(_) => {
+            log::info!(
+                "Cache {} was built from other logs, ignoring it",
+                cache_path.display()
+            );
+            return None;
+        }
+        Err(e) => {
+            log::warn!("Cache key unreadable (schema change?): {}", e);
+            return None;
+        }
+    }
     match bincode::deserialize_from(reader) {
         Ok(data) => Some(data),
         Err(e) => {
@@ -2265,12 +2317,17 @@ fn try_load_cache(cache_path: &Path, hosts_dir: &Path) -> Option<HashMap<String,
 
 /// Save parsed log data to a zstd-compressed bincode cache file (atomic write via tmp+rename).
 /// Uses streaming compression to avoid materializing the full uncompressed buffer in memory.
-fn save_cache(cache_path: &Path, data: &HashMap<String, NodeLogData>) -> Result<()> {
+fn save_cache(
+    cache_path: &Path,
+    key: &CacheKey,
+    data: &HashMap<String, NodeLogData>,
+) -> Result<()> {
     let tmp_path = cache_path.with_extension("bincode.tmp");
     let file = fs::File::create(&tmp_path)
         .with_context(|| format!("Failed to create cache tmp file: {}", tmp_path.display()))?;
     // zstd level 3 is a good balance of speed and compression
     let mut encoder = zstd::Encoder::new(file, 3).context("Failed to create zstd encoder")?;
+    bincode::serialize_into(&mut encoder, key).context("Failed to serialize the cache key")?;
     bincode::serialize_into(&mut encoder, data)
         .context("Failed to serialize log data to bincode+zstd")?;
     encoder
@@ -2443,5 +2500,55 @@ mod load_transactions_tests {
         assert!(err.contains("--run-dir"), "{err}");
         // an exported $MONEROSIM_RUN_DIR still names the run
         assert_eq!(run_dir_for(None, Some(&data), true), Ok(None));
+    }
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    fn agent(id: &str) -> AnalysisAgentInfo {
+        AnalysisAgentInfo {
+            id: id.to_string(),
+            ip_addr: "1.0.0.1".to_string(),
+            rpc_port: 18081,
+            script_type: String::new(),
+            wallet_address: None,
+            has_daemon: true,
+            is_miner: false,
+        }
+    }
+
+    fn logs(dir: &Path, text: &str) {
+        fs::create_dir_all(dir.join("monero-a")).unwrap();
+        fs::write(dir.join("monero-a/bitmonero.log"), text).unwrap();
+    }
+
+    fn data() -> HashMap<String, NodeLogData> {
+        [("a".to_string(), NodeLogData::new("a".to_string()))].into()
+    }
+
+    /// P-4: a cache is used only for the logs it was built from.
+    #[test]
+    fn a_cache_is_not_served_for_other_logs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (run_a, run_b) = (tmp.path().join("a"), tmp.path().join("b"));
+        logs(&run_a, "same");
+        logs(&run_b, "same");
+        let agents = [agent("a")];
+        let key_a = cache_key(&run_a, &agents);
+        let cache = tmp.path().join("parsed_logs.v3.bincode");
+        save_cache(&cache, &key_a, &data()).unwrap();
+
+        // same run, same logs: served
+        assert!(try_load_cache(&cache, &cache_key(&run_a, &agents)).is_some());
+        // another run with identical file names, sizes and a newer cache: not
+        assert!(try_load_cache(&cache, &cache_key(&run_b, &agents)).is_none());
+        // the same run after a log changed size: not
+        logs(&run_a, "same, but longer");
+        assert!(try_load_cache(&cache, &cache_key(&run_a, &agents)).is_none());
+        // the same run with another agent set: not
+        logs(&run_a, "same");
+        assert!(try_load_cache(&cache, &cache_key(&run_a, &[agent("a"), agent("b")])).is_none());
     }
 }
