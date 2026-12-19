@@ -120,7 +120,7 @@ block attribution working (178 blocks), 15/15 nodes online and no failed block f
 | GEN-11 | Invalid inputs accepted and mis-generated, or rejected with errors that name nothing | P2 | fixed e0f2daf5, 09607f60, b30881c6, 381d3638 |
 | GEN-12 | Agent attributes written unquoted into the bash wrapper scripts | P2 | fixed 09e5df33 |
 | GEN-13 | `native_preemption` auto rule applies only to scenario expansion (also TD-3) | P2 | fixed adca4805 |
-| RUN-10 | Python helpers read configs as YAML 1.1, the generator as YAML 1.2 (`off` becomes false) | P2 | Python side fixed 29672301, 7f4eee39 (one YAML 1.2 loader); dropping run_sim.sh's YAML rewrites is batch 4 |
+| RUN-10 | Python helpers read configs as YAML 1.1, the generator as YAML 1.2 (`off` becomes false) | P2 | fixed 29672301, 7f4eee39 (YAML 1.2 loader), 1f2b8fec, 6a355f1a (overrides are generator flags; no rewriting) |
 | GEN-15 | Dead plumbing (`--stop-time`, unused parameters, a validation message with no effect); pass the stop time to the monitor so it polls once more before the end (rest of MEAS-13) | P3 | fixed dac2452c, 433a356d, 2b759263, c52a4e29, 10f13e99 |
 
 Batch 3 merged to main on 2026-12-19. Checks before the merge:
@@ -154,17 +154,34 @@ An independent review of the batch found three bugs before the merge, all fixed 
 
 | ID | Finding | Sev | Status |
 |---|---|---|---|
-| RUN-4 | A run is live only while run_sim.sh lives: a detached Shadow can be swept and is never archived | P1 | open |
-| RUN-3 | run_scale_ladder.sh's abort never reaches Shadow | P1 | open |
-| RUN-5 | With `--ramdisk`, a trapped INT/TERM falls through to archiving a running simulation | P1 | open |
-| RUN-6 | check_sim.sh cannot find Shadow in the default launch shape | P2 | open |
-| RUN-7 | update.sh always pulls the checkout and reports success after failed rebuilds | P2 | open |
-| RUN-8 | Binaries replaced in place under live runs; `setup.sh --sim-binary` redoes the whole install | P2 | open |
-| RUN-11 | Stalls and a filling disk noticed only under memory pressure or on a scratch pool | P2 | open |
-| RUN-12 | Provenance leaves out the generator, Shadow, wallet-rpc, cuprated and config-named daemons | P2 | open |
-| RUN-13 | Wizard archive menus: live runs deletable, pool runs mishandled, archive base hard-coded | P2 | open |
-| RUN-14 | Shell tests cut run_sim.sh apart by awk pattern | P2 | open |
-| RUN-15 | Smaller runner items (temp configs, failed-launch leftovers, relative `--config`, unattended setup) | P3 | open |
+| RUN-4 | A run is live only while run_sim.sh lives: a detached Shadow can be swept and is never archived | P1 | fixed ce2c112b, 0f09d13f, bce799b1, 48289b6e; checked in two real runs (TERM, then --finish) |
+| RUN-3 | run_scale_ladder.sh's abort never reaches Shadow | P1 | fixed 52c5570f |
+| RUN-5 | With `--ramdisk`, a trapped INT/TERM falls through to archiving a running simulation | P1 | fixed ce2c112b, 0b94828d, f3970bff |
+| RUN-6 | check_sim.sh cannot find Shadow in the default launch shape | P2 | fixed 1ef0b801, e9814815, 87537d12 |
+| RUN-7 | update.sh always pulls the checkout and reports success after failed rebuilds | P2 | fixed a0edaa1b, 077960b4 |
+| RUN-8 | Binaries replaced in place under live runs; `setup.sh --sim-binary` redoes the whole install | P2 | (a) and (b) fixed 136d23b5, a0edaa1b, 809c1ae9, fcd35c31, ddbb4752; (c) versioned binaries open |
+| RUN-11 | Stalls and a filling disk noticed only under memory pressure or on a scratch pool | P2 | fixed a672ed5f, 247e94f3; checked in a real run (stall and disk alerts) |
+| RUN-12 | Provenance leaves out the generator, Shadow, wallet-rpc, cuprated and config-named daemons | P2 | fixed 5d078fd6, 6a355f1a |
+| RUN-13 | Wizard archive menus: live runs deletable, pool runs mishandled, archive base hard-coded | P2 | fixed 9772e86b, 5f6261a7 |
+| RUN-14 | Shell tests cut run_sim.sh apart by awk pattern | P2 | moved to the run_sim.sh split |
+| RUN-15 | Smaller runner items (temp configs, failed-launch leftovers, relative `--config`, unattended setup) | P3 | fixed 6a355f1a, ce2c112b, 3e6038c6 (run_sim.sh); 136d23b5, 809c1ae9 (setup.sh, build_lib.sh) |
+
+Batch 4 merged to main on 2026-12-19. Checks before the merge:
+- cargo test: 373 passed.
+- pytest: 1553 passed.
+- The 30 hermetic shell tests passed.
+- Three real runs on the final code:
+  - the quickstart smoke: 20/20, run 20261219_081127_quickstart;
+  - a quickstart whose run_sim.sh was killed one minute in: sweep and compress called it live,
+    check_sim found its Shadow, and `--finish` archived it later; 20/20 smoke assertions on it;
+  - a quickstart with 1 MB log rotation, a 200 s Shadow pause and a forced disk alert: the stall
+    and disk alerts were both logged, the stall's end too; 250 rotated log pieces were archived;
+    blocks and transactions were counted as in unrotated runs; 20/20 assertions.
+
+Two independent reviews ran before the merge. One covered batches 1-3, one batch 4. Their
+findings are below, and all of them are fixed or listed as open. Not run: the 511-node
+refactor_gate (its `max_alerts` baseline predates the batch-2 alert changes); real
+`--ramdisk` mounts (they need sudo); a real `setup.sh --sim-binary-only` build.
 
 ### Batch 5: agents, tests, docs
 
@@ -173,7 +190,7 @@ An independent review of the batch found three bugs before the merge, all fixed 
 | AGT-2 | A client-side RPC timeout on a transfer causes re-sends and unrecorded transactions | P1 | open |
 | AGT-3 | Documented amount keys dropped or ignored; a low `md_output_amount` blocks all funding | P1 | open |
 | AGT-4 | Agent failures leave the run green: zombie users, wallet restart never called | P1 | open |
-| TD-2 | Docs give the wrong default for `mining.chain_snapshot` (`auto`; the code is `off`) | P1 | open |
+| TD-2 | Docs give the wrong default for `mining.chain_snapshot` (`auto`; the code is `off`) | P1 | fixed 10f13e99 (in batch 3) |
 | AGT-5 | Monitor rewrites its whole history twice per cycle, non-atomically | P2 | open |
 | AGT-6 | `transaction_interval` is not seconds between transactions | P2 | open |
 | AGT-8 | Every agent logs at DEBUG and prints each line twice | P2 | open |
@@ -210,6 +227,39 @@ An independent review of the batch found three bugs before the merge, all fixed 
 | TD-15 | docs/NETWORK_SCALING_GUIDE.md uses the old `agents: user_agents:` list format, which no longer parses | P2 | open |
 | TD-16 | The IP range tables in docs/FLOW.md and docs/ARCHITECTURE.md predate the current allocator | P3 | open |
 | TD-17 | test_configs/scale_ladder_256g/4000_800u_3200r.scenario.yaml: its placeholder `stop_time` is before its last start, so the raw expansion fails to generate (run_scale_ladder.sh overrides it) | P3 | open |
+
+### Found in the review of batches 1-3 (fixed in batch 4)
+
+Review of main @ f52384b8. IDs are the review's own.
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| B2-1 | tx-analyzer: a mistyped `--run-dir` analysed the newest run and exited 0 (a batch-2 regression) | P1 | fixed f4a07cf6 |
+| B2-2 | analyze_network_connectivity.py `--logs` borrowed the newest run's registry and logs | P2 | fixed 0a710279 |
+| B2-3 | Connections to a node without a parsed log were counted as half | P2 | fixed 44326b2b |
+| B2-4 | The monitor skipped the tail of a rotated log, under-crediting miners | P2 | fixed 6b4731ea; checked in a real run with 250 rotations |
+| B2-5 | The non-responding alert counted nodes that had not started | P2 | fixed 6b4731ea for nodes that never answered; see AGT-16 |
+| R123-P-1 | Rotated `bitmonero.log-*` pieces were deleted at archive time | P1 | fixed 5e50cc9f; checked in a real run |
+| R123-P-2 | The `--ramdisk` watchdog unmounted 2 s after Shadow exited, racing the archive | P2 | fixed ce2c112b, f3970bff |
+| R123-P-4 | The tx-analyzer cache was checked by mtime only and kept in ./shadow.data | P3 | fixed f05962f9 |
+| R123-N | Six small items (warning wording, `--output` ownership, sweep process matching, a test that never ran, wall clock, `.keep` message) | P3 | fixed 110e2ea2, 8063845c, af3c3a1a, 06ce2a2c, 597ce6ca, ce2c112b |
+
+R123-P-3 (the monitor credits a height to the first log scanned) is AGT-15.
+
+### Found in the review of batch 4 and while fixing it
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| B4-I1 | Shell tests turned `rm -rf "$T"/*` into `rm -rf /*` when `mktemp` failed (it happened once in review; the harness refused it) | P0 | fixed 28ee3a5e, with a static test over 56 shell files |
+| B4-I2 | `--ramdisk` data was unmounted before `--finish` could archive it, and with `--no-clean` | P1 | fixed f3970bff |
+| B4-I3 | The install guard missed runs from other checkouts and scratch pools | P1 | fixed fcd35c31 (any Shadow of the user blocks) |
+| B4-IMP | File-run scripts in pinned worktrees imported the main checkout's `scripts`/`agents` modules (the shared venv's editable install) | P1 | fixed e77f4422; pinned campaigns before this used some of main's helper code |
+| B4-ALR | A standing disk alert hid a stall alert (found in a real run) | P2 | fixed 247e94f3 |
+| B4-P | update.sh reported a failed pull as up to date; prune exited 0 on a refusal | P2 | fixed 077960b4, 8fe9ded4 |
+| B4-N | Nine small items (flaky test, two counting rules, pid-file cleanup and parsing, a launch signal window, ownership before delete, guard before the Shadow install, dead pid shown, pinned-path check) | P3 | fixed 683f6bd9, c39ed203, 0f09d13f, 3e6038c6, bce799b1, 48289b6e, ddbb4752, d5708683, 74e967ca |
+| RUN-16 | The next launch's ramdisk sweep can still unmount an unfinished or `--no-clean` ramdisk | P2 | open: owner decision (keep the mount and warn, or reclaim the RAM) |
+| AGT-16 | The non-responding alert cannot tell nodes that are offline by design (turnover, phases); it needs online windows in the agent registry | P2 | open |
+| RUN-17 | refactor_gate's `max_alerts` baseline predates the batch-2 alert changes; it was last run 2026-07-21 | P2 | open |
 
 ### After batches 3 and 4: structural refactors
 
