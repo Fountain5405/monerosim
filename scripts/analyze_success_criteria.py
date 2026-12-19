@@ -3,7 +3,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 import json
-from typing import Dict, Set, Tuple, List
+from typing import Dict, List, Optional, Set, Tuple
 import concurrent.futures
 import threading
 from datetime import datetime
@@ -139,10 +139,13 @@ def parse_log_file(file_paths) -> Dict[str, List]:
     return dict(events)
 
 
-def get_wall_clock_time(shadow_data_dir: Path) -> Dict:
+def get_wall_clock_time(run_dir: Optional[Path]) -> Dict:
     """
-    Calculate wall clock time for the simulation by comparing file timestamps.
-    Returns dict with start_time, end_time, elapsed_seconds, and formatted duration.
+    The run's wall-clock duration as run_sim.sh recorded it: the "Wall time:" line of
+    <run_dir>/summary.txt. Never derived from file timestamps: an archived or copied
+    run's files all carry the time they were written, which gave "0s".
+    Returns dict with elapsed_seconds and formatted_duration; None values when the
+    run recorded nothing (start_time and end_time are not recorded).
     """
     result = {
         'start_time': None,
@@ -150,38 +153,17 @@ def get_wall_clock_time(shadow_data_dir: Path) -> Dict:
         'elapsed_seconds': None,
         'formatted_duration': None
     }
-
-    # Start time: processed-config.yaml creation (written at simulation start)
-    processed_config = shadow_data_dir / 'processed-config.yaml'
-    # End time: sim-stats.json modification (written at simulation end)
-    sim_stats = shadow_data_dir / 'sim-stats.json'
-
     try:
-        if processed_config.exists() and sim_stats.exists():
-            start_stat = processed_config.stat()
-            end_stat = sim_stats.stat()
-
-            # Use birth time if available, otherwise modify time
-            start_time = start_stat.st_birthtime if hasattr(start_stat, 'st_birthtime') else start_stat.st_mtime
-            end_time = end_stat.st_mtime
-
-            result['start_time'] = datetime.fromtimestamp(start_time).strftime("%Y-%m-%d %H:%M:%S")
-            result['end_time'] = datetime.fromtimestamp(end_time).strftime("%Y-%m-%d %H:%M:%S")
-            result['elapsed_seconds'] = end_time - start_time
-
-            # Format duration as HH:MM:SS
-            elapsed = int(result['elapsed_seconds'])
-            hours, remainder = divmod(elapsed, 3600)
-            minutes, seconds = divmod(remainder, 60)
-            if hours > 0:
-                result['formatted_duration'] = f"{hours}h {minutes}m {seconds}s"
-            elif minutes > 0:
-                result['formatted_duration'] = f"{minutes}m {seconds}s"
-            else:
-                result['formatted_duration'] = f"{seconds}s"
-    except Exception as e:
-        log_info("get_wall_clock_time", f"Error getting wall clock time: {e}")
-
+        text = (Path(run_dir) / 'summary.txt').read_text() if run_dir else ''
+        m = re.search(r'^Wall time:\s+(.+?)\s*$', text, re.MULTILINE)
+        if m:
+            units = {u: int(n) for n, u in re.findall(r'(\d+)\s*([hms])', m.group(1))}
+            if units:
+                result['formatted_duration'] = m.group(1)
+                result['elapsed_seconds'] = (units.get('h', 0) * 3600 + units.get('m', 0) * 60
+                                             + units.get('s', 0))
+    except OSError as e:
+        log_info("get_wall_clock_time", f"No recorded wall time: {e}")
     return result
 
 
@@ -326,14 +308,8 @@ def analyze_simulation(log_dir=None, max_workers=DEFAULT_MAX_WORKERS, shadow_dat
 
         node_data[host_name] = events
 
-    # Get wall clock time
-    # Shadow metadata (processed-config.yaml, sim-stats.json) lives in the
-    # run's shadow.data/; derive it from log_path only for legacy calls.
-    if shadow_data_dir is None:
-        shadow_data_dir = Path('shadow.data')
-        if log_path.name == 'hosts' and log_path.parent.name == 'shadow.data':
-            shadow_data_dir = log_path.parent
-    wall_clock = get_wall_clock_time(Path(shadow_data_dir))
+    # Wall clock time: what the run recorded in its summary.txt, else n/a.
+    wall_clock = get_wall_clock_time(run_dir)
 
     # Verify success criteria
     report = {
@@ -513,11 +489,10 @@ def generate_summary_report(report: Dict) -> str:
 
     # Wall clock time
     wall_clock = report.get('wall_clock_time', {})
-    if wall_clock.get('formatted_duration'):
-        summary.append(f"  Wall clock time: {wall_clock['formatted_duration']}")
-        if wall_clock.get('start_time') and wall_clock.get('end_time'):
-            summary.append(f"    Started: {wall_clock['start_time']}")
-            summary.append(f"    Ended:   {wall_clock['end_time']}")
+    summary.append(f"  Wall clock time: {wall_clock.get('formatted_duration') or 'n/a'}")
+    if wall_clock.get('start_time') and wall_clock.get('end_time'):
+        summary.append(f"    Started: {wall_clock['start_time']}")
+        summary.append(f"    Ended:   {wall_clock['end_time']}")
     summary.append("")
 
     # Success criteria

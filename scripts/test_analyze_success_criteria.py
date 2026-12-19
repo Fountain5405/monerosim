@@ -184,3 +184,54 @@ def test_received_block_is_counted_once_at_its_own_height():
     events = parse_log_file(fixture)
     assert [h for h, _ in events.get("blocks_received", [])] == [20], events
     assert events.get("blocks_mined", []) == []
+
+
+# --- N-5: the wall-clock line comes from what the run recorded, never from file times ---
+import os
+import time
+
+from scripts.analyze_success_criteria import generate_summary_report
+
+
+def _archived_with_copy_times(tmp_path):
+    """An archived run whose Shadow files were just (re)written, as after a plain copy."""
+    run = _fixture_run(tmp_path)
+    sd = run / "shadow.data"
+    sd.mkdir()
+    (sd / "processed-config.yaml").write_text("x")
+    (sd / "sim-stats.json").write_text("{}")
+    now = time.time()
+    for f in sd.iterdir():
+        os.utime(f, (now, now))
+    return run
+
+
+def _wall_line(run):
+    out = analyze_simulation(log_dir=str(run / "daemon_logs"), registry_dir=run / "transaction_registry",
+                             shadow_data_dir=run / "shadow.data", run_dir=run)
+    text = generate_summary_report(out["report"])
+    return [l.strip() for l in text.splitlines() if "Wall clock" in l], text
+
+
+def test_wall_clock_is_the_recorded_wall_time_not_file_times(tmp_path):
+    run = _archived_with_copy_times(tmp_path)
+    (run / "summary.txt").write_text("Run:            quickstart\nWall time:      12m 57s\nExit code:      0\n")
+    lines, text = _wall_line(run)
+    assert lines == ["Wall clock time: 12m 57s"]
+    assert "Started:" not in text and "Ended:" not in text    # no times were recorded
+    out = analyze_simulation(log_dir=str(run / "daemon_logs"), registry_dir=run / "transaction_registry",
+                             shadow_data_dir=run / "shadow.data", run_dir=run)
+    assert out["report"]["wall_clock_time"]["elapsed_seconds"] == 12 * 60 + 57
+
+
+def test_wall_clock_is_na_when_the_run_recorded_nothing(tmp_path):
+    run = _archived_with_copy_times(tmp_path)               # no summary.txt
+    lines, text = _wall_line(run)
+    assert lines == ["Wall clock time: n/a"]
+    assert "0s" not in lines[0]
+
+
+def test_wall_clock_hours_format(tmp_path):
+    run = _archived_with_copy_times(tmp_path)
+    (run / "summary.txt").write_text("Wall time:      3h 4m\n")
+    assert _wall_line(run)[0] == ["Wall clock time: 3h 4m"]
