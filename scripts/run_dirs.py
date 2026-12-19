@@ -256,3 +256,65 @@ def list_live_runs(
                 continue
             found[run_id] = LiveRun(run_id, pid, "tmp", None, d, run_id_started(run_id))
     return [found[k] for k in sorted(found)]
+
+
+@dataclass
+class ArchivedRun:
+    run_id: str
+    state: str                   # live | complete | incomplete (via run_state)
+    size: int                    # bytes of the resolved target (du -sb)
+    path: Path                   # <base>/<run_id>; a symlink for --zfs-scratch runs
+    resolved: Path               # where the data really is
+    is_link: bool
+
+
+def _tree_size(path: Path) -> int:
+    """`du -sb` of path: apparent bytes, directory entries included, 0 when unreadable."""
+    import subprocess
+    try:
+        out = subprocess.run(["du", "-sb", "--", str(path)], capture_output=True,
+                             text=True, stdin=subprocess.DEVNULL).stdout
+        return int(out.split()[0])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def list_archived_runs(base: Path, *, proc_root: Path = Path("/proc")) -> list[ArchivedRun]:
+    """Every directory under base, symlinks (scratch-pool runs) included,
+    newest first. A dangling link is listed (state incomplete, size 0) so it
+    can be cleaned up. The one lister behind start_here.sh's archive menus."""
+    runs: list[ArchivedRun] = []
+    if not base.is_dir():
+        return runs
+    for d in base.iterdir():
+        link = d.is_symlink()
+        if not (d.is_dir() or link):
+            continue
+        resolved = Path(os.path.realpath(d))
+        ok = resolved.is_dir()
+        runs.append(ArchivedRun(
+            d.name, run_state(d, proc_root) if ok else STATE_INCOMPLETE,
+            _tree_size(resolved) if ok else 0, d, resolved, link))
+    return sorted(runs, key=lambda r: r.run_id, reverse=True)
+
+
+def _main(argv: Optional[list[str]] = None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    ls = sub.add_parser("list", help="TSV: id, state, size_bytes, path, resolved_path")
+    ls.add_argument("--base", help="archive base (default: $MONEROSIM_ARCHIVE_BASE or <checkout>/archived_runs)")
+    ls.add_argument("--sort", choices=("name", "size"), default="name",
+                    help="name: newest first (default); size: largest first")
+    args = ap.parse_args(argv)
+    base = Path(args.base) if args.base else default_archive_base()
+    runs = list_archived_runs(base)
+    if args.sort == "size":
+        runs.sort(key=lambda r: r.size, reverse=True)
+    for r in runs:
+        print(f"{r.run_id}\t{r.state}\t{r.size}\t{r.path}\t{r.resolved}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_main())

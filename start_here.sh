@@ -277,6 +277,72 @@ offer_run() {
     fi
 }
 
+# ---------- archive lister (shared by prune, delete and analysis menus) ----------
+# One lister (scripts/run_dirs.py list) for all three: it honours
+# $MONEROSIM_ARCHIVE_BASE, follows --zfs-scratch symlinks, and reports each
+# run's state and the size of the resolved target. Fills parallel arrays
+# AR_ID AR_STATE AR_SIZE AR_PATH AR_TARGET; $1 is the sort (name|size).
+_human_size() {
+    awk -v s="$1" 'BEGIN {
+        if (s >= 1099511627776)   printf "%.1fT", s/1099511627776
+        else if (s >= 1073741824) printf "%.1fG", s/1073741824
+        else if (s >= 1048576)    printf "%.0fM", s/1048576
+        else                      printf "%dK", s/1024 }'
+}
+
+load_archived_runs() {
+    AR_ID=(); AR_STATE=(); AR_SIZE=(); AR_PATH=(); AR_TARGET=()
+    local id state size path target
+    while IFS=$'\t' read -r id state size path target; do
+        [[ -n "$id" ]] || continue
+        AR_ID+=("$id"); AR_STATE+=("$state"); AR_SIZE+=("$size")
+        AR_PATH+=("$path"); AR_TARGET+=("$target")
+    done < <(python3 scripts/run_dirs.py list --base "$(run_dir_archive_base)" --sort "${1:-name}" </dev/null 2>/dev/null)
+}
+
+# Print the numbered list (live runs get "--": they cannot be selected) and
+# fill SEL_PATH / SEL_TARGET / SEL_SIZE / SEL_ID with the selectable runs, in
+# the order shown. Needs load_archived_runs first.
+show_archived_runs() {
+    SEL_ID=(); SEL_PATH=(); SEL_TARGET=(); SEL_SIZE=()
+    say "${BOLD}#  Size      State       Archive${NC}"
+    local i=1 k
+    for k in "${!AR_ID[@]}"; do
+        local note=""
+        [[ "${AR_PATH[$k]}" != "${AR_TARGET[$k]}" ]] && note="  ${DIM}-> ${AR_TARGET[$k]}${NC}"
+        if [[ "${AR_STATE[$k]}" == "live" ]]; then
+            printf "%-2s %-9s %-11s %s%b\n" "--" "$(_human_size "${AR_SIZE[$k]}")" "${RED}live${NC}" "${AR_ID[$k]}" "$note"
+            continue
+        fi
+        SEL_ID+=("${AR_ID[$k]}"); SEL_PATH+=("${AR_PATH[$k]}")
+        SEL_TARGET+=("${AR_TARGET[$k]}"); SEL_SIZE+=("${AR_SIZE[$k]}")
+        printf "%-2d %-9s %-11s %s%b\n" "$i" "$(_human_size "${AR_SIZE[$k]}")" "${AR_STATE[$k]}" "${AR_ID[$k]}" "$note"
+        i=$((i + 1))
+    done
+}
+
+# Turn the "Selection:" answer in $1 into CHOSEN (indices into SEL_*).
+parse_archive_selection() {
+    CHOSEN=()
+    local sel="$1" p
+    case "${sel,,}" in
+        m|"") return ;;
+        all)  CHOSEN=("${!SEL_PATH[@]}") ;;
+        *)
+            local -a parts
+            IFS=',' read -ra parts <<< "$sel"
+            for p in "${parts[@]}"; do
+                p="${p// /}"
+                if [[ "$p" =~ ^[0-9]+$ ]] && (( p >= 1 && p <= ${#SEL_PATH[@]} )); then
+                    CHOSEN+=("$((p - 1))")
+                else
+                    log_warn "Skipping invalid or live entry: $p"
+                fi
+            done
+            ;;
+    esac
+}
+
 # ---------- prune archived runs ----------
 # A typical 1k-host run produces ~150 GB of per-host stdout in shadow.data/hosts/.
 # scripts/prune_archives.sh trims each archive down to the small files plus a
@@ -285,47 +351,16 @@ offer_run() {
 run_prune_archives() {
     screen "Prune archived runs"
 
-    if [[ ! -d archived_runs ]] || [[ -z "$(ls -A archived_runs 2>/dev/null)" ]]; then
-        log_warn "No archives in ./archived_runs/."
-        pause
-        return
-    fi
-
-    # Build a sized, indexed list. du is slow on big trees, so show a
-    # one-line "scanning…" hint while it runs.
     log_info "Scanning archive sizes..."
-    mapfile -t lines < <(
-        du -sb archived_runs/*/ 2>/dev/null \
-            | sort -rn \
-            | awk '{
-                size = $1
-                # Format as human-readable
-                if (size >= 1099511627776)      printf "%.1fT\t%s\n", size/1099511627776, $2
-                else if (size >= 1073741824)    printf "%.1fG\t%s\n", size/1073741824, $2
-                else if (size >= 1048576)       printf "%.0fM\t%s\n", size/1048576, $2
-                else                            printf "%dK\t%s\n", size/1024, $2
-            }'
-    )
-
-    if [[ ${#lines[@]} -eq 0 ]]; then
-        log_warn "No archives found."
+    load_archived_runs size
+    if [[ ${#AR_ID[@]} -eq 0 ]]; then
+        log_warn "No archives in $(run_dir_archive_base)/."
         pause
         return
     fi
 
     screen "Prune archived runs"
-    say "${BOLD}#  Size      Archive${NC}"
-    local i=1
-    local -a paths=()
-    for line in "${lines[@]}"; do
-        local size path
-        size=$(printf "%s" "$line" | cut -f1)
-        path=$(printf "%s" "$line" | cut -f2)
-        path="${path%/}"
-        paths+=("$path")
-        printf "%-2d %-9s %s\n" "$i" "$size" "${path##*/}"
-        i=$((i + 1))
-    done
+    show_archived_runs
     say ""
     say "${BOLD}What pruning does${NC} (per archive selected):"
     say "  ${DIM}KEEPS${NC}  small files: summary.txt, configs, logs, monitoring/,"
@@ -349,22 +384,8 @@ run_prune_archives() {
     say ""
     read -r -p "Selection: " sel
 
-    case "${sel,,}" in
-        m|"") return ;;
-        all)  local -a chosen=("${paths[@]}") ;;
-        *)
-            local -a chosen=()
-            IFS=',' read -ra parts <<< "$sel"
-            for p in "${parts[@]}"; do
-                p="${p// /}"
-                if [[ "$p" =~ ^[0-9]+$ ]] && (( p >= 1 && p <= ${#paths[@]} )); then
-                    chosen+=("${paths[$((p - 1))]}")
-                else
-                    log_warn "Skipping invalid entry: $p"
-                fi
-            done
-            ;;
-    esac
+    parse_archive_selection "$sel"
+    local -a chosen=("${CHOSEN[@]}")
 
     if [[ ${#chosen[@]} -eq 0 ]]; then
         log_warn "Nothing selected."
@@ -374,7 +395,7 @@ run_prune_archives() {
 
     say ""
     say "Will prune ${BOLD}${#chosen[@]}${NC} archive(s):"
-    for c in "${chosen[@]}"; do say "  ${c##*/}"; done
+    for c in "${chosen[@]}"; do say "  ${SEL_ID[$c]}"; done
     say ""
     read -r -p "Proceed? [y/N] " ans
     if [[ ! "$ans" =~ ^[Yy] ]]; then
@@ -385,18 +406,19 @@ run_prune_archives() {
 
     local before_total=0 after_total=0
     for c in "${chosen[@]}"; do
-        local before
-        before=$(du -sb "$c" 2>/dev/null | awk '{print $1}')
-        before_total=$((before_total + before))
+        local target="${SEL_TARGET[$c]}"
+        before_total=$((before_total + ${SEL_SIZE[$c]}))
         say ""
-        log_info "Pruning ${c##*/}..."
-        if scripts/prune_archives.sh "$c"; then
+        log_info "Pruning ${SEL_ID[$c]}..."
+        # The resolved target, not the link: find/rm in prune_archives.sh must
+        # not stop at a --zfs-scratch symlink.
+        if scripts/prune_archives.sh "$target"; then
             local after
-            after=$(du -sb "$c" 2>/dev/null | awk '{print $1}')
-            after_total=$((after_total + after))
+            after=$(du -sb "$target" 2>/dev/null | awk '{print $1}')
+            after_total=$((after_total + ${after:-0}))
             log_ok "Done."
         else
-            log_err "prune_archives.sh failed for $c. Skipping rest."
+            log_err "prune_archives.sh failed for ${SEL_ID[$c]}. Skipping rest."
             break
         fi
     done
@@ -420,71 +442,30 @@ run_prune_archives() {
 run_delete_archives() {
     screen "Delete archived runs"
 
-    if [[ ! -d archived_runs ]] || [[ -z "$(ls -A archived_runs 2>/dev/null)" ]]; then
-        log_warn "No archives in ./archived_runs/."
-        pause
-        return
-    fi
-
     log_info "Scanning archive sizes..."
-    mapfile -t lines < <(
-        du -sb archived_runs/*/ 2>/dev/null \
-            | sort -rn \
-            | awk '{
-                size = $1
-                if (size >= 1099511627776)      printf "%.1fT\t%s\n", size/1099511627776, $2
-                else if (size >= 1073741824)    printf "%.1fG\t%s\n", size/1073741824, $2
-                else if (size >= 1048576)       printf "%.0fM\t%s\n", size/1048576, $2
-                else                            printf "%dK\t%s\n", size/1024, $2
-            }'
-    )
-
-    if [[ ${#lines[@]} -eq 0 ]]; then
-        log_warn "No archives found."
+    load_archived_runs size
+    if [[ ${#AR_ID[@]} -eq 0 ]]; then
+        log_warn "No archives in $(run_dir_archive_base)/."
         pause
         return
     fi
 
     screen "Delete archived runs"
-    say "${BOLD}#  Size      Archive${NC}"
-    local i=1
-    local -a paths=()
-    for line in "${lines[@]}"; do
-        local size path
-        size=$(printf "%s" "$line" | cut -f1)
-        path=$(printf "%s" "$line" | cut -f2)
-        path="${path%/}"
-        paths+=("$path")
-        printf "%-2d %-9s %s\n" "$i" "$size" "${path##*/}"
-        i=$((i + 1))
-    done
+    show_archived_runs
     say ""
     say "${BOLD}${RED}DESTRUCTIVE — rm -rf the entire archive dir.${NC}"
     say "Drops everything: summary.txt, configs, blockchain/, monitoring/,"
     say "shadow.data/, daemon_logs/. No recovery. Use ${BOLD}P)${NC} prune instead"
-    say "if you want to keep the small diagnostic files."
+    say "if you want to keep the small diagnostic files. Live runs (--) cannot"
+    say "be selected; a --zfs-scratch run (-> pool path) loses its pool data and link."
     say ""
     say "Enter a comma-separated list of numbers (e.g. ${DIM}1,3,5${NC}),"
     say "or ${BOLD}all${NC} to delete every archive, or ${BOLD}M${NC} to go back."
     say ""
     read -r -p "Selection: " sel
 
-    case "${sel,,}" in
-        m|"") return ;;
-        all)  local -a chosen=("${paths[@]}") ;;
-        *)
-            local -a chosen=()
-            IFS=',' read -ra parts <<< "$sel"
-            for p in "${parts[@]}"; do
-                p="${p// /}"
-                if [[ "$p" =~ ^[0-9]+$ ]] && (( p >= 1 && p <= ${#paths[@]} )); then
-                    chosen+=("${paths[$((p - 1))]}")
-                else
-                    log_warn "Skipping invalid entry: $p"
-                fi
-            done
-            ;;
-    esac
+    parse_archive_selection "$sel"
+    local -a chosen=("${CHOSEN[@]}")
 
     if [[ ${#chosen[@]} -eq 0 ]]; then
         log_warn "Nothing selected."
@@ -492,19 +473,20 @@ run_delete_archives() {
         return
     fi
 
-    # Compute total size up-front so the user sees the stakes.
-    local before_total=0
+    # Total size of what will really be freed (the resolved targets).
+    local before_total=0 c
     for c in "${chosen[@]}"; do
-        local before
-        before=$(du -sb "$c" 2>/dev/null | awk '{print $1}')
-        before_total=$((before_total + before))
+        before_total=$((before_total + ${SEL_SIZE[$c]}))
     done
     local before_h
-    before_h=$(printf "%.1fG" "$(echo "$before_total / 1073741824" | bc -l)")
+    before_h=$(_human_size "$before_total")
 
     say ""
     say "Will ${BOLD}${RED}DELETE${NC} ${BOLD}${#chosen[@]}${NC} archive(s), freeing ${BOLD}${before_h}${NC}:"
-    for c in "${chosen[@]}"; do say "  ${RED}rm -rf${NC} ${c}"; done
+    for c in "${chosen[@]}"; do
+        say "  ${RED}rm -rf${NC} ${SEL_TARGET[$c]}"
+        [[ "${SEL_PATH[$c]}" != "${SEL_TARGET[$c]}" ]] && say "  ${RED}rm${NC}    ${SEL_PATH[$c]} (link)"
+    done
     say ""
     say "${BOLD}${RED}This cannot be undone.${NC}"
     read -r -p "Type ${BOLD}DELETE${NC} (uppercase) to confirm, anything else to cancel: " ans
@@ -514,22 +496,35 @@ run_delete_archives() {
         return
     fi
 
-    local deleted=0
+    local deleted=0 freed=0 link target
     for c in "${chosen[@]}"; do
         say ""
-        log_info "Deleting ${c##*/}..."
-        if rm -rf -- "$c"; then
+        log_info "Deleting ${SEL_ID[$c]}..."
+        link="${SEL_PATH[$c]}"
+        target="${SEL_TARGET[$c]}"
+        # The run may have gone live since the list was drawn.
+        if [[ "$(run_dir_state "$link")" == "live" ]]; then
+            log_warn "${SEL_ID[$c]} is live now; skipping."
+            continue
+        fi
+        # Never rm a target that is / or the archive base itself.
+        if [[ -z "$target" || "$target" == "/" || "$target" == "$(realpath -m -- "$(run_dir_archive_base)")" ]]; then
+            log_err "Refusing to delete suspicious target '$target'. Skipping rest."
+            break
+        fi
+        if rm -rf -- "$target" && { [[ ! -L "$link" ]] || rm -f -- "$link"; }; then
             deleted=$((deleted + 1))
+            freed=$((freed + ${SEL_SIZE[$c]}))
             log_ok "Done."
         else
-            log_err "rm -rf failed for $c. Skipping rest."
+            log_err "rm failed for ${SEL_ID[$c]}. Skipping rest."
             break
         fi
     done
 
     say ""
     hr
-    say "Deleted ${BOLD}${deleted}${NC} of ${#chosen[@]} archive(s), freed ${BOLD}${before_h}${NC}."
+    say "Deleted ${BOLD}${deleted}${NC} of ${#chosen[@]} archive(s), freed ${BOLD}$(_human_size "$freed")${NC}."
     pause
 }
 
@@ -557,17 +552,15 @@ run_rust_analysis() {
     local -a targets=()
     local -a labels=()
 
-    if [[ -d archived_runs ]]; then
-        while IFS= read -r -d '' path; do
-            path="${path%/}"
-            targets+=("$path")
-            labels+=("${path##*/}  ($(run_dir_state "$path"))")
-        done < <(find archived_runs -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null \
-                   | sort -rz)
-    fi
+    load_archived_runs name
+    local k
+    for k in "${!AR_ID[@]}"; do
+        targets+=("${AR_PATH[$k]}")
+        labels+=("${AR_ID[$k]}  (${AR_STATE[$k]})")
+    done
 
     if [[ ${#targets[@]} -eq 0 ]]; then
-        log_warn "No entries in archived_runs/."
+        log_warn "No entries in $(run_dir_archive_base)/."
         say "Run a simulation first, then come back."
         pause
         return
@@ -847,8 +840,12 @@ top_menu() {
 }
 
 # ---------- entry point ----------
-if ! is_installed; then
-    prompt_run_setup
-fi
+# Only when executed, not when sourced (scripts/test_wizard_archives.sh
+# sources this file to call the menu functions directly).
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    if ! is_installed; then
+        prompt_run_setup
+    fi
 
-top_menu
+    top_menu
+fi
