@@ -68,27 +68,38 @@ install_text_atomic() {
 # this user, so replacing a binary affects every live run: daemons that start
 # later (stagger, turnover, upgrade restarts) exec the new file, and the run's
 # binary_provenance.txt describes the old one. Lists this user's live runs
-# (scripts/run_sim_helpers.py my-live-runs) and returns 1 naming them, unless
-# FORCE=true. Fails open, with a warning, if the listing itself breaks.
+# (scripts/run_sim_helpers.py my-live-runs) and this user's Shadow processes,
+# and returns 1 naming them, unless FORCE=true. If the listing itself breaks
+# it warns and goes by the Shadow processes alone.
 guard_live_runs() {
-    local live rc=0
+    local live rc=0 shadows
     live=$(python3 "$BUILD_LIB_ROOT/scripts/run_sim_helpers.py" my-live-runs \
         --archive-base "$(run_dir_archive_base)" \
         --tmp-root "${MONEROSIM_TMP_ROOT:-/tmp}" 2>&1) || rc=$?
     if (( rc != 0 )); then
         log_warn "could not check for live runs (exit $rc): $live"
-        return 0
+        live=""
     fi
-    [[ -n "$live" ]] || return 0
-    local run_id pid where
+    # The listing sees this checkout's archive base and /tmp. A run of another
+    # checkout on a scratch pool, or with its daemon data dir pinned, leaves no
+    # breadcrumb in either, but its Shadow is a process of this user.
+    # MONEROSIM_GUARD_SHADOW_NAME: the process name looked for (tests).
+    shadows=$(pgrep -u "$(id -u)" -x "${MONEROSIM_GUARD_SHADOW_NAME:-shadow}" | tr '\n' ' ' || true)
+    shadows=${shadows% }
+    [[ -n "$live" || -n "$shadows" ]] || return 0
+    local run_id pid where say=log_err
     if [[ "${FORCE:-false}" == "true" ]]; then
+        say=log_warn
         log_warn "--force: replacing binaries under live runs:"
-        while IFS=$'\t' read -r run_id pid where; do log_warn "  $run_id (pid $pid) $where"; done <<< "$live"
-        return 0
+    else
+        log_err "Refusing to replace binaries in $MONEROSIM_BIN: these runs are live"
+        log_err "(daemons they start later would exec the new build):"
     fi
-    log_err "Refusing to replace binaries in $MONEROSIM_BIN: these runs are live"
-    log_err "(daemons they start later would exec the new build):"
-    while IFS=$'\t' read -r run_id pid where; do log_err "  $run_id (pid $pid) $where"; done <<< "$live"
+    if [[ -n "$live" ]]; then
+        while IFS=$'\t' read -r run_id pid where; do "$say" "  $run_id (pid $pid) $where"; done <<< "$live"
+    fi
+    [[ -z "$shadows" ]] || "$say" "  Shadow processes of this user are running: pid $shadows"
+    [[ "${FORCE:-false}" == "true" ]] && return 0
     log_info "Wait for them to finish, or re-run with --force to replace the binaries anyway."
     return 1
 }

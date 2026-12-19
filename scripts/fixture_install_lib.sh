@@ -135,6 +135,9 @@ EOP
     export HOME="$T/home" STUB_LOG="$T/stub.log"
     export PATH="$T/stubs:$PATH"
     export MONEROSIM_TMP_ROOT="$T/tmp"; mkdir -p "$MONEROSIM_TMP_ROOT"
+    # The live-runs guard also refuses under any Shadow process of this user,
+    # and the box may be running real ones: look for a name nothing has.
+    export MONEROSIM_GUARD_SHADOW_NAME="no-such-shadow"
     : > "$STUB_LOG"
 }
 

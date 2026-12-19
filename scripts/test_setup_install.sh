@@ -101,6 +101,23 @@ fi
 kill "$pid2" 2>/dev/null; wait "$pid2" 2>/dev/null
 rm -rf "${ROOT:?}/archived_runs"
 
+echo "== I-3: a Shadow of this user blocks the install even with no run dir or namespace here"
+# A run on a scratch pool or from another checkout leaves no breadcrumb this
+# checkout can see. Stand-in: a copy of sleep named shadow.
+cp "$(command -v sleep)" "$T/shadow"
+"$T/shadow" 600 </dev/null >/dev/null 2>&1 & pidS=$!; pids+=("$pidS")
+sleep 0.2
+printf '#!/bin/bash\necho OLD-BINARY\n' > "$BIN/monerod-sim"; : > "$STUB_LOG"
+MONEROSIM_GUARD_SHADOW_NAME=shadow run_setup --sim-binary-only
+check "refuses (exit 1)" '[[ $rc -eq 1 ]]'
+check "names the Shadow pid" 'grep -q "Shadow.*\b$pidS\b" <<<"$out"'
+check "mentions --force" 'grep -q -- "--force" <<<"$out"'
+check "built nothing, replaced nothing" '! grep -q "^cmake" "$STUB_LOG" && [[ "$("$BIN/monerod-sim")" == OLD-BINARY ]]'
+MONEROSIM_GUARD_SHADOW_NAME=shadow run_setup --sim-binary-only --force
+check "--force installs anyway, naming the pid" '[[ $rc -eq 0 && "$("$BIN/monerod-sim")" == *"Monero stub"* ]] && grep -q "\b$pidS\b" <<<"$out"'
+kill "$pidS" 2>/dev/null; wait "$pidS" 2>/dev/null
+printf '#!/bin/bash\necho OLD-BINARY\n' > "$BIN/monerod-sim"
+
 echo "== RUN-8: installs are atomic (a running binary can be replaced)"
 mkdir -p "$T/atomic"
 cp "$(command -v sleep)" "$T/atomic/monerod"
