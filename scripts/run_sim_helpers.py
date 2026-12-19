@@ -27,11 +27,13 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 from typing import Iterable
 
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 try:  # imported as scripts.run_sim_helpers (tests)
@@ -1772,27 +1774,6 @@ def build_parser() -> argparse.ArgumentParser:
     # plain numeric in `per_host = 100 + (10 * hours)` and `total * per_host`.
     p_ram.add_argument('--sim-hours', type=float, required=True)
     p_ram.set_defaults(func=cmd_estimate_ramdisk_mb)
-
-    # rewrite-daemon-data-dir
-    p_rd = sub.add_parser(
-        'rewrite-daemon-data-dir',
-        help='Read config YAML, override general.daemon_data_dir, write to dest.',
-    )
-    p_rd.add_argument('--config', required=True)
-    p_rd.add_argument('--daemon-data-dir', required=True)
-    p_rd.add_argument('--dest', required=True)
-    p_rd.set_defaults(func=cmd_rewrite_daemon_data_dir)
-
-    # rewrite-general-key
-    p_rk = sub.add_parser(
-        'rewrite-general-key',
-        help='Read config YAML, set general.<key> = <value>, write to dest.',
-    )
-    p_rk.add_argument('--config', required=True)
-    p_rk.add_argument('--key', required=True)
-    p_rk.add_argument('--value', required=True)
-    p_rk.add_argument('--dest', required=True)
-    p_rk.set_defaults(func=cmd_rewrite_general_key)
 
     # general-key
     p_gk = sub.add_parser(
