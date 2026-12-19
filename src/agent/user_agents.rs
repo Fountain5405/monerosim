@@ -14,8 +14,8 @@ use crate::process::{
 };
 use crate::shadow::{ExpectedFinalState, ShadowHost};
 use crate::topology::{
-    build_peer_topology, distribute_agents_across_topology, runs_poolable_daemon, PeerTopology,
-    Topology,
+    build_peer_topology, distribute_agents_across_topology, firewalled_links_warning,
+    is_template_member, runs_poolable_daemon, PeerTopology, Topology,
 };
 use crate::utils::binary::resolve_binary_path_for_shadow;
 use crate::utils::duration::parse_duration_to_seconds;
@@ -616,6 +616,22 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
             unreachable_agents.len(),
             reachable_fraction
         );
+    }
+
+    // Hardcoded dials only the template links: one between two firewalled
+    // members cannot form.
+    if matches!(peer_mode, PeerMode::Hardcoded) {
+        let firewalled: Vec<bool> = user_agents
+            .iter()
+            .filter(|(id, cfg)| is_template_member(id, cfg))
+            .map(|(id, _)| unreachable_agents.contains(*id))
+            .collect();
+        if let Some(warning) =
+            firewalled_links_warning(topology.unwrap_or(&Topology::Dag), &firewalled)
+        {
+            log::warn!("{}", warning);
+            println!("Warning: {}", warning);
+        }
     }
 
     // Nodes that additionally run --hide-my-port: hidden_fraction of the same

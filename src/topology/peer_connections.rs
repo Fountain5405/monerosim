@@ -174,6 +174,31 @@ pub fn validate_network_modes(
     Ok(warnings)
 }
 
+/// The warning for peer_mode Hardcoded when some template members are
+/// firewalled (`reachable_fraction` / `reachable_by_role`): a link between
+/// two firewalled members cannot form, because each end only dials and
+/// neither accepts. `firewalled` is one flag per template member, in member
+/// order. `None` when no member is firewalled.
+pub fn firewalled_links_warning(topology: &Topology, firewalled: &[bool]) -> Option<String> {
+    let blocked = firewalled.iter().filter(|f| **f).count();
+    if blocked == 0 {
+        return None;
+    }
+    let dead = template_edges(topology, firewalled.len())
+        .iter()
+        .filter(|(a, b)| firewalled[*a] && firewalled[*b])
+        .count();
+    Some(format!(
+        "peer_mode Hardcoded with {} of {} template members firewalled (reachable_fraction / \
+         reachable_by_role below 1): a firewalled member accepts no inbound connection, so the \
+         {} template link(s) between two firewalled members cannot form. Use peer_mode Hybrid \
+         or Dynamic, or make the members reachable.",
+        blocked,
+        firewalled.len(),
+        dead
+    ))
+}
+
 /// Classification entry for a single user agent during peer-topology
 /// construction. Carries enough state to drive ring/cross-link
 /// connection maps and later be looked up by index/id from the main

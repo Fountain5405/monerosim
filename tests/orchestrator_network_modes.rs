@@ -654,3 +654,57 @@ fn switch_settings_are_parsed_strictly() {
         );
     }
 }
+
+// ----------------------------------------- Hardcoded with firewalled members
+
+/// Run the generator binary on `yaml`; its stdout (the warnings go there).
+fn generator_stdout(yaml: &str) -> String {
+    let tmp = TempDir::new().unwrap();
+    let config_path = tmp.path().join("config.yaml");
+    std::fs::write(&config_path, yaml).unwrap();
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_monerosim"))
+        .arg("--config")
+        .arg(&config_path)
+        .arg("--output")
+        .arg(tmp.path().join("out"))
+        .env("MONEROSIM_SHARED_DIR", tmp.path().join("shared"))
+        .env("MONEROSIM_DAEMON_DATA_DIR", tmp.path().join("dd"))
+        .env("MONEROSIM_SKIP_SIM_BINARY_CHECK", "1")
+        .output()
+        .expect("run monerosim");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout).to_string()
+}
+
+#[test]
+fn hardcoded_warns_about_template_links_between_two_firewalled_members() {
+    // Review N-3. Ring over miner-001, miner-002, relay-001, relay-002,
+    // user-001: with reachable_fraction 0 the three non-miners are firewalled,
+    // and the links relay-001 - relay-002 and relay-002 - user-001 cannot form.
+    let network = "{type: 1_gbit_switch, peer_mode: Hardcoded, topology: Ring}";
+    let out = generator_stdout(&config_yaml(
+        "  fallback_seeds: off\n  reachable_fraction: 0.0\n",
+        network,
+        &six_agents()[..5],
+    ));
+    let warning = out
+        .lines()
+        .find(|l| l.contains("Warning") && l.contains("firewalled"))
+        .unwrap_or_else(|| panic!("no firewalled-links warning in:\n{out}"));
+    assert!(
+        warning.contains("3 of 5") && warning.contains("2 template link"),
+        "{warning}"
+    );
+
+    // Nobody firewalled, or a mode with peer discovery: no warning.
+    for (general, network) in [
+        ("  fallback_seeds: off\n", network),
+        (
+            "  fallback_seeds: off\n  reachable_fraction: 0.0\n",
+            "{type: 1_gbit_switch, peer_mode: Hybrid, topology: Ring}",
+        ),
+    ] {
+        let out = generator_stdout(&config_yaml(general, network, &six_agents()[..5]));
+        assert!(!out.contains("firewalled"), "{out}");
+    }
+}
