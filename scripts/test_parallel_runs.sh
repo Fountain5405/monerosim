@@ -108,6 +108,7 @@ for R in "${RUNS[@]}"; do
     [[ "$(run_dir_state "$R")" == "live" ]] || fail "$R is not live while its run_sim.sh runs"
     out=$(./scripts/check_sim.sh "$R" 2>&1) || fail "check_sim.sh failed for $R: $out"
     grep -q "run: $R (live)" <<< "$out" || fail "check_sim.sh did not announce $R as live"
+    grep -q "Shadow running (PID" <<< "$out" || fail "check_sim.sh did not find $R's Shadow"
 done
 log_ok "check_sim.sh OK on all $N live runs"
 
