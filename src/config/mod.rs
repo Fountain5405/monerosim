@@ -32,6 +32,7 @@ pub use types::{
     DistributionStrategy, EmissionConfig, EmissionHeight, EmissionMode, FallbackSeedsMode,
     GeneralConfig, MiningConfig, MiningMode, Network, PeerMode, PerformanceConfig,
     PrefixSharingConfig, RegionWeights, Topology, TurnoverConfig,
+    LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD,
 };
 pub use validate::validate_config;
 pub use validation::validate_daemon_phases;

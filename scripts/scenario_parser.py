@@ -65,7 +65,6 @@ try:
         DEFAULT_INITIAL_BATCH_SIZE, DEFAULT_GROWTH_FACTOR, DEFAULT_MAX_BATCH_SIZE,
         DEFAULT_INTRA_BATCH_STAGGER_S, DEFAULT_UPGRADE_STAGGER_S,
         DEFAULT_DAEMON_RESTART_GAP_S, DEFAULT_WALLET_RESTART_GAP_S,
-        LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD,
     )
 except ImportError:
     from . import monerosim_yaml
@@ -77,81 +76,7 @@ except ImportError:
         DEFAULT_INITIAL_BATCH_SIZE, DEFAULT_GROWTH_FACTOR, DEFAULT_MAX_BATCH_SIZE,
         DEFAULT_INTRA_BATCH_STAGGER_S, DEFAULT_UPGRADE_STAGGER_S,
         DEFAULT_DAEMON_RESTART_GAP_S, DEFAULT_WALLET_RESTART_GAP_S,
-        LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD,
     )
-
-
-AGENT_TYPE_DEFAULTS = {
-    "miner": {
-        "daemon": True,
-        "wallet": True,
-        "script": True,
-        "daemon_options": {"start-mining": True},
-    },
-    "user": {
-        "daemon": True,
-        "wallet": True,
-        "script": True,
-    },
-    "relay": {
-        "daemon": True,
-    },
-    "spy": {
-        "daemon": True,
-        "daemon_options": {"out-peers": 0},
-    },
-    "distributor": {
-        "daemon": True,
-        "wallet": True,
-        "script": True,
-    },
-    "monitor": {
-        "daemon": True,
-        "wallet": True,
-        "script": True,
-    },
-}
-
-
-def apply_type_defaults(properties: Dict[str, Any]) -> Dict[str, Any]:
-    """Apply type-based defaults to agent properties.
-
-    If a ``type`` key is present, its value is looked up in
-    :data:`AGENT_TYPE_DEFAULTS` and the defaults are deep-merged beneath
-    the explicit properties (explicit always wins).  The ``type`` key is
-    removed from the output so the Rust engine never sees it.
-
-    Args:
-        properties: Agent properties dict (will be mutated).
-
-    Returns:
-        The same dict with defaults merged and ``type`` removed.
-
-    Raises:
-        ValueError: If the type is not recognised.
-    """
-    agent_type = properties.pop("type", None)
-    if agent_type is None:
-        return properties
-
-    if agent_type not in AGENT_TYPE_DEFAULTS:
-        valid = ", ".join(sorted(AGENT_TYPE_DEFAULTS))
-        raise ValueError(
-            f"Unknown agent type '{agent_type}'. Valid types: {valid}"
-        )
-
-    defaults = AGENT_TYPE_DEFAULTS[agent_type]
-
-    for key, default_value in defaults.items():
-        if key not in properties:
-            properties[key] = default_value
-        elif isinstance(default_value, dict) and isinstance(properties[key], dict):
-            # Deep-merge nested dicts: default keys as base, explicit wins
-            merged = dict(default_value)
-            merged.update(properties[key])
-            properties[key] = merged
-
-    return properties
 
 
 @dataclass
@@ -333,11 +258,11 @@ def parse_scenario(yaml_content: str) -> ScenarioConfig:
                 start_index=start,
                 end_index=end,
                 count=count,
-                properties=apply_type_defaults(props.copy()),
+                properties=props.copy(),
             )
             agent_groups.append(group)
         else:
-            singleton_agents[agent_id] = apply_type_defaults(props.copy())
+            singleton_agents[agent_id] = props.copy()
 
     return ScenarioConfig(
         general=general,
@@ -803,7 +728,10 @@ def _resolve_timing(scenario: ScenarioConfig, overrides,
 
 def _resolve_general_section(scenario: ScenarioConfig, total_nodes: int,
                              bootstrap_end_s: int) -> Dict[str, Any]:
-    """Resolve 'auto' in the general section and auto-enable native_preemption.
+    """Resolve 'auto' in the general section.
+
+    (native_preemption is not touched here: the generator turns it on for
+    100 or more daemon nodes when the config leaves it unset.)
 
     Returns a resolved copy of ``scenario.general`` (the original is not mutated).
     """
@@ -811,16 +739,6 @@ def _resolve_general_section(scenario: ScenarioConfig, total_nodes: int,
     general = scenario.general.copy()
     if general.get('bootstrap_end_time') == 'auto':
         general['bootstrap_end_time'] = f"{bootstrap_end_s // 3600}h" if bootstrap_end_s % 3600 == 0 else f"{bootstrap_end_s}s"
-
-    # Auto-enable native_preemption for large sims to avoid monerod LMDB
-    # resize stalls under cooperative scheduling. See timing_constants.py
-    # for the failure mode this guards against. Caller can set
-    # `general.native_preemption: false` explicitly to override.
-    if total_nodes >= LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD and 'native_preemption' not in general:
-        print(f"Note: enabling native_preemption=true for large sim "
-              f"({total_nodes} nodes >= {LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD} threshold). "
-              f"Set general.native_preemption: false to override.")
-        general['native_preemption'] = True
 
     return general
 

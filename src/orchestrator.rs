@@ -1065,6 +1065,19 @@ pub fn generate_agent_shadow_config(
     let shadow_graph =
         build_shadow_network_graph(&config.network, gml_graph.as_ref(), &output_dir)?;
 
+    // native_preemption: an explicit value wins; unset means Shadow's default
+    // (false) except for large sims, where the generator turns it on.
+    let native_preemption = config.general.native_preemption.or_else(|| {
+        config.auto_native_preemption().map(|n| {
+            println!(
+                "Note: enabling native_preemption=true for large sim ({n} daemon nodes >= {} \
+                 threshold). Set general.native_preemption: false to override.",
+                crate::config::LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD
+            );
+            true
+        })
+    });
+
     // Create final Shadow configuration
     let shadow_config = ShadowConfig {
         general: ShadowGeneral {
@@ -1079,7 +1092,7 @@ pub fn generate_agent_shadow_config(
         experimental: ShadowExperimental {
             runahead: config.general.runahead.clone(), // Optional runahead for performance tuning
             use_dynamic_runahead: true,
-            native_preemption_enabled: config.general.native_preemption, // Pass through config (Shadow default false when unset)
+            native_preemption_enabled: native_preemption,
             unblocked_vdso_latency: config.performance.unblocked_vdso_latency.clone(),
             unblocked_vdso_busy_threshold: config.performance.unblocked_vdso_busy_threshold,
             unblocked_vdso_busy_latency: config.performance.unblocked_vdso_busy_latency.clone(),

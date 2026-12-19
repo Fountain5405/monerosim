@@ -2,7 +2,7 @@
 
 Scope: the public expansion pipeline (parse_scenario -> expand_scenario) plus
 the pure structural helpers it relies on (parse_range_pattern,
-apply_type_defaults, parse_stagger_value, expand_stagger). These pin structural
+parse_stagger_value, expand_stagger). These pin structural
 invariants of the expansion output so the planned expand_scenario refactor keeps
 the same public behavior. No engine / Shadow / daemon.
 
@@ -18,10 +18,8 @@ from scripts.scenario_parser import (
     parse_scenario,
     expand_scenario,
     parse_range_pattern,
-    apply_type_defaults,
     parse_stagger_value,
     expand_stagger,
-    AGENT_TYPE_DEFAULTS,
 )
 
 
@@ -91,40 +89,6 @@ def test_parse_range_pattern(pattern, expected):
 @pytest.mark.parametrize("pattern", ["miner-distributor", "simulation-monitor", "plain"])
 def test_parse_range_pattern_non_range_returns_none(pattern):
     assert parse_range_pattern(pattern) is None
-
-
-# ---------------------------------------------------------------------------
-# apply_type_defaults
-# ---------------------------------------------------------------------------
-def test_apply_type_defaults_merges_and_strips_type_key():
-    props = apply_type_defaults({"type": "miner", "hashrate": 50})
-    assert "type" not in props
-    assert props["daemon"] is True
-    assert props["wallet"] is True
-    assert props["script"] is True
-    assert props["hashrate"] == 50  # explicit value preserved
-
-
-def test_apply_type_defaults_explicit_wins_on_nested_merge():
-    # daemon_options default {start-mining: True} deep-merges under explicit keys.
-    props = apply_type_defaults({"type": "miner", "daemon_options": {"out-peers": 8}})
-    assert props["daemon_options"]["out-peers"] == 8       # explicit
-    assert props["daemon_options"]["start-mining"] is True  # from defaults
-
-
-def test_apply_type_defaults_no_type_is_passthrough():
-    original = {"daemon": "monerod", "hashrate": 10}
-    assert apply_type_defaults(dict(original)) == original
-
-
-def test_apply_type_defaults_unknown_type_raises():
-    with pytest.raises(ValueError, match="Unknown agent type"):
-        apply_type_defaults({"type": "wizard"})
-
-
-def test_agent_type_defaults_table_has_expected_types():
-    # Guard against an accidental key removal in the defaults table.
-    assert {"miner", "user", "relay", "spy", "distributor", "monitor"} <= set(AGENT_TYPE_DEFAULTS)
 
 
 # ---------------------------------------------------------------------------
@@ -395,3 +359,44 @@ def test_unknown_top_level_scenario_key_is_an_error():
     text = _scenario("  relay-001:\n    daemon: monerod\n", "netwrok:\n  path: x.gml\n")
     with pytest.raises(ValueError, match="netwrok"):
         parse_scenario(text)
+
+
+# ---------------------------------------------------------------------------
+# GEN-13: the scenario `type:` shorthand is gone, and so is the parser's
+# native_preemption rule (the generator applies it to every config)
+# ---------------------------------------------------------------------------
+def test_type_shorthand_is_not_interpreted():
+    import scripts.scenario_parser as sp
+
+    assert not hasattr(sp, "AGENT_TYPE_DEFAULTS")
+    assert not hasattr(sp, "apply_type_defaults")
+    cfg = expand_scenario(parse_scenario(_scenario("  spy-{01..02}:\n    type: spy\n")))
+    # passed through untouched; the Rust loader rejects it as an unknown key
+    assert cfg["agents"]["spy-01"] == {"type": "spy"}
+
+
+def test_parser_does_not_inject_native_preemption(capsys):
+    text = _scenario("  relay-{001..120}:\n    daemon: monerod\n    start_time: 10m\n")
+    cfg = expand_scenario(parse_scenario(text))
+    assert "native_preemption" not in cfg["general"]
+    assert "native_preemption" not in capsys.readouterr().out
+
+
+def test_explicit_native_preemption_passes_through():
+    text = _scenario("  relay-{001..120}:\n    daemon: monerod\n    start_time: 10m\n")
+    text = text.replace("stop_time: 2h\n", "stop_time: 2h\n  native_preemption: false\n")
+    assert expand_scenario(parse_scenario(text))["general"]["native_preemption"] is False
+
+
+def test_raising_transaction_interval_to_the_calibrated_minimum_prints_a_note(capsys):
+    text = _scenario(
+        "  miner-001:\n    daemon: monerod\n    wallet: monero-wallet-rpc\n"
+        "    script: agents.autonomous_miner\n    hashrate: 10\n    start_time: 0s\n"
+        "  user-{001..400}:\n    daemon: monerod\n    wallet: monero-wallet-rpc\n"
+        "    script: agents.regular_user\n    start_time: 20m\n"
+        "    activity_start_time: auto\n    transaction_interval: 1\n"
+    )
+    expand_scenario(parse_scenario(text))
+    out = capsys.readouterr().out
+    assert "transaction_interval=1s is below the calibrated safe minimum" in out, out
+    assert "bumping" in out

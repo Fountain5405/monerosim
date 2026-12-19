@@ -14,6 +14,9 @@ use super::defaults::{
 };
 use super::errors::ValidationError;
 
+/// Daemon-node count at which `native_preemption` turns on when unset.
+pub const LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD: usize = 100;
+
 /// Peer mode options for network configuration
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub enum PeerMode {
@@ -261,6 +264,43 @@ impl Config {
         }
 
         Ok(())
+    }
+
+    /// Daemon nodes, counted the way `scripts/scenario_parser.py` counted them
+    /// for its (now removed) native_preemption rule: an agent with a `daemon`
+    /// key, or a `daemon_0` / `daemon_1` phase. Script-only agents do not
+    /// count, and neither do the fallback seed hosts monerosim adds in `auto`
+    /// mode (the parser added those after counting).
+    pub fn daemon_node_count(&self) -> usize {
+        let auto_seed = |id: &str| {
+            self.general.fallback_seeds == FallbackSeedsMode::Auto
+                && id.strip_prefix("monero-seed-").is_some_and(|n| {
+                    n.len() == 3 && n.parse::<u32>().is_ok_and(|n| (1..=6).contains(&n))
+                })
+        };
+        self.agents
+            .agents
+            .iter()
+            .filter(|(id, a)| {
+                !auto_seed(id)
+                    && (a.daemon.is_some()
+                        || a.daemon_phases
+                            .as_ref()
+                            .is_some_and(|p| p.contains_key(&0) || p.contains_key(&1)))
+            })
+            .count()
+    }
+
+    /// `Some(daemon count)` when `general.native_preemption` is unset and the
+    /// config is large enough that the generator turns it on by itself.
+    /// Cooperative scheduling can freeze a whole sim when a monerod hits an
+    /// LMDB map resize at scale (see `scripts/timing_constants.py`).
+    pub fn auto_native_preemption(&self) -> Option<usize> {
+        if self.general.native_preemption.is_some() {
+            return None;
+        }
+        let n = self.daemon_node_count();
+        (n >= LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD).then_some(n)
     }
 
     /// Validate peer configuration based on peer mode
