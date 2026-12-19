@@ -711,6 +711,23 @@ setup_daemon_stdout() {
     log_ok "daemon_stdout=$DAEMON_STDOUT_REQUEST (generator --daemon-stdout)"
 }
 
+# The daemon_stdout mode the generator will see: the --daemon-stdout flag when
+# given (it overrides the config), else the config's value. Discarded daemon
+# stdout means bitmonero.log is the only record, so warn when it rotates.
+warn_log_rotation() {
+    local rotation_warning
+    DAEMON_STDOUT_EFFECTIVE=$DAEMON_STDOUT_REQUEST
+    if [[ -z "$DAEMON_STDOUT_EFFECTIVE" ]]; then
+        DAEMON_STDOUT_EFFECTIVE=$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" general-key --config "$CONFIG" --key daemon_stdout --default discard 2>/dev/null) \
+            || DAEMON_STDOUT_EFFECTIVE=discard
+    fi
+    if [[ "$DAEMON_STDOUT_EFFECTIVE" == discard ]]; then
+        rotation_warning=$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" check-log-rotation --config "$CONFIG" 2>/dev/null || true)
+        [[ -n "$rotation_warning" ]] && log_warn "$rotation_warning"
+    fi
+    return 0
+}
+
 # The generator is built before the config is read: preflight's counts come from
 # `monerosim --summary`, so a stale binary would describe a different program than
 # the one that generates. build_and_generate runs cargo again for build.log (a
@@ -2832,13 +2849,7 @@ main() {
     preflight_checks
     setup_ramdisk
     setup_daemon_stdout
-    # The mode the generator will see (CONFIG is the rewritten copy if --daemon-stdout was given).
-    DAEMON_STDOUT_EFFECTIVE=$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" general-key --config "$CONFIG" --key daemon_stdout --default discard 2>/dev/null) \
-        || DAEMON_STDOUT_EFFECTIVE=discard
-    if [[ "$DAEMON_STDOUT_EFFECTIVE" == discard ]]; then
-        rotation_warning=$(python3 "$SCRIPT_DIR/scripts/run_sim_helpers.py" check-log-rotation --config "$CONFIG" 2>/dev/null || true)
-        [[ -n "$rotation_warning" ]] && log_warn "$rotation_warning"
-    fi
+    warn_log_rotation
     build_and_generate
     run_simulation
     end_of_run
