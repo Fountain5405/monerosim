@@ -19,5 +19,5 @@ pub use options::{
 pub use seed_extractor::{extract_mainnet_seed_ips_from_repo, SeedNode};
 pub use validation::{
     validate_agent_daemon_config, validate_gml_ip_consistency, validate_ip_subnet_diversity,
-    validate_mining_config, validate_topology_config,
+    validate_mining_config,
 };

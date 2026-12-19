@@ -1226,7 +1226,6 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
             p2p_port,
             process_threads,
             enable_dns_server,
-            is_miner,
             daemon_options: &merged_daemon_options,
             peer_args: peer_args.as_slice(),
             peer_addrs: peer_addrs.as_slice(),

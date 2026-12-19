@@ -3,7 +3,7 @@
 //! This module provides validation functions for configuration
 //! parameters and consistency checks.
 
-use crate::config::{AgentConfig, Topology};
+use crate::config::AgentConfig;
 use crate::gml_parser::{GmlGraph, GmlNode};
 use std::collections::BTreeMap;
 
@@ -82,58 +82,6 @@ pub fn validate_gml_ip_consistency(gml_graph: &GmlGraph) -> Result<(), String> {
         log::info!("No pre-allocated IPs in GML file - all IPs will be assigned dynamically");
     }
 
-    Ok(())
-}
-
-/// Validate topology configuration
-///
-/// Checks if the topology is compatible with the number of agents:
-/// - Mesh topology: Not recommended for more than 50 agents
-/// - Ring topology: Requires at least 3 agents
-/// - Star topology: Requires at least 2 agents
-/// - DAG topology: Always valid
-///
-/// # Arguments
-/// * `topology` - The topology to validate
-/// * `total_agents` - The total number of agents
-///
-/// # Returns
-/// * `Ok(())` if validation succeeds
-/// * `Err(String)` with an error message if validation fails
-///
-/// # Examples
-/// ```
-/// use monerosim::utils::validation::validate_topology_config;
-/// use monerosim::config::Topology;
-///
-/// assert!(validate_topology_config(&Topology::Mesh, 10).is_ok());
-/// assert!(validate_topology_config(&Topology::Ring, 2).is_err()); // Ring needs at least 3 agents
-/// assert!(validate_topology_config(&Topology::Star, 1).is_err()); // Star needs at least 2 agents
-/// ```
-pub fn validate_topology_config(topology: &Topology, total_agents: usize) -> Result<(), String> {
-    match topology {
-        Topology::Mesh => {
-            // Mesh topology requires reasonable number of agents
-            if total_agents > 50 {
-                return Err("Mesh topology not recommended for networks with more than 50 agents due to connection overhead".to_string());
-            }
-        }
-        Topology::Ring => {
-            // Ring topology requires at least 3 agents for meaningful connections
-            if total_agents < 3 {
-                return Err("Ring topology requires at least 3 agents".to_string());
-            }
-        }
-        Topology::Star => {
-            // Star topology requires at least 2 agents
-            if total_agents < 2 {
-                return Err("Star topology requires at least 2 agents".to_string());
-            }
-        }
-        Topology::Dag => {
-            // DAG is always valid
-        }
-    }
     Ok(())
 }
 
@@ -550,18 +498,6 @@ mod tests {
         let result = validate_gml_ip_consistency(&graph);
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("Duplicate IP address"));
-    }
-
-    #[test]
-    fn test_validate_topology_config() {
-        assert!(validate_topology_config(&Topology::Mesh, 10).is_ok());
-        assert!(validate_topology_config(&Topology::Mesh, 51).is_err());
-        assert!(validate_topology_config(&Topology::Ring, 3).is_ok());
-        assert!(validate_topology_config(&Topology::Ring, 2).is_err());
-        assert!(validate_topology_config(&Topology::Star, 2).is_ok());
-        assert!(validate_topology_config(&Topology::Star, 1).is_err());
-        assert!(validate_topology_config(&Topology::Dag, 0).is_ok());
-        assert!(validate_topology_config(&Topology::Dag, 100).is_ok());
     }
 
     // Tests for validate_mining_config

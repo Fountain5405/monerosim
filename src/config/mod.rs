@@ -9,7 +9,6 @@
 //!   plus its custom `Deserialize` impl and the flat-phase-field parser.
 //! - `phases`: `DaemonPhase`, `WalletPhase`, and `MIN_PHASE_GAP_SECONDS`.
 //! - `defaults`: serde `default = "..."` value functions.
-//! - `validation`: phase-validation logic (`validate_daemon_phases`).
 //! - `validate`: the one validation pass after load (`validate_config`).
 //! - `errors`: `PhaseValidationError` and `ValidationError`.
 //!
@@ -22,7 +21,6 @@ mod errors;
 mod phases;
 mod types;
 mod validate;
-mod validation;
 
 pub use agent_config::{AgentConfig, OptionValue};
 pub use errors::{PhaseValidationError, ValidationError};
@@ -35,4 +33,3 @@ pub use types::{
     LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD,
 };
 pub use validate::validate_config;
-pub use validation::validate_daemon_phases;
