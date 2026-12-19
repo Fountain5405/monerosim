@@ -59,3 +59,14 @@ def test_uses_run_state_so_a_new_breadcrumb_is_seen(tmp_path, capsys, monkeypatc
     monkeypatch.setattr(run_dirs, "run_state", lambda p, *a, **k: run_dirs.STATE_LIVE)
     rows = _run(capsys, base, tmp_path / "tmp")
     assert rows == [["20260101_000005_detached", "-", str(d)]]
+
+
+def test_a_detached_run_prints_its_shadow_pid_not_the_dead_owner(tmp_path, capsys):
+    """run_sim.sh gone, Shadow alive: the pid shown is the one that is alive."""
+    base, tmp_root = tmp_path / "archived_runs", tmp_path / "tmp"
+    me = os.getpid()
+    d = base / "20260101_000000_detached"
+    _owner(d, 999999, 1)                                             # dead run_sim.sh
+    (d / ".shadow_pid").write_text(f"{me} {run_dirs.proc_start_time(me)}\n")
+    rows = _run(capsys, base, tmp_root)
+    assert [r[:2] for r in rows] == [["20260101_000000_detached", str(me)]]

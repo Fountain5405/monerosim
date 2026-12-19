@@ -1839,7 +1839,8 @@ def cmd_my_live_runs(args: argparse.Namespace) -> int:
     run_dirs.run_state, the one place that knows every pid breadcrumb. It looks
     in --archive-base (this checkout's run dirs) and in --tmp-root's
     monerosim-<run_id> namespaces (runs started from any checkout);
-    run_id is the dedup key, pid is "-" when only a detached Shadow is alive.
+    run_id is the dedup key; pid is the process that keeps the run live
+    (run_dirs.live_pid): its run_sim.sh, or its Shadow when run_sim.sh is gone.
     """
     uid = os.getuid()
     found: dict[str, tuple[str, Path]] = {}
@@ -1853,7 +1854,7 @@ def cmd_my_live_runs(args: argparse.Namespace) -> int:
         except OSError:
             return
         if run_dirs.run_state(d) == run_dirs.STATE_LIVE:
-            pid = run_dirs.owner_pid(d)
+            pid = run_dirs.live_pid(d)
             found[run_id] = ('-' if pid is None else str(pid), d)
 
     base = Path(args.archive_base)
