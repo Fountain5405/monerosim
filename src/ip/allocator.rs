@@ -175,11 +175,13 @@ pub fn get_agent_ip(
                     }
                 }
             } else {
-                log::warn!(
-                    "Agent {} assigned to node {} which doesn't exist in GML topology",
+                return Err(color_eyre::eyre::eyre!(
+                    "Agent '{}' is assigned to node {} which doesn't exist in the GML topology \
+                     ({} nodes)",
                     agent_id,
-                    network_node_id
-                );
+                    network_node_id,
+                    gml.nodes.len()
+                ));
             }
         }
     }

@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::config::{DistributionStrategy, RegionWeights};
-use crate::ip::as_manager::calculate_region_boundaries;
+use crate::ip::as_manager::{calculate_region_boundaries, region_is_empty};
 use crate::utils::seeded_hash::{finalize_hash, seeded_hash};
 
 /// Role key prefix of an agent id: the id with its trailing digits removed,
@@ -130,18 +130,17 @@ fn distribute_global(agent_count: usize, total_nodes: usize) -> Vec<Option<usize
     // Track how many agents we've placed in each region
     let mut region_counters = [0usize; 6];
 
-    for i in 0..agent_count {
-        // Cycle through regions round-robin
-        let region_idx = i % 6;
-        let (region, start, end) = boundaries[region_idx];
-        let region_size = end.saturating_sub(start) + 1;
+    // Regions that hold at least one node (all six unless the topology has
+    // fewer than 6 nodes).
+    let live: Vec<usize> = (0..6)
+        .filter(|&r| !region_is_empty(&boundaries[r]))
+        .collect();
 
-        if region_size == 0 {
-            // Region has no nodes, skip to next
-            warn!("Region {:?} has no nodes, assigning to node 0", region);
-            assignments.push(Some(0));
-            continue;
-        }
+    for i in 0..agent_count {
+        // Cycle through the non-empty regions round-robin
+        let region_idx = live[i % live.len()];
+        let (region, start, end) = boundaries[region_idx];
+        let region_size = end - start + 1;
 
         // Calculate offset within the region
         let offset = region_counters[region_idx] % region_size;
@@ -198,9 +197,20 @@ fn distribute_weighted(
         ],
         None => [17, 25, 25, 17, 8, 8], // Default proportions
     };
+    // A region with no node (topology under 6 nodes) cannot take agents.
+    for r in 0..6 {
+        if region_is_empty(&boundaries[r]) {
+            region_weights[r] = 0;
+        }
+    }
     if region_weights.iter().sum::<u32>() == 0 {
         warn!("All region weights are zero; using the default proportions");
         region_weights = [17, 25, 25, 17, 8, 8];
+        for r in 0..6 {
+            if region_is_empty(&boundaries[r]) {
+                region_weights[r] = 0;
+            }
+        }
     }
     let total_weight: u32 = region_weights.iter().sum();
 
@@ -249,7 +259,7 @@ fn distribute_weighted(
     for i in by_hash {
         let r = region_of[i];
         let (region, start, end) = boundaries[r];
-        let region_size = end.saturating_sub(start) + 1;
+        let region_size = end - start + 1;
         let node = start + region_counters[r] % region_size;
         region_counters[r] += 1;
         assignments[i] = Some(node);
@@ -512,5 +522,38 @@ mod tests {
             .map(|&n| Some(n))
             .collect();
         assert_eq!(glob, want);
+    }
+
+    #[test]
+    fn tiny_gml_places_every_agent_on_an_existing_node() {
+        // GEN-10: 3-node GML, 1 miner + 6 relays, every strategy.
+        let owned = owned_agents(&[("miner", 1, true), ("relay", 6, false)]);
+        for strategy in [
+            DistributionStrategy::Global,
+            DistributionStrategy::Sequential,
+            DistributionStrategy::Weighted,
+        ] {
+            let out = distribute_agents_gml(&refs(&owned), 3, &strategy, None, 5);
+            assert_eq!(out.len(), 7);
+            for node in out {
+                assert!(
+                    node.unwrap() < 3,
+                    "{strategy:?} placed an agent on node {node:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_small_gml_size_places_agents_on_existing_nodes() {
+        let owned = owned_agents(&[("miner", 2, true), ("relay", 25, false)]);
+        for n in 1..=30usize {
+            for strategy in [DistributionStrategy::Global, DistributionStrategy::Weighted] {
+                let out = distribute_agents_gml(&refs(&owned), n, &strategy, None, 5);
+                for node in out {
+                    assert!(node.unwrap() < n, "N={n} {strategy:?}: node {node:?}");
+                }
+            }
+        }
     }
 }

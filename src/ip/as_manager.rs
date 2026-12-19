@@ -203,7 +203,10 @@ fn fallback_octet(mut i: usize) -> u8 {
 /// * `total_nodes` - Total number of nodes in the GML topology
 ///
 /// # Returns
-/// Array of 6 region boundaries, each containing (region, start_node, end_node)
+/// Array of 6 region boundaries, each containing (region, start_node, end_node),
+/// both inclusive and always inside `0..total_nodes`. A topology with fewer than
+/// 6 nodes leaves the trailing regions empty, written `start > end`
+/// (`(region, total_nodes, total_nodes - 1)`); use [`region_is_empty`].
 ///
 /// # Example
 /// ```
@@ -227,22 +230,47 @@ pub fn calculate_region_boundaries(total_nodes: usize) -> [RegionBoundary; 6] {
         return boundaries;
     }
 
+    // Node count per region. The first five are rounded proportions; the last
+    // region takes the remainder.
+    let mut counts = [0i64; 6];
+    if total_nodes < 6 {
+        // Fewer nodes than regions: one node each for the first regions; the
+        // rest are empty.
+        for c in counts.iter_mut().take(total_nodes) {
+            *c = 1;
+        }
+    } else {
+        for (i, (_, proportion)) in DEFAULT_REGION_PROPORTIONS.iter().enumerate().take(5) {
+            counts[i] = ((total_nodes as f64) * proportion / 100.0).round() as i64;
+        }
+        counts[5] = total_nodes as i64 - counts[..5].iter().sum::<i64>();
+        // Rounding can leave a region with no node (or a negative remainder):
+        // take one from the largest region until every region has a node.
+        // Never fires for the 30/60/150/1200/5000-node GMLs.
+        while let Some(needy) = counts.iter().position(|&c| c < 1) {
+            let donor = (0..6).rev().fold(
+                0,
+                |best, i| if counts[i] >= counts[best] { i } else { best },
+            );
+            counts[donor] -= 1;
+            counts[needy] += 1;
+        }
+    }
+
+    // An empty region is (region, total_nodes, total_nodes - 1): start > end.
     let mut start = 0;
-    for (i, (region, proportion)) in DEFAULT_REGION_PROPORTIONS.iter().enumerate() {
-        let count = ((total_nodes as f64) * proportion / 100.0).round() as usize;
-        let end = if i == 5 {
-            // Last region gets all remaining nodes to avoid rounding errors
-            total_nodes.saturating_sub(1)
-        } else {
-            (start + count)
-                .saturating_sub(1)
-                .min(total_nodes.saturating_sub(1))
-        };
+    for (i, (region, _)) in DEFAULT_REGION_PROPORTIONS.iter().enumerate() {
+        let end = (start + counts[i] as usize).saturating_sub(1);
         boundaries[i] = (*region, start, end);
-        start = end + 1;
+        start += counts[i] as usize;
     }
 
     boundaries
+}
+
+/// True when the boundary holds no node (`start > end`).
+pub fn region_is_empty(boundary: &RegionBoundary) -> bool {
+    boundary.1 > boundary.2
 }
 
 /// Get the region for a node ID given the total topology size.
@@ -627,6 +655,92 @@ mod tests {
                     "registry region octets must be distinct"
                 );
             }
+        }
+    }
+
+    // ---- GEN-10: region boundaries on small GMLs ----
+
+    /// Nodes of a boundary, empty when it holds none.
+    fn nodes_of(b: &RegionBoundary) -> std::ops::RangeInclusive<usize> {
+        b.1..=b.2
+    }
+
+    #[test]
+    fn boundaries_cover_exactly_the_existing_nodes_for_every_small_size() {
+        for n in 1..=30usize {
+            let bounds = calculate_region_boundaries(n);
+            let mut seen = vec![0u32; n];
+            for b in &bounds {
+                for node in nodes_of(b) {
+                    assert!(node < n, "N={n}: region {:?} claims node {node}", b.0);
+                    seen[node] += 1;
+                }
+            }
+            assert!(
+                seen.iter().all(|&c| c == 1),
+                "N={n}: every node must be in exactly one region: {bounds:?}"
+            );
+            // Every region is non-empty whenever there are enough nodes.
+            if n >= 6 {
+                assert!(
+                    bounds.iter().all(|b| b.1 <= b.2),
+                    "N={n}: empty region: {bounds:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn boundaries_for_the_shipped_gml_sizes_are_unchanged() {
+        let pins: [(usize, [(usize, usize); 6]); 5] = [
+            (
+                30,
+                [(0, 4), (5, 12), (13, 20), (21, 25), (26, 27), (28, 29)],
+            ),
+            (
+                60,
+                [(0, 9), (10, 24), (25, 39), (40, 49), (50, 54), (55, 59)],
+            ),
+            (
+                150,
+                [
+                    (0, 24),
+                    (25, 62),
+                    (63, 100),
+                    (101, 125),
+                    (126, 137),
+                    (138, 149),
+                ],
+            ),
+            (
+                1200,
+                [
+                    (0, 199),
+                    (200, 499),
+                    (500, 799),
+                    (800, 999),
+                    (1000, 1099),
+                    (1100, 1199),
+                ],
+            ),
+            (
+                5000,
+                [
+                    (0, 833),
+                    (834, 2083),
+                    (2084, 3333),
+                    (3334, 4167),
+                    (4168, 4584),
+                    (4585, 4999),
+                ],
+            ),
+        ];
+        for (n, want) in pins {
+            let got: Vec<(usize, usize)> = calculate_region_boundaries(n)
+                .iter()
+                .map(|b| (b.1, b.2))
+                .collect();
+            assert_eq!(got, want.to_vec(), "N={n}");
         }
     }
 
