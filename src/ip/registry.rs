@@ -23,6 +23,37 @@ use std::collections::{HashMap, HashSet};
 /// dedicated seed hosts never collide with these geographic assignments.
 pub(crate) const REGISTRY_REGION_OCTETS: [u8; 6] = [72, 91, 116, 45, 156, 210];
 
+/// First octets never used for Switch-network addresses (in addition to the
+/// registry and AS-aware region octets and the fallback-seed /8s):
+/// 10/8, 172.16/12 and 192.168/16 are what `epee::is_ip_local` rejects (so
+/// monerod would not dial them without `--allow-local-ip`); 100/8 holds the
+/// 100.64.x subnet groups; 127 is loopback and 169.254/16 link-local; 192/8
+/// holds 192.168/16 and the 192.99 fallback seed; 198.18/15 is the
+/// allocator's fallback range; 203.0.113/24 is documentation space. Shadow's
+/// DNS rejects the same reserved blocks. Everything from 224 up is multicast
+/// or class E.
+const SWITCH_EXCLUDED_OCTETS: [u8; 8] = [10, 100, 127, 169, 172, 192, 198, 203];
+
+/// The public first octets Switch addresses are drawn from, in order: 1..=223
+/// minus [`SWITCH_EXCLUDED_OCTETS`], [`REGISTRY_REGION_OCTETS`], the AS-aware
+/// region tables, and the /8s of Monero's hardcoded fallback seeds (which
+/// `monero-seed-NNN` hosts are pinned to). 120-odd octets x 256 second octets
+/// give about 31,000 distinct /16s.
+fn switch_first_octets() -> Vec<u8> {
+    let seed_octets: Vec<u8> = crate::MONERO_FALLBACK_SEED_IPS
+        .iter()
+        .filter_map(|ip| ip.split('.').next()?.parse().ok())
+        .collect();
+    (1u8..=223)
+        .filter(|o| {
+            !SWITCH_EXCLUDED_OCTETS.contains(o)
+                && !REGISTRY_REGION_OCTETS.contains(o)
+                && !seed_octets.contains(o)
+                && !crate::ip::as_manager::is_region_octet(*o)
+        })
+        .collect()
+}
+
 /// Agent type classification for IP allocation
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AgentType {
@@ -48,6 +79,11 @@ pub struct GlobalIpRegistry {
     subnet_groups: HashMap<String, (String, u8)>,
     /// Next available subnet ID for new groups
     next_subnet_group_id: u8,
+    /// Public first octets for Switch-network addresses (see
+    /// [`switch_first_octets`]).
+    switch_octets: Vec<u8>,
+    /// Next Switch address index (see [`GlobalIpRegistry::assign_switch_ip`]).
+    next_switch_index: usize,
 }
 
 impl GlobalIpRegistry {
@@ -58,6 +94,44 @@ impl GlobalIpRegistry {
             used_ips: HashSet::new(),
             subnet_groups: HashMap::new(),
             next_subnet_group_id: 0,
+            switch_octets: switch_first_octets(),
+            next_switch_index: 0,
+        }
+    }
+
+    /// Assign the next Switch-network address to `agent_id` (no GML topology).
+    ///
+    /// Addresses come from a counter in allocation order, never from the agent
+    /// id: index `n` is `<first>.<second>.0.10` with
+    /// `first = octets[n % len]`, `second = n / len`, so every host gets its
+    /// own /16 (monerod keeps at most one outbound peer per /16) and any
+    /// agent names, however similar or unusual, are addressed alike. Capacity
+    /// is `len * 256` hosts (about 31,000). An agent that already has an
+    /// address keeps it; an address already taken (e.g. a pinned fallback seed)
+    /// is skipped.
+    pub fn assign_switch_ip(&mut self, agent_id: &str) -> Result<String, String> {
+        if let Some(ip) = self.agent_to_ip.get(agent_id) {
+            return Ok(ip.clone());
+        }
+        let len = self.switch_octets.len();
+        loop {
+            let n = self.next_switch_index;
+            if n >= len * 256 {
+                return Err(format!(
+                    "Switch network address pool exhausted ({} hosts) assigning agent {}",
+                    len * 256,
+                    agent_id
+                ));
+            }
+            self.next_switch_index += 1;
+            let ip = format!("{}.{}.0.10", self.switch_octets[n % len], n / len);
+            if self.used_ips.contains(&ip) {
+                continue;
+            }
+            self.used_ips.insert(ip.clone());
+            self.assigned_ips.insert(ip.clone(), agent_id.to_string());
+            self.agent_to_ip.insert(agent_id.to_string(), ip.clone());
+            return Ok(ip);
         }
     }
 
@@ -293,5 +367,62 @@ impl GlobalIpRegistry {
         self.subnet_groups
             .get(subnet_group)
             .map(|(prefix, _)| prefix.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switch_ips_give_20000_hosts_each_their_own_public_slash16() {
+        let mut reg = GlobalIpRegistry::new();
+        let mut nets = HashSet::new();
+        for i in 0..20_000 {
+            // Names that the old prefix parser collapsed.
+            let ip = reg.assign_switch_ip(&format!("node-{i}")).unwrap();
+            let o: Vec<u8> = ip.split('.').map(|x| x.parse().unwrap()).collect();
+            assert!(nets.insert((o[0], o[1])), "{ip} shares a /16");
+            assert!(
+                !matches!(o[0], 0 | 10 | 127 | 224..=255)
+                    && !(o[0] == 172 && (16..=31).contains(&o[1]))
+                    && !(o[0] == 192 && o[1] == 168)
+                    && !(o[0] == 100 && (64..=127).contains(&o[1]))
+                    && !(o[0] == 169 && o[1] == 254)
+                    && !(o[0] == 198 && (o[1] == 18 || o[1] == 19)),
+                "{ip} is local/reserved"
+            );
+        }
+    }
+
+    #[test]
+    fn switch_ips_avoid_fallback_seeds_and_the_as_aware_tables() {
+        let pool = switch_first_octets();
+        assert!(pool.len() * 256 >= 20_000, "capacity {}", pool.len() * 256);
+        for ip in crate::MONERO_FALLBACK_SEED_IPS {
+            let first: u8 = ip.split('.').next().unwrap().parse().unwrap();
+            assert!(!pool.contains(&first), "{ip}: /8 {first} is in the pool");
+        }
+        assert!(pool
+            .iter()
+            .all(|&o| !crate::ip::as_manager::is_region_octet(o)));
+        assert!(pool.iter().all(|o| !REGISTRY_REGION_OCTETS.contains(o)));
+    }
+
+    #[test]
+    fn switch_ip_is_stable_per_agent_and_skips_taken_addresses() {
+        let mut reg = GlobalIpRegistry::new();
+        let first = reg.assign_switch_ip("a").unwrap();
+        assert_eq!(reg.assign_switch_ip("a").unwrap(), first);
+        // Pre-register the next address in the sequence for someone else.
+        let next = {
+            let mut probe = GlobalIpRegistry::new();
+            probe.assign_switch_ip("x").unwrap();
+            probe.assign_switch_ip("y").unwrap()
+        };
+        reg.register_pre_allocated_ip(&next, "pinned").unwrap();
+        let b = reg.assign_switch_ip("b").unwrap();
+        assert_ne!(b, next);
+        assert_ne!(b, first);
     }
 }

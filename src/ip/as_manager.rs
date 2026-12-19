@@ -173,6 +173,12 @@ const ALL_REGION_OCTET_TABLES: [&[u8]; 6] = [
     &OC_OCTETS,
 ];
 
+/// True if `octet` is a first octet of any region table (used by the Switch
+/// address pool to stay disjoint from the AS-aware tables).
+pub(crate) fn is_region_octet(octet: u8) -> bool {
+    ALL_REGION_OCTET_TABLES.iter().any(|t| t.contains(&octet))
+}
+
 /// First AS number that falls outside the six hardcoded region ranges.
 const FALLBACK_AS_START: u32 = 1200;
 

@@ -34,7 +34,8 @@ pub(crate) fn node_subnet_base(gml: &GmlGraph, node_id: u32) -> Option<String> {
 /// 1) Subnet group (if specified) - agents with the same group share a /24 subnet
 /// 2) Pre-allocated GML IP
 /// 3) AS-aware IP
-/// 4) Dynamic IP assignment
+/// 4) Switch network (no GML): counter-based, one /16 per host
+/// 5) Dynamic IP assignment (GML fallback)
 pub fn get_agent_ip(
     agent_type: AgentType,
     agent_id: &str,
@@ -200,6 +201,18 @@ pub fn get_agent_ip(
                 ));
             }
         }
+    }
+
+    // Priority 3a: Switch network (no GML): one address per host from a
+    // counter, one /16 each, independent of the agent id.
+    if !using_gml_topology {
+        return match ip_registry.assign_switch_ip(agent_id) {
+            Ok(ip) => {
+                log::info!("Assigned switch IP {} to agent {}", ip, agent_id);
+                Ok(ip)
+            }
+            Err(error) => Err(color_eyre::eyre::eyre!(error)),
+        };
     }
 
     // Priority 3: Use the centralized IP registry for dynamic assignment
