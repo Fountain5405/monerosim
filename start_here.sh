@@ -418,8 +418,10 @@ run_prune_archives() {
             after_total=$((after_total + ${after:-0}))
             log_ok "Done."
         else
-            log_err "prune_archives.sh failed for ${SEL_ID[$c]}. Skipping rest."
-            break
+            # Refused (live, failed before launch, no summary.txt) or failed:
+            # its own message is above. The other selections still get their turn.
+            log_err "${SEL_ID[$c]} was not pruned (see above)."
+            after_total=$((after_total + ${SEL_SIZE[$c]}))
         fi
     done
 

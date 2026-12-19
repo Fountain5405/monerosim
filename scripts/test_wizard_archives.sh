@@ -106,6 +106,14 @@ menu run_prune_archives 'm\n'
 ok 'grep -q "20260101_000004_pool" <<<"$OUT" && grep -q "20260101_000001_complete" <<<"$OUT"' "prune list reads MONEROSIM_ARCHIVE_BASE"
 ok 'grep -q "live" <<<"$OUT"' "prune list labels live"
 
+echo "== prune: a refused run is not reported as done, the others are still pruned"
+setup
+menu run_prune_archives 'all\ny\n\n'
+ok '[[ $(grep -c "Pruning 2026" <<<"$OUT") -eq 3 ]]' "every selectable run gets its turn (the live one is not offered)"
+ok 'grep -q "20260101_000002_incomplete was not pruned" <<<"$OUT" && [[ $(grep -c "was not pruned" <<<"$OUT") -eq 1 ]]' "the run without summary.txt is reported as not pruned"
+ok '[[ $(grep -c "Done\." <<<"$OUT") -eq 2 ]]' "only the two pruned runs say Done"
+ok 'grep -q "no summary.txt" <<<"$OUT"' "the refusal's reason is shown"
+
 echo
 if (( fails )); then echo "$fails FAILED"; exit 1; fi
 echo "ALL PASSED"

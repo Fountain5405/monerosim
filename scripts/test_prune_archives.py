@@ -109,3 +109,19 @@ def test_detached_run_refusal_names_the_live_shadow(tmp_path):
     finally:
         shadow.kill()
         shadow.wait()
+
+
+def test_a_refusal_exits_non_zero(tmp_path):
+    """The wizard prints "Done." on exit 0: a refused run must not read as pruned."""
+    live = _archive(tmp_path, owner=os.getpid())
+    assert _run(["--dry-run", str(live)]).returncode != 0
+    assert _run(["--dry-run", "--force", str(live)]).returncode == 0
+    assert _run(["--dry-run", str(tmp_path / "nope")]).returncode != 0
+
+
+def test_a_refusal_does_not_stop_the_other_archives(tmp_path):
+    live = _archive(tmp_path / "a", owner=os.getpid())
+    dead = _archive(tmp_path / "b", owner=2**31 - 1)
+    r = _run(["--dry-run", str(live), str(dead)])
+    assert r.returncode != 0
+    assert "LIVE" in r.stderr and "WOULD DELETE" in r.stdout

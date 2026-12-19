@@ -239,6 +239,10 @@ prune_one() {
 }
 
 # ---------- main ----------
+# A refused or skipped archive does not stop the others, but the exit status
+# says so: callers (the wizard) must not report it as pruned.
+rc=0
 for arg in "${ARGS[@]}"; do
-    prune_one "$arg" || true
+    prune_one "$arg" || rc=1
 done
+exit "$rc"
