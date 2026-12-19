@@ -35,9 +35,10 @@ pub enum PeerMode {
 /// - `Off`: no fallback seeds; miners alone serve the seed-node role
 ///   (current legacy behavior). Some monerod fallback warnings may appear.
 ///
-/// Distinct from `network.seed_nodes` (a list of IP:port strings used by
-/// Hardcoded/Hybrid peer-discovery modes). This field controls Monero's
-/// hardcoded *fallback* IPs; that field configures explicit peer seeds.
+/// Distinct from `network.seed_nodes` (a list of agent ids that replaces the
+/// miners as the seed list in Dynamic and Hybrid modes; Hardcoded rejects it).
+/// This field controls Monero's hardcoded *fallback* IPs; that field
+/// configures explicit peer seeds.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum FallbackSeedsMode {
@@ -431,9 +432,9 @@ pub struct GeneralConfig {
     /// How to populate hosts at Monero's hardcoded fallback seed IPs.
     /// See `FallbackSeedsMode` for semantics.
     ///
-    /// Note: this is **distinct from `network.seed_nodes`** (a list of
-    /// `ip:port` strings for Hardcoded/Hybrid peer-discovery modes).
-    /// This field is a mode enum controlling Monero's hardcoded
+    /// Note: this is **distinct from `network.seed_nodes`** (a list of agent
+    /// ids that selects the seed list in Dynamic and Hybrid modes; Hardcoded
+    /// rejects it). This field is a mode enum controlling Monero's hardcoded
     /// *fallback* IPs. Both fields can coexist in one config.
     #[serde(default)]
     pub fallback_seeds: FallbackSeedsMode,

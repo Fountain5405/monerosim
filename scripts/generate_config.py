@@ -955,8 +955,8 @@ Timeline (verified bootstrap for Monero regtest):
         choices=["auto", "custom", "off"],
         default="auto",
         help="Monero fallback-seed handling (default: auto). Distinct from "
-             "network.seed_nodes (the explicit peer-discovery list for Hardcoded "
-             "mode); this controls Monero's hardcoded fallback IPs. "
+             "network.seed_nodes (a list of agent ids that selects the seed list "
+             "in Dynamic and Hybrid modes); this controls Monero's hardcoded fallback IPs. "
              "auto: orchestrator injects 6 monero-seed-001..006 hosts pinned to "
              "those IPs (silences 'no host exists' warnings). "
              "custom: scaffold 6 monero-seed-NNN entries in the YAML so you can "
