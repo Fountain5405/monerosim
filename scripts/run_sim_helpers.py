@@ -188,31 +188,68 @@ def parse_stop_time_hours(value) -> float:
     return n / 3600
 
 
-def config_counts(config_path: str) -> dict:
-    """Agent counts + Shadow parallelism + sim hours from a config YAML.
+# The generator binary of this checkout: `--summary` is the one counting rule
+# (src/config/types.rs, summary_line). run_sim.sh's preflight reads it too.
+GENERATOR_BIN = Path(__file__).resolve().parent.parent / 'target' / 'release' / 'monerosim'
+
+
+def _generator_summary(config_path: str, generator: str) -> Optional[dict]:
+    """Counts from `<generator> --config <path> --summary`, or None when the
+    binary is missing, predates --summary or rejects the config."""
+    try:
+        r = subprocess.run([generator, '--config', config_path, '--summary'],
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0 or not r.stdout.strip():
+        return None
+    # "<agents> <miners> <users> <relays> <seed hosts> <parallelism> <stop_time>"
+    f = r.stdout.strip().splitlines()[-1].split(None, 6)
+    try:
+        total, miners, users, relays, fb_seeds, parallelism = (int(x) for x in f[:6])
+    except ValueError:
+        return None
+    if len(f) < 7:
+        return None
+    return {
+        'total': total, 'miners': miners, 'users': users, 'relays': relays,
+        'fb_seeds': fb_seeds, 'parallelism': parallelism,
+        'sim_hours': parse_stop_time_hours(f[6]),
+    }
+
+
+def config_counts(config_path: str, generator: Optional[str] = str(GENERATOR_BIN)) -> dict:
+    """Agent counts + Shadow parallelism + sim hours of a config.
 
     Keys: total, miners, users, relays, fb_seeds, parallelism (0 = unset/auto),
     sim_hours (0.0 if stop_time is missing or unparseable).
+
+    The counting rule is the generator's `--summary`, which run_sim.sh's
+    preflight uses for a run's own estimate: the answer comes from `generator`
+    when that binary answers, else (generator=None, no binary, an old one) from
+    the Python port below. Keep the port equal to summary_line in
+    src/config/types.rs; scripts/test_run_sim_helpers.py cross-checks them on
+    shipped configs. The rules: total = the entries of `agents:` (the fallback
+    seeds the generator adds are not among them, `metadata.agents` is ignored);
+    miners = agents with a `hashrate`; users and relays by the `user-` and
+    `relay-` id prefixes; seed hosts 6 (auto), the `monero-seed-` agents
+    (custom) or 0 (off).
     """
+    if generator:
+        counts = _generator_summary(config_path, generator)
+        if counts is not None:
+            return counts
     with open(config_path) as f:
         cfg = _config_yaml().load(f) or {}
     general = cfg.get('general', {}) or {}
-    meta = cfg.get('metadata', {}) or {}
-    agents_meta = meta.get('agents', {}) or {}
     agents = cfg.get('agents', {}) or {}
-    miners = agents_meta.get(
-        'miners',
-        sum(1 for a in agents if a.startswith('miner-0') or a.startswith('miner-1')),
-    )
-    users = agents_meta.get('users', sum(1 for a in agents if a.startswith('user-')))
-    total = agents_meta.get('total', len(agents))
-    relays = sum(1 for a in agents if a.startswith('relay-'))
+    miners = sum(1 for a in agents.values()
+                 if isinstance(a, dict) and a.get('hashrate') is not None)
     fb_mode = (general.get('fallback_seeds') or 'auto').lower()
-    custom_seeds = sum(1 for a in agents if a.startswith('monero-seed-'))
     if fb_mode == 'off':
         fb_seeds = 0
     elif fb_mode == 'custom':
-        fb_seeds = custom_seeds
+        fb_seeds = sum(1 for a in agents if a.startswith('monero-seed-'))
     else:
         fb_seeds = 6
     try:
@@ -220,7 +257,9 @@ def config_counts(config_path: str) -> dict:
     except (TypeError, ValueError):
         parallelism = 0
     return {
-        'total': total, 'miners': miners, 'users': users, 'relays': relays,
+        'total': len(agents), 'miners': miners,
+        'users': sum(1 for a in agents if a.startswith('user-')),
+        'relays': sum(1 for a in agents if a.startswith('relay-')),
         'fb_seeds': fb_seeds, 'parallelism': parallelism,
         'sim_hours': parse_stop_time_hours(general.get('stop_time', '')),
     }

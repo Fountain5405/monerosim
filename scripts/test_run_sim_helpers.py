@@ -8,6 +8,7 @@ through the argparse layer (build_parser) so the exact stdout the shell parses
 is exercised. No Shadow, no daemon, no live log tailing beyond a crafted file.
 """
 import json
+from pathlib import Path
 
 import pytest
 
@@ -269,9 +270,9 @@ def test_config_counts_includes_parallelism_and_hours(tmp_path):
     cfg = tmp_path / "config.yaml"
     cfg.write_text(
         "general:\n  stop_time: 6h\n  parallelism: 4\n  fallback_seeds: auto\n"
-        "agents:\n  miner-001: {}\n  user-001: {}\n  relay-001: {}\n"
+        "agents:\n  miner-001: {hashrate: 10}\n  user-001: {}\n  relay-001: {}\n"
     )
-    c = config_counts(str(cfg))
+    c = config_counts(str(cfg), generator=None)
     assert (c["total"], c["miners"], c["users"], c["relays"], c["fb_seeds"]) == (3, 1, 1, 1, 6)
     assert c["parallelism"] == 4 and c["sim_hours"] == 6.0
 
@@ -292,7 +293,78 @@ def test_pinned_paths(tmp_path, capsys, general, expected):
 def test_config_counts_parallelism_defaults_to_zero(tmp_path):
     cfg = tmp_path / "config.yaml"
     cfg.write_text("general:\n  stop_time: 1h\nagents:\n  miner-001: {}\n")
-    assert config_counts(str(cfg))["parallelism"] == 0
+    assert config_counts(str(cfg), generator=None)["parallelism"] == 0
+
+
+# One counting rule (review N-2): the generator's --summary. config_counts asks
+# the generator when a binary is at hand, else uses a Python port of its rules.
+def test_config_counts_port_follows_the_generators_rules(tmp_path):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        "general:\n  stop_time: 2h\n  fallback_seeds: custom\n"
+        "metadata:\n  agents: {total: 99, miners: 42, users: 7}\n"      # ignored
+        "agents:\n"
+        "  miner-001: {hashrate: 10}\n"
+        "  miner-201: {hashrate: 5}\n"        # a miner by hashrate, whatever its number
+        "  selfish-a: {hashrate: 30}\n"       # and whatever its name
+        "  miner-002: {}\n"                   # the name alone does not make a miner
+        "  user-001: {}\n  relay-001: {}\n  monero-seed-1: {}\n"
+    )
+    c = config_counts(str(cfg), generator=None)
+    assert (c["total"], c["miners"], c["users"], c["relays"], c["fb_seeds"]) == (7, 3, 1, 1, 1)
+    assert c["sim_hours"] == 2.0
+
+
+def test_config_counts_falls_back_to_the_port_without_a_generator(tmp_path):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("general:\n  stop_time: 1h\nagents:\n  a: {hashrate: 1}\n  user-1: {}\n")
+    want = config_counts(str(cfg), generator=None)
+    assert config_counts(str(cfg), generator=str(tmp_path / "no-such-binary")) == want
+    broken = tmp_path / "old-generator"
+    broken.write_text("#!/bin/sh\necho \"error: unexpected argument '--summary'\" >&2\nexit 2\n")
+    broken.chmod(0o755)
+    assert config_counts(str(cfg), generator=str(broken)) == want
+
+
+def test_config_counts_uses_the_generator_when_it_answers(tmp_path):
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("general:\n  stop_time: 1h\nagents: {}\n")
+    fake = tmp_path / "generator"
+    fake.write_text("#!/bin/sh\necho 'some log line'\necho '107 5 90 10 6 8 6h'\n")
+    fake.chmod(0o755)
+    assert config_counts(str(cfg), generator=str(fake)) == {
+        "total": 107, "miners": 5, "users": 90, "relays": 10, "fb_seeds": 6,
+        "parallelism": 8, "sim_hours": 6.0,
+    }
+
+
+_REPO = Path(__file__).resolve().parent.parent
+_GENERATOR = _REPO / "target" / "release" / "monerosim"
+_SHIPPED = [
+    "test_configs/quickstart.yaml", "test_configs/refactor_gate.yaml",
+    "test_configs/selfish_micro.yaml", "test_configs/par100_6h.yaml",
+    "test_configs/native_micro.yaml", "test_configs/hf_smoke_5m2u.yaml",
+    "test_configs/hashrate_join_300.yaml", "test_configs/1k_mainnet.yaml",
+    "studies/sop/configs/selfish_micro_sop.yaml",
+]
+
+
+@pytest.mark.parametrize("rel", _SHIPPED)
+def test_config_counts_port_agrees_with_the_generator_on_shipped_configs(rel):
+    import subprocess
+    cfg = _REPO / rel
+    if not cfg.is_file():
+        pytest.skip(f"{rel} is not in this checkout")
+    if not _GENERATOR.is_file():
+        pytest.skip("no target/release/monerosim (cargo build --release)")
+    r = subprocess.run([str(_GENERATOR), "--config", str(cfg), "--summary"],
+                       capture_output=True, text=True)
+    if r.returncode != 0 and "unexpected argument" in r.stderr:
+        pytest.skip("target/release/monerosim predates --summary")
+    assert r.returncode == 0, r.stderr
+    from_generator = config_counts(str(cfg), generator=str(_GENERATOR))
+    assert from_generator["total"] == int(r.stdout.split()[0])
+    assert config_counts(str(cfg), generator=None) == from_generator
 
 
 def _archive(base, name, *, hours="2h", complete=True, host_kb=1024):
@@ -393,7 +465,7 @@ def test_live_runs_tsv(tmp_path, capsys, monkeypatch):
     (run / "big.bin").write_bytes(b"x" * 1024 * 1024)
     (run / ".owner_pid").write_text("4242")
     (run / "input_config.yaml").write_text(
-        "general:\n  stop_time: 2h\n  parallelism: 2\n  fallback_seeds: \"off\"\nagents:\n  miner-001: {}\n"
+        "general:\n  stop_time: 2h\n  parallelism: 2\n  fallback_seeds: \"off\"\nagents:\n  miner-001: {hashrate: 100}\n"
     )
     ns = tmp_root / "monerosim-20260904_120000_a"
     (ns / "monero-miner-001").mkdir(parents=True)
@@ -426,7 +498,7 @@ def _scratch_live_run(tmp_path, env_lines):
     (run / ".owner_pid").write_text("4242")
     (run / "shadow_output" / "run_env.sh").write_text(env_lines)
     (run / "input_config.yaml").write_text(
-        "general:\n  stop_time: 2h\n  parallelism: 2\n  fallback_seeds: \"off\"\nagents:\n  miner-001: {}\n"
+        "general:\n  stop_time: 2h\n  parallelism: 2\n  fallback_seeds: \"off\"\nagents:\n  miner-001: {hashrate: 100}\n"
     )
     return base, proc
 
