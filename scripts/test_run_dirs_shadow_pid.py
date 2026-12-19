@@ -91,3 +91,39 @@ def test_list_live_runs_still_excludes_the_callers_own_run(tmp_path, proc):
     (tmp_path / "tmp").mkdir()
     _run(base, "20260101_000000_me", owner="600 4000", shadow="700 5000")
     assert list_live_runs(base, tmp_root=tmp_path / "tmp", exclude_pid=600, proc_root=proc) == []
+
+
+# A malformed or empty pid file must read the same in bash (run_dir_lib.sh,
+# pid_file_is_live) and here. Real /proc, this test process as the pid.
+_MALFORMED = [
+    ("", False),                 # empty (disk full at launch)
+    ("\n", False),
+    ("{pid}", True),             # legacy one-token file: existence only
+    ("{pid} {start}", True),
+    ("{pid} 1", False),          # another start time
+    ("{pid} x", True),           # malformed start: existence only
+    ("x {start}", False),        # malformed pid
+    ("{pid} {start} extra", True),
+    ("{pid} 1 extra", False),    # a third token does not hide the start time
+    ("{pid}\n1\n", False),       # nor does a newline
+]
+
+
+@pytest.mark.parametrize("template,live", _MALFORMED)
+def test_malformed_pid_file_reads_the_same_in_bash_and_python(tmp_path, template, live):
+    import os
+    import subprocess
+    from pathlib import Path
+
+    from scripts.run_dirs import proc_start_time
+
+    pid = os.getpid()
+    d = tmp_path / "20260101_000000_a"
+    d.mkdir()
+    (d / ".shadow_pid").write_text(template.format(pid=pid, start=proc_start_time(pid)))
+    lib = Path(__file__).resolve().parent / "run_dir_lib.sh"
+    bash = subprocess.run(
+        ["bash", "-c", 'source "$1"; pid_file_is_live "$2"', "_", str(lib), str(d / ".shadow_pid")]
+    ).returncode == 0
+    assert (live_pid(d) is not None) == live
+    assert bash == live

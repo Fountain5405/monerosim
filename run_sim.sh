@@ -2988,6 +2988,16 @@ finish_run() {
         log_err "--finish: no .shadow_pid in $dir: the run never started Shadow, was already finished, or was started by a run_sim.sh from before --finish existed."
         exit 1
     fi
+    # "<pid> <starttime>" or nothing: with one token missing or malformed
+    # (a full disk at launch leaves the file empty) there is no telling
+    # whether that Shadow still runs, and archiving under a live Shadow
+    # deletes its daemons' files.
+    if ! [[ "$(cat "$dir/.shadow_pid" 2>/dev/null)" =~ ^[0-9]+\ [0-9]+$ ]]; then
+        log_err "--finish: $dir/.shadow_pid is empty or malformed (expected '<pid> <starttime>'):"
+        log_err "  cannot tell whether this run's Shadow is still running, so nothing was archived."
+        log_err "  Once you are sure it has exited (./scripts/check_sim.sh $dir), write '0 0' into that file and run --finish again."
+        exit 1
+    fi
     # shellcheck source=/dev/null
     [[ -f "$env_file" ]] && source "$env_file"
     if [[ -z "${MONEROSIM_START_TIME:-}" || -z "${MONEROSIM_RUN_ID:-}" ]]; then

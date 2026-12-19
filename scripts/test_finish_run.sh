@@ -77,6 +77,15 @@ touch "$RUN/summary.txt"
 refuses "already archived" 1 "already archived" --finish "$RUN"
 rm "$RUN/summary.txt"; rm "$RUN/.shadow_pid"
 refuses "no .shadow_pid" 1 "no .shadow_pid" --finish "$RUN"
+standin2() { setsid sleep 600 & S2=$!; }; standin2
+: > "$RUN/.shadow_pid"
+refuses "empty .shadow_pid" 1 "empty or malformed" --finish "$RUN"
+echo "$S2" > "$RUN/.shadow_pid"          # one token, and that pid is alive
+refuses "one-token .shadow_pid" 1 "empty or malformed" --finish "$RUN"
+echo "$S2 notanumber" > "$RUN/.shadow_pid"
+refuses "malformed start time" 1 "empty or malformed" --finish "$RUN"
+check "a malformed .shadow_pid archived nothing" [ -f "$NS/monero-miner-001/bitmonero.log" ]
+kill "$S2"; wait "$S2" 2>/dev/null; rm "$RUN/.shadow_pid"
 refuses "not a directory" 2 "not a directory" --finish "$T/archive/nope"
 refuses "--finish without a value" 2 "--finish needs a value" --finish
 check "refusals archived nothing" [ -f "$NS/monero-miner-001/bitmonero.log" ]

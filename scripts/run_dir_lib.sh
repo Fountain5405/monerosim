@@ -69,7 +69,8 @@ write_pid_file() {
 pid_file_is_live() {
     local line pid start
     line=$(cat "$1" 2>/dev/null) || return 1
-    read -r pid start <<< "$line"
+    # First two tokens of the whole file, as run_dirs.py splits it.
+    read -r pid start _ <<< "${line//$'\n'/ }"
     [[ "$pid" =~ ^[0-9]+$ ]] || return 1
     [[ -d "/proc/$pid" ]] || return 1
     [[ -n "$start" ]] || return 0
