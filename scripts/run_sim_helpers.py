@@ -1655,6 +1655,41 @@ def cmd_chain_growth_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def last_history_entry(report_path: str | Path, report: dict) -> dict | None:
+    """The monitor's last completed cycle (its simulation_time, node_data, ...).
+
+    Reports written since AGT-5 carry no history; it is the last line of
+    history.jsonl next to final_report.json. A line cut short by a stop is
+    skipped for the one before it. Older reports embed `historical_data`.
+    """
+    embedded = report.get('historical_data')
+    if embedded:
+        return embedded[-1]
+    path = Path(report_path).with_name('history.jsonl')
+    try:
+        size = path.stat().st_size
+        chunk = 1 << 20
+        with path.open('rb') as f:
+            while True:
+                start = max(0, size - chunk)
+                f.seek(start)
+                lines = f.read().split(b'\n')
+                if start:
+                    lines = lines[1:]  # the first piece is the end of a longer line
+                for line in reversed(lines):
+                    if not line.strip():
+                        continue
+                    try:
+                        return json.loads(line)
+                    except ValueError:
+                        continue
+                if start == 0:
+                    return None
+                chunk *= 4
+    except OSError:
+        return None
+
+
 # ============================================================
 # Helpers: post-run summary text + KEY=VALUE printout
 # ============================================================
@@ -1670,7 +1705,7 @@ def cmd_write_summary_report(args: argparse.Namespace) -> int:
     s = d.get('summary', {})
     ts = d.get('transaction_stats', {})
     sc = s.get('success_criteria', {})
-    hist = d.get('historical_data', [])
+    last_cycle = last_history_entry(args.report, d)
 
     lines: list[str] = []
     lines.append('=' * 60)
@@ -1729,9 +1764,8 @@ def cmd_write_summary_report(args: argparse.Namespace) -> int:
     lines.append('')
 
     # Per-node status from last monitoring cycle
-    if hist:
-        last = hist[-1]
-        node_data = last.get('node_data', {})
+    if last_cycle:
+        node_data = last_cycle.get('node_data', {})
         if node_data:
             lines.append('NODE STATUS (final)')
             lines.append('-' * 40)
@@ -1804,9 +1838,8 @@ def cmd_print_summary_kv(args: argparse.Namespace) -> int:
 
         # Count wallets that received funds (balance > 0) from last monitoring cycle
         wallets_funded = 0
-        hist = d.get('historical_data', [])
-        if hist:
-            last_cycle = hist[-1]
+        last_cycle = last_history_entry(args.report, d)
+        if last_cycle:
             for ndata in last_cycle.get('node_data', {}).values():
                 w = ndata.get('wallet', {})
                 if w and w.get('balance', 0) > 0:

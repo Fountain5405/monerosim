@@ -2277,7 +2277,7 @@ archive_results() {
     local monitor_dir="$SHARED_DIR/monitoring"
     if [[ -d "$monitor_dir" ]]; then
         if cp -r "$monitor_dir" "$ARCHIVE_DIR/monitoring"; then
-            log_ok "Monitoring data archived (final_report.json, historical_data.json)"
+            log_ok "Monitoring data archived (final_report.json, history.jsonl)"
         else
             log_err "Could not copy $monitor_dir to $ARCHIVE_DIR/monitoring"
             failed_steps+=("monitoring copy")

@@ -255,6 +255,60 @@ def test_write_summary_report_roundtrips_through_parse_summary(report_file, tmp_
     assert parsed["per_node_height"] == {"miner-001": 265, "user-001": 272}
 
 
+# AGT-5: the monitor's history moved from final_report.json's `historical_data`
+# to history.jsonl beside it. Both layouts must give the same summary output.
+def _old_and_new_reports(tmp_path, cycles):
+    old_dir, new_dir = tmp_path / "old", tmp_path / "new"
+    old_dir.mkdir(), new_dir.mkdir()
+    base = {k: v for k, v in FINAL_REPORT.items() if k != "historical_data"}
+    (old_dir / "final_report.json").write_text(json.dumps({**base, "historical_data": cycles}))
+    (new_dir / "final_report.json").write_text(json.dumps(base))
+    (new_dir / "history.jsonl").write_text("".join(json.dumps(c) + "\n" for c in cycles))
+    return old_dir / "final_report.json", new_dir / "final_report.json"
+
+
+def _cycles(n):
+    return [{"cycle": i, "node_data": {
+        f"n{j}": {"daemon": {"height": 10 * i, "connections": j, "tx_pool_size": j},
+                  "wallet": {"balance": (j % 2) * 10**12}} for j in range(3)}} for i in range(1, n + 1)]
+
+
+def _both_outputs(report, tmp_path, capsys, tag):
+    _, kv = _run(capsys, ["print-summary-kv", "--report", str(report)])
+    out = tmp_path / f"summary-{tag}.txt"
+    _run(capsys, ["write-summary-report", "--report", str(report), "--out", str(out),
+                  "--run-name", "r", "--wall-time", "1h", "--exit-code", "0"])
+    return kv, out.read_text()
+
+
+def test_summary_readers_give_the_same_output_from_both_history_layouts(tmp_path, capsys):
+    old, new = _old_and_new_reports(tmp_path, _cycles(4))
+    kv_old, txt_old = _both_outputs(old, tmp_path, capsys, "old")
+    kv_new, txt_new = _both_outputs(new, tmp_path, capsys, "new")
+    assert kv_new == kv_old and txt_new == txt_old
+    assert _kv(kv_new)["WALLETS_FUNDED"] == "1"          # n1 of the last cycle
+    assert "n2" in txt_new and "     40" in txt_new      # last cycle's heights (cycle 4)
+
+
+def test_new_layout_reads_the_last_line_even_when_it_is_cut_short_or_huge(tmp_path, capsys):
+    cycles = _cycles(3)
+    cycles[-1]["node_data"]["n0"]["pad"] = "x" * (3 << 20)   # a line longer than the first tail read
+    _, new = _old_and_new_reports(tmp_path, cycles)
+    from scripts.run_sim_helpers import last_history_entry
+    assert last_history_entry(new, {})["cycle"] == 3
+    # a stop mid-write leaves a partial last line: the cycle before it is used
+    with open(new.with_name("history.jsonl"), "a") as f:
+        f.write('{"cycle": 4, "node_da')
+    assert last_history_entry(new, {})["cycle"] == 3
+
+
+def test_no_history_anywhere_still_renders(tmp_path, capsys):
+    p = tmp_path / "final_report.json"
+    p.write_text(json.dumps({k: v for k, v in FINAL_REPORT.items() if k != "historical_data"}))
+    _, out = _run(capsys, ["print-summary-kv", "--report", str(p)])
+    assert _kv(out)["WALLETS_FUNDED"] == "0" and _kv(out)["NODES"] == "12"
+
+
 # ---------------------------------------------------------------------------
 # stop-time parsing, config_counts, completeness-gated disk learner
 # ---------------------------------------------------------------------------
