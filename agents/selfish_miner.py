@@ -1189,10 +1189,6 @@ class SelfishMinerAgent(AutonomousMinerAgent):
 def main():
     parser = SelfishMinerAgent.create_argument_parser("Selfish-mining attacker agent")
     args = parser.parse_args()
-    logging.basicConfig(
-        level=getattr(logging, args.log_level),
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    )
     agent = SelfishMinerAgent(
         agent_id=args.id,
         shared_dir=args.shared_dir,

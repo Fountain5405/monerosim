@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
-from .base_agent import BaseAgent, DEFAULT_SHARED_DIR
+from .base_agent import BaseAgent, DEFAULT_SHARED_DIR, configure_root_logging
 from .file_locking import acquire_flock, release_flock
 
 try:
@@ -246,7 +246,9 @@ class MoneroDNSServer:
 
     def _setup_logging(self, log_level: str) -> logging.Logger:
         """Setup logging for the DNS server."""
+        configure_root_logging(log_level)
         logger = logging.getLogger(f"DNSServer[{self.agent_id}]")
+        logger.propagate = False  # one line per record (see configure_root_logging)
 
         if not logger.handlers:
             level = getattr(logging, log_level.upper(), logging.INFO)
@@ -317,11 +319,6 @@ class MoneroDNSServer:
 
 def main():
     """Main entry point for the DNS server agent."""
-    logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-    )
-
     parser = argparse.ArgumentParser(
         description="DNS Server for Monerosim Shadow Simulation"
     )

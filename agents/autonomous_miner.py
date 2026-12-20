@@ -818,12 +818,6 @@ def main():
     
     args = parser.parse_args()
     
-    # Set logging level
-    logging.basicConfig(
-        level=getattr(logging, args.log_level),
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-    )
-    
     # Create and run agent
     agent = AutonomousMinerAgent(
         agent_id=args.id,

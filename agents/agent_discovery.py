@@ -48,26 +48,9 @@ class AgentDiscovery:
             raise AgentDiscoveryError(f"Failed to create shared state directory: {e}")
     
     def _setup_logger(self) -> logging.Logger:
-        logger = logging.getLogger("AgentDiscovery")
-        
-        # Set default level if not already configured
-        if not logger.handlers:
-            logger.setLevel(logging.DEBUG)
-            
-            # Create console handler
-            console_handler = logging.StreamHandler()
-            console_handler.setLevel(logging.DEBUG)
-            
-            # Create formatter
-            formatter = logging.Formatter(
-                '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-            )
-            console_handler.setFormatter(formatter)
-            
-            # Add handler to logger
-            logger.addHandler(console_handler)
-        
-        return logger
+        # No handler of its own: the records go through the root handler that
+        # BaseAgent installs (configure_root_logging), once and at --log-level.
+        return logging.getLogger("AgentDiscovery")
     
     def _is_cache_valid(self, cache_name: str) -> bool:
         cache = self._caches.get(cache_name)
@@ -147,6 +130,7 @@ class AgentDiscovery:
 
 if __name__ == "__main__":
     # Example usage
+    logging.basicConfig(level=logging.DEBUG)
     try:
         discovery = AgentDiscovery()
         registry = discovery.get_agent_registry()

@@ -238,10 +238,6 @@ class SelfishBridgeAgent(BaseAgent):
 def main():
     parser = SelfishBridgeAgent.create_argument_parser("Selfish-mining bridge node")
     args = parser.parse_args()
-    logging.basicConfig(
-        level=getattr(logging, args.log_level),
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    )
     agent = SelfishBridgeAgent(
         agent_id=args.id,
         shared_dir=args.shared_dir,

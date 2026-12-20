@@ -32,6 +32,19 @@ MONERO_WALLET_RPC_PORT = 18082
 SHADOW_EPOCH = 946684800  # 2000-01-01T00:00:00 UTC
 
 
+def configure_root_logging(log_level: str = "INFO") -> None:
+    """Root handler for module-level loggers (MoneroRPC, AgentDiscovery, ...).
+
+    Per-agent loggers do not propagate here, so each record prints once. The
+    root level follows --log-level (never forced to DEBUG) and urllib3, which
+    logs a DEBUG line per HTTP request, stays at WARNING unless the level is
+    DEBUG. A no-op for the handler if the root already has one.
+    """
+    level = getattr(logging, str(log_level).upper(), logging.INFO)
+    logging.basicConfig(level=level, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+    logging.getLogger("urllib3").setLevel(logging.DEBUG if level == logging.DEBUG else logging.WARNING)
+
+
 def retry_with_backoff(fn, *, max_retries: int = 3, initial_delay: float = 1.0,
                        backoff_factor: float = 2.0, logger: Optional[logging.Logger] = None):
     """Call *fn* with exponential-backoff retries.
@@ -184,19 +197,23 @@ class BaseAgent(ABC):
             self._is_miner = False
             
     def _setup_logging(self) -> logging.Logger:
-        """Set up agent-specific logging"""
+        """Set up agent-specific logging (one line per record, level from --log-level)"""
+        configure_root_logging(self.log_level)
         logger = logging.getLogger(f"{self.__class__.__name__}[{self.agent_id}]")
         level = getattr(logging, self.log_level.upper(), logging.INFO)
         logger.setLevel(level)
-        
-        # Console handler with formatting
+        # The root handler (module loggers) must not print this record a second time.
+        logger.propagate = False
+
+        # Console handler with formatting; replace any from an earlier agent
+        # of the same name so a record is never printed twice.
         handler = logging.StreamHandler(sys.stdout)
         formatter = logging.Formatter(
             f'%(asctime)s - {self.agent_id} - %(name)s - %(levelname)s - %(message)s'
         )
         handler.setFormatter(formatter)
-        logger.addHandler(handler)
-        
+        logger.handlers[:] = [handler]
+
         return logger
         
     def _signal_handler(self, signum, frame):

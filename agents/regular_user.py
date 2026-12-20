@@ -588,9 +588,6 @@ def main():
     # Add any agent-specific arguments here if needed
     args = parser.parse_args()
     
-    # Set logging level
-    logging.basicConfig(level=getattr(logging, args.log_level))
-    
     # Create and run agent
     agent = RegularUserAgent(
         agent_id=args.id,

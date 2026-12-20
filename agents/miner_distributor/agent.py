@@ -1252,7 +1252,7 @@ class MinerDistributorAgent(BaseAgent):
                     'do_not_relay': False
                 }
 
-                self.logger.debug(f"Batch transaction parameters: {json.dumps(tx_params, indent=2)}")
+                self.logger.debug(f"Batch transaction: {num_recipients} recipients, {num_outputs} outputs, {total_amount} XMR total, priority {self.transaction_priority}")
                 self.logger.info(f"Preparing batch transaction: {num_recipients} recipients x {num_outputs_per_recipient} outputs x {per_output_amount} XMR = {total_amount} XMR total")
 
                 # Send transaction using transfer_split to automatically handle large transactions
@@ -1479,10 +1479,6 @@ class MinerDistributorAgent(BaseAgent):
 
 def main():
     """Main entry point for miner distributor agent"""
-    logging.basicConfig(
-        level=logging.INFO,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-    )
 
     parser = BaseAgent.create_argument_parser("Miner Distributor Agent for Monerosim")
 
