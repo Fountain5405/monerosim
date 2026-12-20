@@ -29,6 +29,7 @@ from agents.eclipse_injector import InjectorConfig, RegistryCache, serve_ports, 
 def main():
     from agents.base_agent import BaseAgent
     from agents.agent_discovery import AgentDiscovery
+    from agents.shared_utils import make_deterministic_seed
 
     parser = BaseAgent.create_argument_parser("Monero multi-port fake peer")
     parser.add_argument("--port_base", "--port-base", dest="port_base", type=int, default=18080)
@@ -44,6 +45,7 @@ def main():
 
     class FakePeerAgent(BaseAgent):
         def _setup_agent(self):
+            self._rng = random.Random(make_deterministic_seed(self.agent_id))
             self._discovery = AgentDiscovery(str(self.shared_dir) if self.shared_dir else None)
             self._registry = RegistryCache(self._discovery)
             self._rec_lock = threading.Lock()
@@ -53,12 +55,13 @@ def main():
             self._rec_ts = 0.0
             self._cfg = InjectorConfig(
                 network_id=L.NETWORK_ID_MAINNET,
-                peer_id=random.getrandbits(64),
+                peer_id=self._rng.getrandbits(64),
                 my_port=args.port_base,
                 records_fn=self._fleet_records,
                 height=1, cumdiff=1,            # lagging-same-chain: behind, not bogus-ahead
                 max_records=args.max_records,
                 logger=self.logger,
+                rng=self._rng,
             )
             # One Levin responder thread for all ports (port-diversity) -- no
             # thread per connection (see serve_ports).
@@ -149,7 +152,7 @@ def main():
             if args.dial_sample == 0:
                 targets = []  # pure listener: injectors handle N-I (scale)
             elif args.dial_sample > 0 and len(targets) > args.dial_sample:
-                targets = random.sample(targets, args.dial_sample)
+                targets = self._rng.sample(targets, args.dial_sample)
             dialed = 0
             for ip in targets:
                 # dial on our base port; the target will whitelist us and dial back

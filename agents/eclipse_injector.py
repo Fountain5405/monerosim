@@ -27,7 +27,11 @@ class InjectorConfig:
     def __init__(self, network_id, peer_id, my_port, records_fn,
                  height=1, cumdiff=1, top_id=b"\x00" * 32, top_version=1,
                  max_records=250, logger=None, ping_peer_id=None,
-                 support_flags=1):
+                 support_flags=1, rng=None):
+        # rng: source for record sampling and per-record peer ids. Agents pass a
+        # seeded random.Random; None keeps the global `random` module (which
+        # spy_refresh seeds itself).
+        self.rng = rng if rng is not None else random
         self.network_id = network_id
         self.peer_id = peer_id
         self.my_port = my_port
@@ -61,9 +65,9 @@ def _peerlist_arr(cfg):
     recs = cfg.records_fn() or []
     # random.sample, not shuffle-in-place: records_fn may hand back a shared
     # cached list. Same distribution as the old shuffle + truncate.
-    recs = random.sample(recs, min(len(recs), cfg.max_records))
+    recs = cfg.rng.sample(recs, min(len(recs), cfg.max_records))
     now = int(time.time())
-    entries = [L.peerlist_entry(ip, port, peer_id=random.getrandbits(64),
+    entries = [L.peerlist_entry(ip, port, peer_id=cfg.rng.getrandbits(64),
                                 last_seen=now) for ip, port in recs]
     return ("arr_obj", entries)
 
@@ -323,6 +327,7 @@ def dial_and_handshake(target_ip, target_port, cfg, timeout=15):
 def main():
     from agents.base_agent import BaseAgent
     from agents.agent_discovery import AgentDiscovery
+    from agents.shared_utils import make_deterministic_seed
 
     parser = BaseAgent.create_argument_parser("Monero peer-record injector")
     parser.add_argument("--listen_port", "--listen-port", dest="listen_port",
@@ -335,6 +340,7 @@ def main():
 
     class InjectorAgent(BaseAgent):
         def _setup_agent(self):
+            self._rng = random.Random(make_deterministic_seed(self.agent_id))
             self._discovery = AgentDiscovery(str(self.shared_dir) if self.shared_dir else None)
             # script agents don't receive --rpc-host, so bind all interfaces so
             # other nodes can dial us on our Shadow IP:18080.
@@ -344,10 +350,11 @@ def main():
             self._stop = threading.Event()
             self._cfg = InjectorConfig(
                 network_id=L.NETWORK_ID_MAINNET,
-                peer_id=random.getrandbits(64),
+                peer_id=self._rng.getrandbits(64),
                 my_port=self._listen_port,
                 records_fn=self._attacker_records,
                 logger=self.logger,
+                rng=self._rng,
             )
             t = threading.Thread(target=serve_forever,
                                  args=(self._listen_ip, self._listen_port, self._cfg, self._stop),
@@ -369,11 +376,11 @@ def main():
                         recs.append((ip, self._listen_port))
             # trash: random public-ish IPs across many distinct /24s
             for _ in range(max(0, args.trash_count)):
-                recs.append(("%d.%d.%d.%d" % (random.randint(11, 223),
-                                              random.randint(0, 255),
-                                              random.randint(0, 255),
-                                              random.randint(2, 254)),
-                             random.randint(1025, 65000)))
+                recs.append(("%d.%d.%d.%d" % (self._rng.randint(11, 223),
+                                              self._rng.randint(0, 255),
+                                              self._rng.randint(0, 255),
+                                              self._rng.randint(2, 254)),
+                             self._rng.randint(1025, 65000)))
             return recs
 
         def _reachable_nodes(self):

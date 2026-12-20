@@ -58,16 +58,16 @@ def ip_from_le_u32(v):
     return ".".join(str((v >> (8 * i)) & 0xFF) for i in range(4))
 
 
-def mix_records(fleet, honest, n, fleet_share):
+def mix_records(fleet, honest, n, fleet_share, rng=random):
     """Build the served peer list: `fleet_share` of n from the front-end fleet,
     the rest from the backend's honest white list, shuffled together."""
     n_fleet = int(round(n * fleet_share))
     fleet = list(fleet)
     honest = list(honest)
-    random.shuffle(fleet)
-    random.shuffle(honest)
+    rng.shuffle(fleet)
+    rng.shuffle(honest)
     recs = fleet[:n_fleet] + honest[: n - n_fleet]
-    random.shuffle(recs)
+    rng.shuffle(recs)
     return recs[:n]
 
 
@@ -153,6 +153,7 @@ def _rpc(ip, port, method, params=None, timeout=5):
 def main():
     from agents.base_agent import BaseAgent
     from agents.agent_discovery import AgentDiscovery
+    from agents.shared_utils import make_deterministic_seed
 
     parser = BaseAgent.create_argument_parser("Monero proxy spy front-end")
     parser.add_argument("--port_base", "--port-base", dest="port_base", type=int, default=18080)
@@ -163,6 +164,7 @@ def main():
 
     class SpyProxyAgent(BaseAgent):
         def _setup_agent(self):
+            self._rng = random.Random(make_deterministic_seed(self.agent_id))
             a = getattr(self, "attributes", {}) or {}
             self._discovery = AgentDiscovery(
                 str(self.shared_dir) if self.shared_dir else None)
@@ -178,8 +180,8 @@ def main():
             self._oversized = int(a.get("oversized_peerlist", "0"))  # 0 = stock 250
             self._fleet_share = float(a.get("fleet_share", "0.5"))
 
-            handshake_id = random.getrandbits(64)
-            ping_id = random.getrandbits(64) if self._peer_id_mismatch else None
+            handshake_id = self._rng.getrandbits(64)
+            ping_id = self._rng.getrandbits(64) if self._peer_id_mismatch else None
             max_records = self._oversized if self._oversized > 250 else 250
 
             # Chain state, refreshed from the backend by the poll thread. Start at
@@ -200,6 +202,7 @@ def main():
                 logger=self.logger,
                 ping_peer_id=ping_id,
                 support_flags=self._support_flags,
+                rng=self._rng,
             )
             self._resolve_backends()
             self._poll_backend()  # prime chain state + honest peers before serving
@@ -279,7 +282,7 @@ def main():
         def _records(self):
             fleet = [(ip, p) for ip in self._fleet for p in self._ports]
             return mix_records(fleet, self._honest_peers,
-                               self._cfg.max_records, self._fleet_share)
+                               self._cfg.max_records, self._fleet_share, self._rng)
 
         # ---- hold a few outbound connections to honest reachable nodes ----
         def _dial_loop(self):
@@ -287,7 +290,7 @@ def main():
                 held_now = self._holds.held()
                 targets = [t for t in self._honest_peers
                            if t[0] not in self._fleet and tuple(t) not in held_now]
-                random.shuffle(targets)
+                self._rng.shuffle(targets)
                 need = self._holds.deficit(args.dial_budget)
                 for ip, port in targets[:need]:
                     if self._stop.is_set():
