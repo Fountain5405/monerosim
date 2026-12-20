@@ -11,6 +11,7 @@ import os
 import random
 import time
 import fcntl
+import hashlib
 import logging
 from pathlib import Path
 from typing import Dict, List, Any, Optional
@@ -44,7 +45,6 @@ class PublicNodeDiscovery:
         """
         self.shared_dir = shared_dir
         self.logger = logging.getLogger(f"PublicNodeDiscovery")
-        self._round_robin_index = 0
         self._cache: Optional[List[Dict[str, Any]]] = None
         self._cache_time: float = 0
         self._cache_ttl: int = 5  # seconds
@@ -93,7 +93,8 @@ class PublicNodeDiscovery:
     def select_daemon(
         self,
         strategy: DaemonSelectionStrategy = DaemonSelectionStrategy.RANDOM,
-        exclude_ids: Optional[List[str]] = None
+        exclude_ids: Optional[List[str]] = None,
+        agent_id: Optional[str] = None
     ) -> Optional[str]:
         """
         Select a daemon address based on the specified strategy.
@@ -101,6 +102,7 @@ class PublicNodeDiscovery:
         Args:
             strategy: The selection strategy to use
             exclude_ids: List of agent IDs to exclude from selection
+            agent_id: The selecting agent's ID; required for ROUND_ROBIN
 
         Returns:
             Daemon address in "ip:port" format, or None if no nodes available
@@ -124,8 +126,15 @@ class PublicNodeDiscovery:
             selected_node = nodes[0]
 
         elif strategy == DaemonSelectionStrategy.ROUND_ROBIN:
-            selected_node = nodes[self._round_robin_index % len(nodes)]
-            self._round_robin_index += 1
+            # Each wallet-only agent builds its own PublicNodeDiscovery in its
+            # own process, so a counter would always be 0. Hash the agent id
+            # over a stably ordered list instead: one fixed node per agent,
+            # spread across agents.
+            if agent_id is None:
+                raise ValueError("ROUND_ROBIN selection needs agent_id")
+            nodes = sorted(nodes, key=lambda n: n["agent_id"])
+            idx = int(hashlib.sha256(agent_id.encode()).hexdigest(), 16) % len(nodes)
+            selected_node = nodes[idx]
 
         if selected_node:
             address = f"{selected_node['ip_addr']}:{selected_node['rpc_port']}"

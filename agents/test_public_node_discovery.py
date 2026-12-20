@@ -27,10 +27,9 @@ def _write_public_nodes(shared_dir, nodes):
 # ---------------------------------------------------------------------------
 
 def test_constructor_does_not_raise(shared_dir):
-    """Constructor stores shared_dir and primes the round-robin counter."""
+    """Constructor stores shared_dir and keeps an empty cache."""
     discovery = PublicNodeDiscovery(shared_dir=shared_dir)
     assert discovery.shared_dir == shared_dir
-    assert discovery._round_robin_index == 0
     assert discovery._cache is None
 
 
@@ -136,25 +135,33 @@ def test_select_daemon_first_strategy(shared_dir):
     assert discovery.select_daemon(DaemonSelectionStrategy.FIRST) == "10.0.0.1:18081"
 
 
-def test_select_daemon_round_robin_rotates(shared_dir):
-    """ROUND_ROBIN cycles through nodes deterministically."""
+def test_select_daemon_round_robin_spreads_agents_and_is_stable(shared_dir):
+    """ROUND_ROBIN hashes the agent id: each wallet-only agent builds its own
+    PublicNodeDiscovery, so the same id must always get the same node, and
+    many ids must spread over all nodes (AGT-9: was always node 0)."""
+    _write_public_nodes(shared_dir, [
+        {"agent_id": f"n{i}", "ip_addr": f"10.0.0.{i}", "rpc_port": 18081,
+         "status": "available"} for i in (3, 1, 4, 2)   # registry order is not the sort order
+    ])
+    rr = DaemonSelectionStrategy.ROUND_ROBIN
+    picks = {}
+    for k in range(40):
+        aid = f"user{k:03d}"
+        addr = PublicNodeDiscovery(shared_dir=shared_dir).select_daemon(rr, agent_id=aid)
+        again = PublicNodeDiscovery(shared_dir=shared_dir).select_daemon(rr, agent_id=aid)
+        assert addr == again
+        picks[aid] = addr
+    assert set(picks.values()) == {f"10.0.0.{i}:18081" for i in (1, 2, 3, 4)}
+
+
+def test_select_daemon_round_robin_requires_agent_id(shared_dir):
     _write_public_nodes(shared_dir, [
         {"agent_id": "n1", "ip_addr": "10.0.0.1", "rpc_port": 18081,
          "status": "available"},
-        {"agent_id": "n2", "ip_addr": "10.0.0.2", "rpc_port": 18081,
-         "status": "available"},
-        {"agent_id": "n3", "ip_addr": "10.0.0.3", "rpc_port": 18081,
-         "status": "available"},
     ])
     discovery = PublicNodeDiscovery(shared_dir=shared_dir)
-    picks = [discovery.select_daemon(DaemonSelectionStrategy.ROUND_ROBIN)
-             for _ in range(7)]
-    # 7 picks across 3 nodes wrap exactly: idx 0,1,2,0,1,2,0.
-    assert picks == [
-        "10.0.0.1:18081", "10.0.0.2:18081", "10.0.0.3:18081",
-        "10.0.0.1:18081", "10.0.0.2:18081", "10.0.0.3:18081",
-        "10.0.0.1:18081",
-    ]
+    with pytest.raises(ValueError):
+        discovery.select_daemon(DaemonSelectionStrategy.ROUND_ROBIN)
 
 
 def test_select_daemon_returns_none_when_no_nodes(shared_dir):

@@ -531,7 +531,8 @@ class BaseAgent(ABC):
 
             daemon_address = discovery.select_daemon(
                 strategy=strategy,
-                exclude_ids=[self.agent_id]  # Don't select ourselves
+                exclude_ids=[self.agent_id],  # Don't select ourselves
+                agent_id=self.agent_id
             )
 
             if not daemon_address:
