@@ -23,6 +23,15 @@ from ..constants import (
 )
 from ..monero_rpc import WalletRPC
 from ..shared_utils import is_valid_monero_address, make_deterministic_seed, xmr_to_atomic, atomic_to_xmr
+from ..transfer_outcome import (
+    covered_addresses,
+    is_transport_timeout,
+    load_recorded_hashes,
+    reconcile_transfers,
+    record_not_sent,
+    record_reconciled,
+    record_unknown,
+)
 
 from .config import parse_time_duration
 from .discovery import query_miner_wallet_address
@@ -100,10 +109,23 @@ class MinerDistributorAgent(BaseAgent):
         self._last_funding_cycle_time = 0  # Last time we ran a funding cycle
         self.md_funding_cycle_interval = 300  # Run funding cycle every 5 minutes (configurable)
 
+        # Transfers whose client call timed out and whose outcome the wallet
+        # has not yet told us (AGT-2). Nothing is sent while any are open.
+        self._unresolved: List[Dict[str, Any]] = []
+        self._MAX_RESOLVE_TRIES = 10
+        # Set by _send_batch_transaction when the last send timed out, so the
+        # caller stops (no failover re-send) instead of trying another miner.
+        self._timed_out_last_send = False
+
     def _setup_agent(self):
         """Initialize the miner distributor agent"""
         # Parse configuration attributes
         self._parse_configuration()
+        self.logger.info(
+            f"Effective funding amounts: {self.md_n_recipients} recipients x "
+            f"{self.md_out_per_tx} outputs x {self.md_output_amount} XMR per batch; "
+            f"md_* amounts are sent as given (min/max_transaction_amount do not apply)"
+        )
 
         # Register in agent registry
         self._register_as_miner_distributor_agent()
@@ -423,8 +445,6 @@ class MinerDistributorAgent(BaseAgent):
         miners_with_wallets = [m for m in self.miners if m.get("wallet_address")]
         if not miners_with_wallets:
             self.logger.warning("No miner with wallet address available for initial funding")
-            self.logger.info("Will attempt to fund miners first to create wallet addresses")
-            self._fund_miners_first()
             return None
 
         self.logger.info(f"Found {len(miners_with_wallets)} miners with wallet addresses for initial funding")
@@ -618,6 +638,14 @@ class MinerDistributorAgent(BaseAgent):
                 self.logger.info(f"Batch {batch_idx + 1} completed: {len(funded_ids)} funded")
                 # Persist progress after each successful batch
                 self._write_funding_status(list(funded_recipients), list(failed_recipients), False)
+            elif self._timed_out_last_send:
+                # Outcome of the timed-out send is recorded; do not fail over.
+                # Unfunded recipients stay eligible and are picked up next iteration.
+                for r in batch:
+                    failed_recipients.add(r.get('id'))
+                self._write_funding_status(list(funded_recipients), list(failed_recipients), False)
+                self.logger.info(f"Pausing initial funding after a timed-out transfer: {len(funded_recipients)} funded")
+                return False
             else:
                 if not self._retry_failed_batch(
                     batch_idx,
@@ -731,52 +759,6 @@ class MinerDistributorAgent(BaseAgent):
                 )
             else:
                 self.logger.info("Initial funding phase completed - ALL recipients funded!")
-
-    def _fund_miners_first(self):
-        """
-        Fund miners first to ensure they have wallet addresses before distributing to others.
-        This addresses the bootstrapping issue where miners need to be funded before they can send transactions.
-        """
-        self.logger.info("Starting miner funding to address bootstrapping issue")
-
-        # Find all miners that need funding
-        miners_to_fund = []
-        for miner in self.miners:
-            if not miner.get("wallet_address"):
-                miners_to_fund.append(miner)
-
-        if not miners_to_fund:
-            self.logger.info("All miners already have wallet addresses")
-            return
-
-        self.logger.info(f"Found {len(miners_to_fund)} miners that need funding")
-
-        # For now, we'll use a simple approach: fund each miner with a small amount
-        # In a real implementation, this might involve a special funding mechanism
-        funded_count = 0
-        for miner in miners_to_fund:
-            # Create a temporary recipient entry for the miner
-            miner_recipient = {
-                "id": miner.get("agent_id"),
-                "ip_addr": miner.get("ip_addr"),
-                "wallet_rpc_port": miner.get("wallet_rpc_port"),
-                "attributes": {}
-            }
-
-            # Try to get the miner's wallet address
-            address = self._get_recipient_address(miner_recipient)
-            if address:
-                self.logger.info(f"Miner {miner.get('agent_id')} already has address: {address}")
-                funded_count += 1
-            else:
-                self.logger.warning(f"Could not retrieve wallet address for miner {miner.get('agent_id')}")
-
-        self.logger.info(f"Miner funding completed: {funded_count}/{len(miners_to_fund)} miners have addresses")
-
-        # If we successfully funded some miners, try initial funding again
-        if funded_count > 0:
-            self.logger.info("Re-attempting initial funding after miner funding")
-            self._perform_initial_funding()
 
     def _check_miner_balance(self):
         """
@@ -895,9 +877,6 @@ class MinerDistributorAgent(BaseAgent):
             idx = (start_idx + i) % len(sorted_recipients)
             batch_ids.append(sorted_recipients[idx])
 
-        # Update cycle index for next iteration
-        self._funding_cycle_index = (start_idx + batch_size) % len(sorted_recipients)
-
         self.logger.info(f"Funding cycle: batch of {len(batch_ids)} recipients starting at index {start_idx}")
 
         # Build list of agent objects for the batch
@@ -956,7 +935,18 @@ class MinerDistributorAgent(BaseAgent):
             )
 
             if success:
+                # Advance past the last recipient actually funded (not the whole
+                # batch), so recipients a trimmed batch dropped come first next time.
+                funded_set = set(funded_ids)
+                last = max((i for i, rid in enumerate(batch_ids) if rid in funded_set), default=-1)
+                self._funding_cycle_index = (start_idx + last + 1) % len(sorted_recipients)
                 self.logger.info(f"Funding cycle complete: funded {len(funded_ids)} agents")
+                return
+
+            if self._timed_out_last_send:
+                # Transfer outcome recorded (reconciled / not_sent / unknown);
+                # never re-send the same destinations through another miner.
+                self.logger.warning("Funding cycle: transfer timed out; not failing over to another miner")
                 return
 
             # Failure: mark this miner exhausted for THIS cycle and try
@@ -976,6 +966,14 @@ class MinerDistributorAgent(BaseAgent):
         """Single iteration of Monero distribution behavior"""
         # Re-discover miners each iteration to get updated wallet addresses
         self._discover_miners()
+
+        # Settle timed-out transfers before sending anything new
+        self._resolve_unresolved()
+        if self._unresolved:
+            self.logger.warning(
+                f"{len(self._unresolved)} timed-out transfer(s) still unresolved; not sending"
+            )
+            return 30.0
 
         current_time = time.time()
 
@@ -1003,15 +1001,6 @@ class MinerDistributorAgent(BaseAgent):
         # Fallback: if not time for funding cycle yet, wait
         time_until_next = self.md_funding_cycle_interval - (current_time - self._last_funding_cycle_time)
         return max(30.0, time_until_next)
-
-    def _select_miner(self) -> Optional[Dict[str, Any]]:
-        """
-        Select a miner based on the configured strategy.
-
-        Returns:
-            Selected miner information or None if no suitable miner found
-        """
-        return self._select_miner_excluding(set())
 
     def _select_miner_excluding(self, excluded_miner_ids: set) -> Optional[Dict[str, Any]]:
         """
@@ -1055,14 +1044,14 @@ class MinerDistributorAgent(BaseAgent):
         """Select a miner with the highest balance"""
         return select_miner_by_balance(miners, self.logger)
 
-    def _validate_transaction_params(self, address: str, amount: float, skip_max_check: bool = False) -> bool:
+    def _validate_transaction_params(self, address: str, amount: float, explicit_amount: bool = False) -> bool:
         """
         Validate transaction parameters before sending.
 
         Args:
             address: Recipient wallet address
             amount: Transaction amount in XMR
-            skip_max_check: If True, skip max_transaction_amount validation (used for
+            explicit_amount: If True, skip the min/max_transaction_amount checks (used for
                            batch funding where md_output_amount is explicitly configured)
 
         Returns:
@@ -1078,15 +1067,15 @@ class MinerDistributorAgent(BaseAgent):
             self.logger.error(f"Invalid amount: {amount} (must be positive)")
             return False
 
-        # Check minimum transaction amount
-        if amount < self.min_transaction_amount:
-            self.logger.error(f"Amount {amount} is below minimum {self.min_transaction_amount}")
-            return False
-
-        # Check maximum transaction amount (skip for batch funding with explicit md_output_amount)
-        if not skip_max_check and amount > self.max_transaction_amount:
-            self.logger.error(f"Amount {amount} exceeds maximum {self.max_transaction_amount}")
-            return False
+        # min/max_transaction_amount bound ad-hoc amounts only; batch funding
+        # sends the explicit md_output_amount as given.
+        if not explicit_amount:
+            if amount < self.min_transaction_amount:
+                self.logger.error(f"Amount {amount} is below minimum {self.min_transaction_amount}")
+                return False
+            if amount > self.max_transaction_amount:
+                self.logger.error(f"Amount {amount} exceeds maximum {self.max_transaction_amount}")
+                return False
 
         # Sanity check ceiling
         if amount > MAX_REASONABLE_TX_XMR:
@@ -1227,8 +1216,8 @@ class MinerDistributorAgent(BaseAgent):
 
         # Build destinations: md_out_per_tx outputs for EACH recipient
         for recipient, recipient_address in valid_recipients:
-            # Validate params for this recipient (skip max check since md_output_amount is explicit)
-            if not self._validate_transaction_params(recipient_address, per_output_amount, skip_max_check=True):
+            # Validate params for this recipient (min/max do not apply: md_output_amount is explicit)
+            if not self._validate_transaction_params(recipient_address, per_output_amount, explicit_amount=True):
                 self.logger.warning(f"Invalid params for recipient {recipient.get('id')}, skipping")
                 failed_recipients.append(recipient.get('id'))
                 continue
@@ -1246,8 +1235,11 @@ class MinerDistributorAgent(BaseAgent):
         total_amount = per_output_amount * num_outputs
         per_recipient_total = per_output_amount * num_outputs_per_recipient
 
+        self._timed_out_last_send = False
+
         # Connect to miner's wallet RPC with retries
         for attempt in range(self.max_retries):
+            attempt_started = time.time()
             try:
                 miner_rpc = WalletRPC(host=miner['ip_addr'], port=miner['wallet_rpc_port'])
 
@@ -1312,6 +1304,15 @@ class MinerDistributorAgent(BaseAgent):
                 return True, funded_recipient_ids, failed_recipients
 
             except Exception as e:
+                if is_transport_timeout(e):
+                    # The wallet may have sent it: never retry these destinations
+                    # here or on another miner (AGT-2).
+                    return self._handle_transfer_timeout(
+                        miner, recipients, valid_recipients, failed_recipients,
+                        destinations, attempt_started, per_recipient_total,
+                        num_outputs_per_recipient, per_output_amount, e,
+                    )
+
                 error_msg = str(e).lower()
 
                 # Check for specific error types to determine retry strategy.
@@ -1324,8 +1325,13 @@ class MinerDistributorAgent(BaseAgent):
                     "not enough money" in error_msg
                     or "not enough unlocked money" in error_msg
                     or "insufficient funds" in error_msg
+                    # Cannot succeed on retry (wallet errors "not enough outputs to
+                    # use" / "tx not possible"): fail over at once like low funds.
+                    or "not enough outputs to use" in error_msg
+                    or "tx not possible" in error_msg
+                    or "transaction not possible" in error_msg
                 ):
-                    self.logger.warning(f"Batch transaction attempt {attempt + 1}/{self.max_retries} failed: Insufficient (unlocked) funds in miner wallet")
+                    self.logger.warning(f"Batch transaction attempt {attempt + 1}/{self.max_retries} failed: Insufficient funds or outputs in miner wallet")
                     # Don't retry insufficient funds - caller should try different miner
                     return False, [], [r.get('id') for r in recipients]
 
@@ -1354,6 +1360,92 @@ class MinerDistributorAgent(BaseAgent):
 
         # Should not reach here, but return failure if we do
         return False, [], [r.get('id') for r in recipients]
+
+    def _handle_transfer_timeout(self, miner, recipients, valid_recipients, failed_recipients,
+                                 destinations, started, per_recipient_total,
+                                 num_outputs_per_recipient, per_output_amount, exc):
+        """A transfer call timed out: record it as unknown, then ask the wallet once.
+
+        Reconciling immediately is correct because wallet-rpc serves one request at
+        a time: its get_transfers reply comes after the transfer finished. If that
+        also fails the attempt stays in self._unresolved and is retried at the top
+        of each iteration; sending is paused meanwhile. Returns the
+        _send_batch_transaction tuple and sets _timed_out_last_send so callers do
+        not fail over.
+        """
+        self._timed_out_last_send = True
+        all_ids = [r.get('id') for r in recipients]
+        seen = set()
+        recipients_meta, addr_by_id = [], {}
+        for recipient, address in valid_recipients:
+            rid = recipient.get('id')
+            if rid in seen or rid in failed_recipients:
+                continue
+            seen.add(rid)
+            addr_by_id[rid] = address
+            recipients_meta.append({'id': rid, 'amount': per_recipient_total,
+                                    'num_outputs': num_outputs_per_recipient,
+                                    'amount_per_output': per_output_amount})
+        self.logger.warning(
+            f"Transfer from {miner.get('agent_id')} timed out ({exc}); outcome unknown, "
+            f"not retrying these destinations"
+        )
+        record_unknown(self, miner.get('agent_id'), recipients_meta, destinations, started)
+        attempt = {'miner': miner, 'destinations': destinations, 'since': started,
+                   'recipients_meta': recipients_meta, 'addr_by_id': addr_by_id, 'tries': 0}
+        funded = self._reconcile_attempt(attempt)
+        if funded is None:
+            self._unresolved.append(attempt)
+            return False, [], all_ids
+        if funded:
+            return True, funded, failed_recipients
+        return False, [], all_ids
+
+    def _reconcile_attempt(self, attempt) -> Optional[List[str]]:
+        """Ask the miner's wallet what became of a timed-out attempt.
+
+        Returns None if the wallet could not answer, else the ids of recipients
+        now known funded (empty if nothing was sent). Writes the reconciled or
+        not_sent ledger entry when the wallet answers.
+        """
+        miner = attempt['miner']
+        wallet = WalletRPC(host=miner['ip_addr'], port=miner['wallet_rpc_port'])
+        found = reconcile_transfers(
+            wallet, attempt['destinations'], attempt['since'],
+            load_recorded_hashes(self.shared_dir, self.agent_id),
+        )
+        if found is None:
+            return None
+        if not found:
+            record_not_sent(self, miner.get('agent_id'), attempt['recipients_meta'])
+            self.logger.info("Timed-out transfer was not sent; recipients are eligible again")
+            return []
+        record_reconciled(self, miner.get('agent_id'), attempt['recipients_meta'],
+                          [t['txid'] for t in found])
+        paid = covered_addresses(found, attempt['destinations'])
+        funded = [rid for rid, addr in attempt['addr_by_id'].items() if addr in paid]
+        self.logger.info(
+            f"Timed-out transfer found on the wallet ({len(found)} tx): {len(funded)} recipients funded"
+        )
+        return funded
+
+    def _resolve_unresolved(self):
+        """Retry reconciling open timed-out attempts; give up after a few tries
+        (the ledger keeps the unknown entry) so a dead wallet cannot stall funding."""
+        for attempt in list(self._unresolved):
+            attempt['tries'] += 1
+            funded = self._reconcile_attempt(attempt)
+            if funded is None and attempt['tries'] < self._MAX_RESOLVE_TRIES:
+                continue
+            self._unresolved.remove(attempt)
+            if funded is None:
+                self.logger.error("Giving up reconciling a timed-out transfer; ledger keeps its 'unknown' entry")
+            elif funded:
+                status = self._read_funding_status()
+                status["funded_recipients"] = sorted(set(status.get("funded_recipients", [])) | set(funded))
+                status["failed_recipients"] = [r for r in status.get("failed_recipients", []) if r not in funded]
+                self._write_funding_status(status["funded_recipients"], status["failed_recipients"],
+                                           bool(status.get("completed")))
 
     def _record_transaction(self, tx_hashes: List[str], sender_id: str,
                             recipients: List[Dict[str, Any]]):
