@@ -508,10 +508,11 @@ RAMDISK_PARENT="/tmp"
 # Record which run a ramdisk belongs to, in a dotfile at its root (the archive
 # and cleanup code only touch $DAEMON_DATA_BASE/monero-*). The next launch's
 # sweep_orphan_ramdisks reads it to tell an archived run's mount from one that
-# still holds the only copy of a run's data. Needs RUN_DIR and RUN_TMP_DIR.
+# still holds the only copy of a run's data. Needs RUN_DIR and RUN_TMP_DIR;
+# stored as absolute paths, since a later launch may run from anywhere.
 write_ramdisk_record() {
     [[ -n "${RAMDISK_PATH:-}" ]] || return 0
-    printf 'run_dir=%s\nrun_tmp_dir=%s\n' "$RUN_DIR" "$RUN_TMP_DIR" \
+    printf 'run_dir=%s\nrun_tmp_dir=%s\n' "$(realpath -m "$RUN_DIR")" "$(realpath -m "$RUN_TMP_DIR")" \
         2>/dev/null > "$RAMDISK_PATH/.monerosim_run" \
         || log_warn "Could not write $RAMDISK_PATH/.monerosim_run; a later launch will not know which run owns this ramdisk"
 }
@@ -521,9 +522,9 @@ write_ramdisk_record() {
 # killed before it wrote anything), or its run was archived (the record names
 # a run dir without .shadow_pid, and the run is not marked .keep). Anything
 # else may hold the only copy of a run's daemon data, so it stays mounted and
-# a warning says what to do.
+# a warning says what to do. A mount of a run still in flight is skipped silently.
 sweep_orphan_ramdisks() {
-    local found=0 kept=0 d rec run_dir run_tmp_dir
+    local found=0 kept=0 d rec run_dir run_tmp_dir mpid
     for d in "$RAMDISK_PARENT"/monerosim_ramdisk_*; do
         [[ -d "$d" ]] || continue
         # Another user's ramdisk: lsof below can't see their processes, so
@@ -542,6 +543,16 @@ sweep_orphan_ramdisks() {
             if [[ -f "$rec" ]]; then
                 run_dir=$(sed -n 's/^run_dir=//p' "$rec" | head -n 1)
                 run_tmp_dir=$(sed -n 's/^run_tmp_dir=//p' "$rec" | head -n 1)
+            fi
+            # A run still being set up (or running) has no open file and no
+            # .shadow_pid yet, but may hold data: its owner's .owner_pid is
+            # live, or, before the record exists, the run_sim.sh whose pid
+            # names the mount is still running.
+            [[ -n "$run_dir" ]] && pid_file_is_live "$run_dir/.owner_pid" && continue
+            mpid=${d##*_}
+            if [[ "$mpid" =~ ^[0-9]+$ && "$mpid" != "$$" ]] \
+                    && grep -qa 'run_sim\.sh' "/proc/$mpid/cmdline" 2>/dev/null; then
+                continue
             fi
             if [[ -z "$(find "$d" -type f ! -path "$rec" -print -quit 2>/dev/null)" ]]; then
                 :   # no data: a run killed before it wrote anything

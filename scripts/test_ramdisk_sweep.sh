@@ -12,8 +12,11 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN_SIM=$(readlink -f "${1:-$SCRIPT_DIR/../run_sim.sh}")
+# shellcheck source=run_dir_lib.sh
+source "$SCRIPT_DIR/run_dir_lib.sh"
 T=$(mktemp -d "${TMPDIR:-/tmp}/sweeptest.XXXX") || { echo "mktemp failed" >&2; exit 1; }
-trap 'rm -rf "${T:?}"' EXIT
+PIDS=()
+trap 'for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; rm -rf "${T:?}"' EXIT
 fails=0
 pass(){ echo "  PASS $*"; }
 fail(){ echo "  FAIL $*"; fails=$((fails+1)); }
@@ -111,7 +114,44 @@ RAMDISK_PATH="$T/no_such_dir"; MSGS=""; write_ramdisk_record
 check "write failure warns and continues" msg "Could not write"
 cleanup_case
 
-echo "== 11. build_and_generate records the run"
+echo "== 11. in-flight runs are left alone (looks archived otherwise)"
+newcase c11; touch "$D/monero-a/data.mdb"; record
+setsid sleep 600 & OW=$!; PIDS+=("$OW")
+write_pid_file "$RD/.owner_pid" "$OW"; sweep
+check "live .owner_pid: not unmounted" [ -z "$UNMOUNTS" ]
+check "live .owner_pid: silent" [ -z "$MSGS" ]
+kill "$OW"; wait "$OW" 2>/dev/null; sweep
+check "owner gone: classified as archived, unmounted" unmounted
+cleanup_case
+
+# a stand-in for a run_sim.sh whose pid names the mount (no record yet)
+bash -c 'exec -a run_sim.sh sleep 600' & RS=$!; PIDS+=("$RS")
+command sleep 0.3
+newcase "$RS"; touch "$D/monero-a/data.mdb"; sweep
+check "live run_sim.sh named by the mount: not unmounted" [ -z "$UNMOUNTS" ]
+check "live run_sim.sh named by the mount: silent" [ -z "$MSGS" ]
+cleanup_case
+kill "$RS"; wait "$RS" 2>/dev/null
+newcase "$RS"; touch "$D/monero-a/data.mdb"; sweep
+check "that pid dead: classified as before (kept, cannot tell)" msg "cannot tell"
+cleanup_case
+bash -c 'exec -a other sleep 600' & OT=$!; PIDS+=("$OT")
+command sleep 0.3
+newcase "$OT"; touch "$D/monero-a/data.mdb"; sweep
+check "live pid that is not run_sim.sh: classified as before" msg "cannot tell"
+cleanup_case; kill "$OT"; wait "$OT" 2>/dev/null
+newcase "$$"; touch "$D/monero-a/data.mdb"; sweep
+check "our own pid in the name: not a reason to skip" msg "cannot tell"
+cleanup_case
+
+echo "== 12. write_ramdisk_record stores absolute paths"
+newcase c12
+RAMDISK_PATH="$D"; ( cd "$T" && RUN_DIR="c12_run" RUN_TMP_DIR="./c12_tmp/../c12_tmp" && write_ramdisk_record )
+check "relative paths resolved" [ "$(cat "$D/.monerosim_run")" = "run_dir=$RD"$'\n'"run_tmp_dir=$TD" ]
+RAMDISK_PATH=""
+cleanup_case
+
+echo "== 13. build_and_generate records the run"
 check "build_and_generate calls write_ramdisk_record" \
     bash -c "$(declare -f fn_body); RUN_SIM='$RUN_SIM'; fn_body build_and_generate | grep -q '^ *write_ramdisk_record\$'"
 
