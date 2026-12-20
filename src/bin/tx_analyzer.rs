@@ -2151,6 +2151,13 @@ fn load_transactions(shared_dir: &PathBuf) -> Result<Vec<Transaction>> {
     let mut skipped = 0;
 
     for value in values {
+        // Timed-out-transfer bookkeeping entries (agents/transfer_outcome.py) are not transactions.
+        if matches!(
+            value.get("status").and_then(|v| v.as_str()),
+            Some("unknown") | Some("not_sent")
+        ) {
+            continue;
+        }
         let sender_id = value
             .get("sender_id")
             .and_then(|v| v.as_str())
@@ -2402,6 +2409,30 @@ mod load_transactions_tests {
 
         let hashes: Vec<&str> = transactions.iter().map(|t| t.tx_hash.as_str()).collect();
         assert_eq!(hashes, vec!["h0", "h1", "h2", "h3"]);
+    }
+
+    /// Timed-out-transfer bookkeeping: `unknown` / `not_sent` entries are not
+    /// transactions; a `reconciled` entry is one.
+    #[test]
+    fn load_transactions_skips_unknown_and_not_sent_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared_dir = dir.path().to_path_buf();
+        let tx_dir = shared_dir.join("transactions");
+        fs::create_dir_all(&tx_dir).unwrap();
+        let a = concat!(
+            r#"{"status":"unknown","tx_hashes":[],"sender_id":"s1","recipients":[{"id":"r1"}],"timestamp":1.0,"writer_id":"a","seq":1}"#,
+            "\n",
+            r#"{"status":"reconciled","tx_hashes":["h1"],"sender_id":"s1","recipients":[{"id":"r1"}],"total_amount":1.0,"timestamp":2.0,"writer_id":"a","seq":2}"#,
+            "\n",
+            r#"{"status":"not_sent","tx_hashes":[],"sender_id":"s1","recipients":[{"id":"r2"}],"timestamp":3.0,"writer_id":"a","seq":3}"#,
+            "\n",
+        );
+        write_file(&tx_dir.join("a.jsonl"), a);
+
+        let transactions = load_transactions(&shared_dir).unwrap();
+
+        let hashes: Vec<&str> = transactions.iter().map(|t| t.tx_hash.as_str()).collect();
+        assert_eq!(hashes, vec!["h1"]);
     }
 
     #[test]

@@ -105,6 +105,9 @@ def summarize_transaction_records(
     for tx in records:
         if not isinstance(tx, dict):
             continue
+        # Timed-out-transfer bookkeeping entries (agents/transfer_outcome.py) are not transactions.
+        if tx.get("status") in ("unknown", "not_sent"):
+            continue
         hashes = tx.get("tx_hashes")
         if not isinstance(hashes, list):
             legacy = tx.get("tx_hash")

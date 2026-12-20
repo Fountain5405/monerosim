@@ -80,7 +80,7 @@ class BaseRPC:
             return result.get("result", {})
             
         except requests.exceptions.RequestException as e:
-            raise RPCError(f"Request failed: {str(e)}")
+            raise RPCError(f"Request failed: {str(e)}") from e
 
     def is_ready(self) -> bool:
         """Check if the RPC service is ready"""

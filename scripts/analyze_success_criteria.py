@@ -209,6 +209,8 @@ def load_created_txs(registry_dir) -> Dict[str, Set[str]]:
         return None
     created = defaultdict(set)
     for r in records:
+        if r.get('status') in ('unknown', 'not_sent'):  # timed-out-transfer bookkeeping, not a tx
+            continue
         hashes = r.get('tx_hashes') or ([r['tx_hash']] if r.get('tx_hash') else [])
         created[r.get('sender_id', 'unknown')].update(hashes)
     return dict(created)
