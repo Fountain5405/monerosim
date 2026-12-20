@@ -58,9 +58,17 @@ change.
 pytest -q    # testpaths (pyproject.toml): agents, scripts, tests, studies, analysis
 ```
 
-~86 assertions across 9 agent modules — parser shape, RPC payloads,
-DNS resolution, registry caching, helpers. `conftest.py` at repo root
-sets the path.
+Covers the agents, scripts, generator-output fixtures and analysis tools:
+parser shape, RPC payloads, DNS resolution, registry caching, helpers.
+`pytest --collect-only -q | tail -1` gives the current count. `conftest.py`
+at repo root sets the path.
+
+Tests marked `slow` are skipped by default; run them with `pytest -m slow`.
+`scripts/test_shell_scripts.py` is one of them: it runs every hermetic
+`scripts/test_*.sh` (fakes on PATH, no Shadow; about 3 minutes in all) and
+picks up new ones automatically. Scripts that need a real simulation, such
+as `test_parallel_runs.sh`, are listed in its `EXCLUDED` table with the
+reason.
 
 ### Tier 2 — Shadow smoke test (pre-release, ~15 min wall)
 
