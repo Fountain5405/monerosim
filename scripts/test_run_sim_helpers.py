@@ -1082,6 +1082,14 @@ def test_summary_prints_failed_agents_and_the_failing_criterion(tmp_path, capsys
     assert _kv(out)["ALL_PASS"] == "no"
 
 
+def test_summary_lists_agents_failed_offline_by_design(tmp_path, capsys):
+    report = _health_report(tmp_path, agents_failed_count=0, agents_failed=[],
+                            agents_failed_offline_by_design=["user-005", "user-012"],
+                            agents_with_failure_events=0, sc={"agents_healthy": True})
+    text = _summary_text(report, tmp_path, capsys)
+    assert "Agents failed offline by design (not counted): user-005, user-012" in text
+
+
 def test_summary_prints_a_passing_agents_healthy(tmp_path, capsys):
     report = _health_report(tmp_path, agents_failed_count=0, agents_failed=[],
                             agents_with_failure_events=1, sc={"agents_healthy": True})

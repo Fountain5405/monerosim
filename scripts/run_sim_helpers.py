@@ -1752,6 +1752,9 @@ def cmd_write_summary_report(args: argparse.Namespace) -> int:
         lines.append(f'  Agents failed:    {s["agents_failed_count"]}'
                      + (f' ({", ".join(failed)})' if failed else ''))
         lines.append(f'  Agents with failure events: {s.get("agents_with_failure_events", 0)}')
+        if s.get("agents_failed_offline_by_design"):
+            lines.append('  Agents failed offline by design (not counted): '
+                         + ", ".join(s["agents_failed_offline_by_design"]))
     if s.get("last_poll_sim_time"):
         lines.append(f'  Figures as of:    {s["last_poll_sim_time"]} sim time '
                      f'(last monitor poll, cycle {s.get("last_poll_cycle", "?")})')

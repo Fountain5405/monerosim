@@ -47,6 +47,12 @@ BLOCK_SETTLE_DEPTH = 1
 # starts in 20261219_141904_refactor_gate: at most 0.002 s). 10 s is 100x that,
 # and a monitor RPC call itself costs about 0.25 s.
 DAEMON_START_GRACE_S = 10.0
+# An agent failure (setup_failed / wallet_lost) counts against "Agents healthy"
+# only if the agent's own daemon was planned up for at least this long (sim
+# seconds) after the later of the failure and the daemon's return: an in-flight
+# wallet call can block 180 s (monero_rpc timeout) and the user's retry backoff
+# reaches 300 s (regular_user.RETRY_DELAY_MAX), plus margin.
+HEALTH_RECOVERY_ALLOWANCE_S = 600.0
 
 
 def write_json_atomic(path: Path, obj: Any, indent: Optional[int] = 2) -> None:
@@ -85,6 +91,26 @@ def daemon_expected_up(windows: Optional[List[Any]], sim_now: float,
                 return True
     except (TypeError, ValueError):
         return True   # malformed field: behave as if it were absent
+    return False
+
+
+def daemon_settled_between(windows: Optional[List[Any]], a: float, b: float,
+                           allowance: float = HEALTH_RECOVERY_ALLOWANCE_S) -> bool:
+    """Was the daemon planned up, and past `allowance` seconds of its return,
+    for some part of [a, b] (sim seconds)?
+
+    True if some window `[start, end]` (`end` null = open) has
+    `max(a, start + allowance) < min(b, end)`. No windows, or malformed ones,
+    give True (as in `daemon_expected_up`: behave as if absent).
+    """
+    if not windows:
+        return True
+    try:
+        for start, end in windows:
+            if max(a, start + allowance) < (b if end is None else min(b, end)):
+                return True
+    except (TypeError, ValueError):
+        return True
     return False
 
 
@@ -1740,23 +1766,51 @@ class SimulationMonitorAgent(BaseAgent):
     HEALTH_FAILURE_EVENTS = ("setup_failed", "wallet_lost")
 
     def _agent_health(self) -> Dict[str, Any]:
-        """Read the agent_health stream: agents whose last event is a failure,
-        and the number of agents with any failure event. An absent stream
-        (nothing failed, or an older run) gives zeros."""
-        last: Dict[str, str] = {}
-        ever_failed = set()
+        """Read the agent_health stream. A failure interval runs from a failure
+        event to the next `recovered` (or to now). It counts only if the
+        agent's own daemon was settled up during it (`daemon_settled_between`),
+        so planned daemon downtime is not a failure. Returns the agents whose
+        last interval is an open failure that counts (`failed`), the number of
+        agents with any counting failure (`ever_failed`), and agents left in a
+        failure that does not count (`failed_offline_by_design`). An absent
+        stream (nothing failed, or an older run) gives zeros."""
+        now = time.time() - SHADOW_EPOCH
+        events: Dict[str, List[Any]] = {}
         try:
             for rec in load_records(self.shared_dir, "agent_health"):
                 agent_id = rec.get("agent_id") or rec.get("writer_id")
-                if not agent_id:
-                    continue
-                last[agent_id] = rec.get("event")
-                if rec.get("event") in self.HEALTH_FAILURE_EVENTS:
-                    ever_failed.add(agent_id)
+                if agent_id:
+                    events.setdefault(agent_id, []).append(
+                        (rec.get("timestamp", 0.0) - SHADOW_EPOCH, rec.get("event")))
         except Exception as e:
             self.logger.error(f"Error reading agent_health records: {e}")
-        failed = sorted(a for a, ev in last.items() if ev in self.HEALTH_FAILURE_EVENTS)
-        return {"failed": failed, "ever_failed": len(ever_failed)}
+        windows_by_agent: Dict[str, Any] = {}
+        if events:
+            try:
+                for a in self.discovery.get_agent_registry(force_refresh=True).get("agents", []):
+                    windows_by_agent[a.get("id")] = a.get("daemon_online_windows")
+            except Exception as e:
+                self.logger.warning(f"No registry for agent health windows: {e}")
+        failed, by_design, ever_failed = [], [], 0
+        for agent_id, evs in events.items():
+            windows = windows_by_agent.get(agent_id)
+            start = None   # start of the open failure interval
+            counted = False
+            open_counts = False
+            for t, ev in evs:
+                if ev in self.HEALTH_FAILURE_EVENTS:
+                    if start is None:
+                        start = t
+                elif ev == "recovered" and start is not None:
+                    counted |= daemon_settled_between(windows, start, t)
+                    start = None
+            if start is not None:
+                open_counts = daemon_settled_between(windows, start, now)
+                counted |= open_counts
+                (failed if open_counts else by_design).append(agent_id)
+            ever_failed += counted
+        return {"failed": sorted(failed), "ever_failed": ever_failed,
+                "failed_offline_by_design": sorted(by_design)}
 
     def _generate_summary(self) -> Dict[str, Any]:
         """Generate a summary of the monitoring session."""
@@ -1781,6 +1835,9 @@ class SimulationMonitorAgent(BaseAgent):
             # wallet_lost), and agents that had any failure event.
             "agents_failed_count": len(health["failed"]),
             "agents_failed": health["failed"],
+            # Left in a failure while their own daemon was offline by design (or
+            # within HEALTH_RECOVERY_ALLOWANCE_S of its return): not counted.
+            "agents_failed_offline_by_design": health["failed_offline_by_design"],
             "agents_with_failure_events": health["ever_failed"],
             # Locally added blocks that are not on the main chain, per miner.
             "orphaned_blocks_by_miner": {a: self.orphaned_blocks_by_agent.get(a, 0)
