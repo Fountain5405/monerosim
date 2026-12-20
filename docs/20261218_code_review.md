@@ -255,6 +255,20 @@ and "Agents healthy" is a new success criterion.
 | TD-19 | The slow `studies/sop` tests (about 90 s together) run in the default pytest | P3 | open: for the sop study to mark `slow` |
 | TD-20 | `scripts/test_chain_snapshot.py` starts a real `monerod-sim` in the default suite (about 6.5 s; skips if the binary is absent) | P3 | open |
 
+### Review of batch 5 (de80e319)
+
+Fixed on the F1 builder's branch; the SHAs change when they are cherry-picked.
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| B5-1 | "Agents healthy" failed a run when a regular user's own daemon was offline by design (turnover gap, a node that left) and its last event was `wallet_lost` | P2 | fixed a28281df: a failure does not count while the agent's own daemon is offline by design or within 600 s of its return; new `agents_failed_offline_by_design` |
+| B5-2 | The distributor's `_timed_out_last_send` stayed True after an early return of the next `_send_batch_transaction` | P3 | fixed 07d00529 |
+| B5-3 | A pending timed-out transfer blocked the wallet re-open: `get_transfers` errors (including -13 / "No wallet file") were swallowed for 10 tries first | P3 | fixed b8ff9046 (regular user re-opens and retries without counting the try; the distributor has no re-open path for a miner's wallet, so it is unchanged) |
+| B5-4 | `owns_wallet` stayed False on the "last attempt" wallet path, so the wallet was not stored at shutdown | P3 | fixed b8ff9046 |
+| B5-5 | The one-sided amount check rejected a miner-distributor config whose keys do nothing | P3 | fixed f4d60ecb (the check against 0.1 / 1.0 applies to regular users only) |
+| B5-6 | Per-miner credit is decided once, one block deep, and keyed by hash across all agents (a deeper later reorg is not revisited; a block logged on an RPC thread by two daemons goes to one of them) | P3 | open: documented (a28281df) |
+| B5-7 | Timed-out transfer reconciliation matches by address set and time, not by amounts | P3 | open: no wrong match found |
+
 ### Found in the review of batches 1-3 (fixed in batch 4)
 
 Review of main @ f52384b8. IDs are the review's own.

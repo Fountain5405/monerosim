@@ -157,9 +157,8 @@ fn a_distributor_with_only_one_amount_key_loads_because_its_keys_do_nothing() {
         "    min_transaction_amount: \"2.0\"\n",
         "    max_transaction_amount: \"0.05\"\n",
     ] {
-        let md = format!(
-            "{RELAY}  miner-distributor:\n    script: agents.miner_distributor\n{extra}"
-        );
+        let md =
+            format!("{RELAY}  miner-distributor:\n    script: agents.miner_distributor\n{extra}");
         load(&doc("", &md)).unwrap_or_else(|e| panic!("{extra}: {e}"));
         // ...but a non-number, or min above max, is still an error for any agent.
         let both = format!(
