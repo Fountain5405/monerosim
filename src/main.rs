@@ -17,10 +17,15 @@ use monerosim::orchestrator::generate_agent_shadow_config;
 /// out from under them would be a disaster, and normal permissions won't
 /// always stop us (e.g. a world-writable sticky-bit tmp dir they created).
 fn check_owned_by_us(path: &Path) -> std::io::Result<()> {
+    check_owned_by(path, unsafe { libc::getuid() })
+}
+
+/// `check_owned_by_us` with the expected uid passed in, so a test can use a
+/// uid that is not the owner without needing a directory of another user.
+fn check_owned_by(path: &Path, our_uid: u32) -> std::io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let meta = fs::metadata(path)?;
     let owner_uid = meta.uid();
-    let our_uid = unsafe { libc::getuid() };
     if owner_uid != our_uid {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
@@ -38,9 +43,9 @@ fn check_owned_by_us(path: &Path) -> std::io::Result<()> {
 /// Recursively fix permissions on a directory tree to allow deletion.
 /// This handles cases where monero-wallet-rpc creates directories with
 /// restrictive permissions (d---------) that prevent normal rm -rf.
-fn fix_permissions_recursive(path: &Path) -> std::io::Result<()> {
+fn fix_permissions_recursive(path: &Path, our_uid: u32) -> std::io::Result<()> {
     if path.is_dir() {
-        check_owned_by_us(path)?;
+        check_owned_by(path, our_uid)?;
 
         // First, ensure we can read and traverse this directory
         let mut perms = fs::metadata(path)?.permissions();
@@ -50,7 +55,7 @@ fn fix_permissions_recursive(path: &Path) -> std::io::Result<()> {
         // Then recursively fix children
         for entry in fs::read_dir(path)? {
             let entry = entry?;
-            fix_permissions_recursive(&entry.path())?;
+            fix_permissions_recursive(&entry.path(), our_uid)?;
         }
     }
     Ok(())
@@ -60,12 +65,16 @@ fn fix_permissions_recursive(path: &Path) -> std::io::Result<()> {
 /// silently if the path doesn't exist; refuses (PermissionDenied) if it
 /// exists but isn't owned by us.
 fn remove_dir_with_permissions(path: &Path) -> std::io::Result<()> {
+    remove_dir_with_permissions_as(path, unsafe { libc::getuid() })
+}
+
+fn remove_dir_with_permissions_as(path: &Path, our_uid: u32) -> std::io::Result<()> {
     if path.exists() {
-        check_owned_by_us(path)?;
+        check_owned_by(path, our_uid)?;
         // Try normal removal first
         if fs::remove_dir_all(path).is_err() {
             // If it fails, fix permissions and try again
-            fix_permissions_recursive(path)?;
+            fix_permissions_recursive(path, our_uid)?;
             fs::remove_dir_all(path)?;
         }
     }
@@ -76,41 +85,33 @@ fn remove_dir_with_permissions(path: &Path) -> std::io::Result<()> {
 mod ownership_guard_tests {
     use super::*;
 
-    /// If `/tmp/monerosim_shared` happens to exist on this box and is owned
-    /// by someone else, prove the guard refuses to touch it and leaves it
-    /// intact. This is the exact near-miss the guard exists to prevent, so
-    /// we use it opportunistically instead of a synthetic other-uid path
-    /// (which we can't create without root). Skips (does not fail) if no
-    /// such path is available in the sandbox.
+    /// A directory whose owner is not "us" is refused and left intact. The
+    /// directory is our own temp dir and the "us" uid is a different one, so
+    /// the test needs no other user's directory and no root.
     #[test]
     fn refuses_to_remove_a_directory_we_do_not_own() {
-        use std::os::unix::fs::MetadataExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let victim = tmp.path().join("shared");
+        fs::create_dir(&victim).unwrap();
+        fs::write(victim.join("keep"), b"x").unwrap();
 
-        let candidate = Path::new("/tmp/monerosim_shared");
-        let meta = match fs::metadata(candidate) {
-            Ok(m) => m,
-            Err(_) => {
-                eprintln!("skip: {} does not exist here", candidate.display());
-                return;
-            }
-        };
-        let our_uid = unsafe { libc::getuid() };
-        if meta.uid() == our_uid {
-            eprintln!(
-                "skip: {} is owned by us (uid {}); no other-uid dir available to test against",
-                candidate.display(),
-                our_uid
-            );
-            return;
-        }
-
-        let err = remove_dir_with_permissions(candidate)
+        let not_owner = unsafe { libc::getuid() }.wrapping_add(1);
+        let err = remove_dir_with_permissions_as(&victim, not_owner)
             .expect_err("must refuse to remove a directory we don't own");
         assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
         assert!(
-            candidate.exists(),
-            "directory must still exist after the refused removal"
+            victim.join("keep").exists(),
+            "directory must be untouched after the refused removal"
         );
+    }
+
+    #[test]
+    fn removes_a_directory_we_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let victim = tmp.path().join("mine");
+        fs::create_dir(&victim).unwrap();
+        remove_dir_with_permissions_as(&victim, unsafe { libc::getuid() }).unwrap();
+        assert!(!victim.exists());
     }
 }
 

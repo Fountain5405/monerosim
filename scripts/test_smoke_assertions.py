@@ -182,7 +182,7 @@ REAL_SUMMARY = (
 
 
 @pytest.mark.skipif(not REAL_SUMMARY.is_file(), reason="archived captest_cap4 run not present")
-def test_parse_real_archived_summary():
+def test_parse_real_archived_summary():  # optional extra: the 1011-node archive, when present
     d = parse_summary(REAL_SUMMARY)
     assert d["wall_time_seconds"] == 38520          # "10h 42m"
     assert d["exit_code"] == 0
@@ -194,6 +194,21 @@ def test_parse_real_archived_summary():
     assert len(d["per_agent_tx"]) == 205
     # 1011 nodes in the final status table.
     assert len(d["per_node_height"]) == 1011
+
+
+def test_parse_committed_real_summary():
+    """Format-drift guard that runs everywhere: the first 61 lines of a real
+    quickstart summary.txt (archived run 20261002_112653_quickstart), verbatim."""
+    d = parse_summary(Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "E" / "quickstart_summary.txt")
+    assert d["wall_time_seconds"] == 993            # "16m 33s"
+    assert d["exit_code"] == 0
+    assert d["all_success_criteria_pass"] is True
+    assert d["nodes_online"] == 15
+    assert d["block_height"] == 179 and d["blocks_mined"] == 178
+    assert d["tx_created"] == 191 and d["tx_in_blocks"] == 191
+    assert d["per_agent_tx"]["miner-001"] == 6
+    assert len(d["per_agent_tx"]) == 8              # 5 miners + 3 users
+    assert len(d["per_node_height"]) == 15
 
 
 def test_main_resolves_run_dir_from_env(tmp_path, monkeypatch, capsys):

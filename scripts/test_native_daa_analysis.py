@@ -299,14 +299,30 @@ def test_end_difficulty_verdict_uses_theory_centre_not_old_band():
 # ---------------------------------------------------------------------------
 # Integration: real archived run, end to end via the CLI subprocess.
 # ---------------------------------------------------------------------------
-SPLIT_RUN = REPO_ROOT / "archived_runs" / "20260910_125449_gate_native_split"
+# The committed fixture is a trimmed copy of archived run 20260910_125449_gate_native_split
+# (FOUND/STALE log lines of the five miners, the miner part of input_config.yaml,
+# the head of summary.txt). The full archived run is an optional extra.
+FIXTURE_RUN = REPO_ROOT / "tests" / "fixtures" / "E" / "native_split_run"
+ARCHIVED_SPLIT_RUN = REPO_ROOT / "archived_runs" / "20260910_125449_gate_native_split"
 
 
-@pytest.mark.skipif(not SPLIT_RUN.is_dir(), reason="archived gate_native_split run not present")
-def test_cli_end_to_end_on_split_archive(tmp_path):
+@pytest.mark.parametrize(
+    "split_run",
+    [
+        pytest.param(FIXTURE_RUN, id="fixture"),
+        pytest.param(
+            ARCHIVED_SPLIT_RUN,
+            id="archived",
+            marks=pytest.mark.skipif(
+                not ARCHIVED_SPLIT_RUN.is_dir(), reason="archived gate_native_split run not present"
+            ),
+        ),
+    ],
+)
+def test_cli_end_to_end_on_split_archive(tmp_path, split_run):
     out_dir = tmp_path / "native_daa_out"
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), str(SPLIT_RUN), "--out", str(out_dir)],
+        [sys.executable, str(SCRIPT), str(split_run), "--out", str(out_dir)],
         cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,

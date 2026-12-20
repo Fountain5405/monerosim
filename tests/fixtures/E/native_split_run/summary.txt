@@ -1,0 +1,30 @@
+============================================================
+MONEROSIM SIMULATION SUMMARY
+============================================================
+
+Run:            gate_native_split
+Wall time:      44m 40s
+Exit code:      0
+
+SUCCESS CRITERIA
+----------------------------------------
+  Blocks created                 PASS
+  Blocks propagated              PASS
+  Transactions broadcast         FAIL
+  Transactions in blocks         FAIL
+
+  Result: SOME CHECKS FAILED
+
+NETWORK
+----------------------------------------
+  Nodes online:     13
+  Sync:             100%
+  Block height:     122
+  Blocks mined:     121
+  Alerts:           0
+
+TRANSACTIONS
+----------------------------------------
+  Created:          0
+  In blocks:        0
+
