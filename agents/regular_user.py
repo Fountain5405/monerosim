@@ -325,14 +325,15 @@ class RegularUserAgent(BaseAgent):
         # An open timed-out transfer must be resolved before anything new is
         # sent; the iteration that resolves it (or gives up) sends nothing.
         if self._pending_attempt:
-            self._reconcile_pending()
-            return 30.0
+            return self._reconcile_pending() or 30.0
 
         # Periodic wallet refresh to stay synced with daemon (important during/after upgrades)
         self._periodic_wallet_refresh(current_time)
 
         try:
-            self._maybe_send_transaction()
+            delay = self._maybe_send_transaction()
+            if delay is not None:      # a timed-out transfer's wallet is lost: back off
+                return delay
             return self._on_iteration_success()
         except Exception as e:
             return self._on_iteration_error(e, current_time)
@@ -384,8 +385,9 @@ class RegularUserAgent(BaseAgent):
             except Exception as e:
                 self.logger.warning(f"Periodic wallet refresh failed: {e}")
 
-    def _maybe_send_transaction(self):
-        """Inspect the wallet balance and probabilistically send a transaction."""
+    def _maybe_send_transaction(self) -> Optional[float]:
+        """Inspect the wallet balance and probabilistically send a transaction.
+        Returns a back-off delay only when a lost wallet could not be re-opened."""
         # Get wallet balance
         balance_info = self.wallet_rpc.get_balance()
         unlocked_balance = balance_info.get('unlocked_balance', 0)
@@ -396,7 +398,8 @@ class RegularUserAgent(BaseAgent):
 
             # Randomly decide whether to send a transaction
             if self._should_send_transaction():
-                self._send_random_transaction()
+                return self._send_random_transaction()
+        return None
 
     def _on_iteration_success(self) -> float:
         """Reset consecutive-error state and return the configured sleep interval."""
@@ -446,8 +449,9 @@ class RegularUserAgent(BaseAgent):
         """Determine if a transaction should be sent in this iteration"""
         return random.random() < self.tx_send_probability
     
-    def _send_random_transaction(self):
-        """Send a random transaction to a random recipient"""
+    def _send_random_transaction(self) -> Optional[float]:
+        """Send a random transaction to a random recipient. Returns the
+        _reconcile_pending back-off delay, if any."""
         # Get list of other agents from shared state
         other_agents = self._get_other_agents()
 
@@ -497,13 +501,16 @@ class RegularUserAgent(BaseAgent):
             record_unknown(self, self.agent_id, recipients, destinations, started)
             self._pending_attempt = {'destinations': destinations, 'recipients': recipients,
                                      'started': started, 'tries': 0}
-            self._reconcile_pending()
+            return self._reconcile_pending()
+        return None
 
-    def _reconcile_pending(self):
+    def _reconcile_pending(self) -> Optional[float]:
         """Ask the wallet what became of the open timed-out transfer and write
         the reconciled or not_sent ledger entry. If the wallet cannot answer,
         the attempt stays open (retried on later iterations) until
-        RECONCILE_MAX_TRIES tries, after which the unknown entry is left as is."""
+        RECONCILE_MAX_TRIES tries, after which the unknown entry is left as is.
+        Returns a back-off delay (like _on_iteration_error) when the wallet is
+        not loaded and cannot be re-opened, else None."""
         attempt = self._pending_attempt
         try:
             found = reconcile_transfers(
@@ -516,7 +523,13 @@ class RegularUserAgent(BaseAgent):
             self.logger.warning(f"Wallet not loaded while reconciling a timed-out transfer ({e}); re-opening")
             if self._recover_wallet_connection():
                 self._last_refresh_time = time.time()
-            return
+                self._recover_delay = RETRY_DELAY_INITIAL
+                self.record_health("recovered", "wallet re-opened")
+                return None
+            self.record_health("wallet_lost", str(e))
+            delay = self._recover_delay
+            self._recover_delay = min(delay * 2, RETRY_DELAY_MAX)
+            return delay
         attempt['tries'] += 1
         if found is None:
             if attempt['tries'] >= RECONCILE_MAX_TRIES:

@@ -390,6 +390,39 @@ def test_reconcile_with_a_wallet_that_cannot_be_reopened_is_not_given_up(shared_
     assert agent._pending_attempt is None
 
 
+def _unloaded_with_pending(shared_dir):
+    wallet = StubWallet()
+    wallet.transfer_error = timeout()
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    wallet.unloaded = True                   # wallet-rpc restarted during the transfer
+    return wallet, agent
+
+
+def test_reconcile_reopen_failure_is_reported_and_backs_off(shared_dir, clock):
+    wallet, agent = _unloaded_with_pending(shared_dir)
+    wallet.fail_opens = 2
+    first = agent.run_iteration()            # timeout -> unknown -> -13 -> re-open fails
+    assert first == 30.0
+    assert agent._pending_attempt["tries"] == 0
+    assert agent.run_iteration() == 60.0     # fails again: backoff doubled
+    assert events(shared_dir) == ["wallet_lost"]   # reported once
+    assert agent._pending_attempt["tries"] == 0
+
+    assert agent.run_iteration() == 30.0     # re-open works
+    assert events(shared_dir) == ["wallet_lost", "recovered"]
+    assert agent._recover_delay == 30.0      # backoff reset
+    assert agent.run_iteration() == 30.0     # reconcile answers
+    assert agent._pending_attempt is None
+
+
+def test_reconcile_reopen_success_at_once_writes_no_health_record(shared_dir, clock):
+    wallet, agent = _unloaded_with_pending(shared_dir)
+    assert agent.run_iteration() == 60.0     # re-opened inline: the normal transaction interval
+    assert agent._recover_delay == 30.0
+    assert events(shared_dir) == []
+
+
 # ---- B5-4: the last-attempt path owns the wallet it found open --------------
 
 def test_wallet_found_open_after_open_and_create_both_raised_is_owned(shared_dir, clock):
