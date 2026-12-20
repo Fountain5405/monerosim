@@ -86,8 +86,8 @@ Shadow creates a virtual network, assigns each host its IP, and launches process
 Before generating the Shadow configuration, `main.rs` cleans up state from previous runs. It deletes only what it provably wrote, and it decides everything to delete first, so a refusal leaves the disk untouched:
 
 1. **Output directory** (`shadow_output/`) -- the entries the generator writes (the Shadow config file in use, `scripts/` and `topology.gml`) are removed. The directory itself is not. If it holds anything else, the generator stops with an error that names the directory and an unexpected entry, and asks for a new or empty directory.
-2. **Shared state** (`$MONEROSIM_SHARED_DIR`, default `/tmp/monerosim_shared/`) -- removed and recreated, with a `.monerosim_shared_dir` marker written into it. A pre-existing shared dir that is non-empty and has no marker is an error. (The existing ownership check still applies.)
-3. **Daemon data directories** -- only `$MONEROSIM_DAEMON_DATA_DIR/monero-<agent id>` for agent ids in this config (default base `/tmp`) are removed. Other `monero-*` entries are left alone.
+2. **Shared state** (`$MONEROSIM_SHARED_DIR` or `general.shared_dir`; a bare generator call creates `/tmp/monerosim-<id>/shared/` and logs the path) -- removed and recreated, with a `.monerosim_shared_dir` marker written into it. A pre-existing shared dir that is non-empty and has no marker is an error. (The existing ownership check still applies.)
+3. **Daemon data directories** -- only `$MONEROSIM_DAEMON_DATA_DIR/monero-<agent id>` for agent ids in this config (default base: the `/tmp/monerosim-<id>/` namespace a bare generator call creates) are removed. Other `monero-*` entries are left alone.
 4. **Wallet directories** -- recreated fresh with correct permissions (755) by the orchestrator
 
 Since `run_sim.sh` mints a fresh per-run namespace (`/tmp/monerosim-<runid>/`) for every invocation, this cleanup is normally a no-op there -- it mainly matters when the generator is run standalone against the legacy global paths, where a previous run's leftovers could still be present.
@@ -164,7 +164,7 @@ Geographic distribution cycles agents across continents:
 
 ## Agent Communication via Shared Filesystem
 
-Shadow isolates each host's network, but `/tmp` is shared across all hosts. Monerosim uses `/tmp/monerosim-<runid>/shared/` as a coordination bus (legacy default `/tmp/monerosim_shared/` when run outside `run_sim.sh`):
+Shadow isolates each host's network, but `/tmp` is shared across all hosts. Monerosim uses `/tmp/monerosim-<runid>/shared/` as a coordination bus (a bare generator call outside `run_sim.sh` creates its own `/tmp/monerosim-<id>/` and logs the path):
 
 | File | Written by | Read by | Content |
 |------|-----------|---------|---------|
@@ -243,7 +243,7 @@ The full generation pipeline in `src/orchestrator.rs`:
    - Generate wallet arguments (daemon address, wallet directory)
    - Generate agent wrapper script content
    - Create the ShadowHost with 3 processes (daemon, wallet, agent)
-6. **Generate registries** (agent, miner, public node) as JSON to `/tmp/monerosim-<runid>/shared/` (legacy default `/tmp/monerosim_shared/` when run outside `run_sim.sh`)
+6. **Generate registries** (agent, miner, public node) as JSON to `/tmp/monerosim-<runid>/shared/` (outside `run_sim.sh` the generator creates `/tmp/monerosim-<id>/` itself and logs the path)
 7. **Pre-create wallet directories** with correct permissions (755)
 8. **Write wrapper scripts** to `shadow_output/scripts/` and rewrite Shadow host processes to reference them
 9. **Serialize** the complete ShadowConfig to `shadow_output/shadow_agents.yaml`
@@ -270,7 +270,7 @@ shadow_output/
     simulation-monitor_wrapper.sh
     ...
 
-/tmp/monerosim-<runid>/shared/    # legacy default: /tmp/monerosim_shared/ when run outside run_sim.sh
+/tmp/monerosim-<runid>/shared/    # a bare generator call makes /tmp/monerosim-<id>/shared/
   agent_registry.json     # Agent metadata for discovery
   miners.json             # Miner hashrate distribution
   public_nodes.json       # Public node registry

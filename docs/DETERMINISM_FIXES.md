@@ -105,7 +105,7 @@ sorted_hosts.sort_by(|(a, _), (b, _)| a.cmp(b));
 
 ### 6. File System Race Conditions (MEDIUM)
 
-**Directory:** `/tmp/monerosim_shared/`
+**Directory:** the shared dir (`/tmp/monerosim_shared/` when this was written; now `/tmp/monerosim-<id>/shared/`)
 
 **Files written concurrently:**
 - `agent_registry.json`

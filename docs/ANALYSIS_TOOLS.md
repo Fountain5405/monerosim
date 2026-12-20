@@ -10,7 +10,7 @@ Monerosim includes a Rust analyzer (`tx-analyzer`) for examining transaction rou
 
 Before running analysis, you need:
 1. A completed Shadow simulation with logs in `shadow.data/`
-2. Shared state files — for a live run, at `$MONEROSIM_SHARED_DIR` (`/tmp/monerosim-<runid>/shared/`, breadcrumbed in `<run_dir>/shadow_output/run_env.sh`, with `<run_dir>` = `archived_runs/<run_id>/`; legacy default `/tmp/monerosim_shared/` when run outside `run_sim.sh`), created automatically during simulation. If the run has already been archived, look under `transaction_registry/` in the archive directory instead.
+2. Shared state files — for a live run, at `$MONEROSIM_SHARED_DIR` (`/tmp/monerosim-<runid>/shared/`, breadcrumbed in `<run_dir>/shadow_output/run_env.sh`, with `<run_dir>` = `archived_runs/<run_id>/`; a bare generator call outside `run_sim.sh` creates its own `/tmp/monerosim-<id>/` and logs the path), created automatically during simulation. If the run has already been archived, look under `transaction_registry/` in the archive directory instead.
 
 ## Quick Start
 
@@ -82,11 +82,27 @@ cargo build --release --bin tx-analyzer
 -s, --shared-dir <PATH>   Shared state directory [default: the run's shared dir, or its
                           transaction_registry/ once archived]
 -o, --output <PATH>       Output directory [default: analysis_output]
+    --log-level <LEVEL>   trace, debug, info, warn or error [default: info]
 -j, --threads <N>         Parallel workers (0=auto) [default: 0]
     --no-cache            Re-parse the raw logs instead of using the parsed-log cache
 
+# Full options
+--no-spy                  Skip spy node analysis
+--no-propagation          Skip propagation analysis
+--no-resilience           Skip resilience analysis
+
 # Spy node options
 --min-confidence <F>      Filter results by confidence [default: 0.5]
+
+# Propagation options
+--detailed                Include per-transaction details
+
+# Resilience options
+--export-graph            Export network graph for visualization
+
+# TX relay v2 options
+--compare-with <PATH>     Second simulation data directory to compare against
+--compare-shared <PATH>   Second shared data directory to compare against
 
 # Dandelion options
 --detailed                Show full path details
@@ -424,7 +440,7 @@ All output is written to the `analysis_output/` directory:
 
 # 2. Wait for simulation to complete
 # (while it runs, check $MONEROSIM_DAEMON_DATA_DIR/monero-*/bitmonero.log
-# for progress; after archiving, daemon_logs/<node>/bitmonero.log)
+# for progress; after archiving, daemon_logs/monero-<node>/bitmonero.log)
 
 # 3. Run analysis
 ./target/release/tx-analyzer full
@@ -471,7 +487,7 @@ cat analysis_output/upgrade_analysis.json | python3 -m json.tool
 ## Troubleshooting
 
 ### "Agent registry not found"
-Ensure simulation completed and `agent_registry.json` exists in the shared-state directory (`$MONEROSIM_SHARED_DIR` if set — the per-run `/tmp/monerosim-<runid>/shared/` from `run_sim.sh` — otherwise the legacy default `/tmp/monerosim_shared/`).
+Ensure simulation completed and `agent_registry.json` exists in the shared-state directory (`$MONEROSIM_SHARED_DIR` if set — the per-run `/tmp/monerosim-<runid>/shared/` from `run_sim.sh` — otherwise the `/tmp/monerosim-<id>/shared/` that a bare generator call logged as "Shared dir").
 
 ### "No transactions found"
 Check that transactions were actually sent during simulation. For a live run,

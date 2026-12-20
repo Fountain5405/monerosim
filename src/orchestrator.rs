@@ -1186,7 +1186,7 @@ pub fn generate_agent_shadow_config(
     // Pre-create wallet directories for all agents that have wallets.
     // This replaces the per-agent bash cleanup processes that previously ran
     // inside the simulation to `rm -rf && mkdir -p && chmod 755` wallet dirs.
-    // Since main.rs already cleans /tmp/monerosim_shared/ before generation,
+    // Since main.rs already cleans the shared dir (general.shared_dir) before generation,
     // we just need to create fresh directories with correct permissions.
     for (agent_id, agent_config) in config.agents.agents.iter() {
         if agent_config.has_wallet() || agent_config.has_wallet_phases() {

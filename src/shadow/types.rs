@@ -30,7 +30,7 @@ pub struct MinerInfo {
 
 /// Registry of all miners in the simulation.
 ///
-/// This is written to `/tmp/monerosim_shared/miners.json` for use by
+/// This is written to `<shared_dir>/miners.json` (general.shared_dir) for use by
 /// the block controller and mining coordination agents.
 #[derive(Serialize, Debug)]
 pub struct MinerRegistry {
@@ -89,7 +89,7 @@ pub struct AgentInfo {
 
 /// Registry of all agents in the simulation.
 ///
-/// This is written to `/tmp/monerosim_shared/agent_registry.json` for use by
+/// This is written to `<shared_dir>/agent_registry.json` (general.shared_dir) for use by
 /// all agents to discover each other and coordinate activities.
 #[derive(Serialize, Debug)]
 pub struct AgentRegistry {
@@ -123,7 +123,7 @@ pub struct PublicNodeInfo {
 
 /// Registry of public nodes available for wallet-only agents.
 ///
-/// This is written to `/tmp/monerosim_shared/public_nodes.json` for use by
+/// This is written to `<shared_dir>/public_nodes.json` (general.shared_dir) for use by
 /// wallet-only agents to discover daemons they can connect to.
 #[derive(Serialize, Debug)]
 pub struct PublicNodeRegistry {

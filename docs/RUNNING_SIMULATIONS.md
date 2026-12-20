@@ -23,7 +23,7 @@ This parses your YAML configuration and generates:
 - `<shared-dir>/agent_registry.json` - agent metadata
 - `<shared-dir>/miners.json` - miner hashrate distribution
 
-`<shared-dir>` defaults to `/tmp/monerosim_shared/` when the generator is run standalone, as above. When invoked through `run_sim.sh` (the recommended workflow, see Step 2), each run instead gets its own namespaced directory, `/tmp/monerosim-<runid>/shared/`, so concurrent runs on one box don't collide. The resolved paths for a given run are breadcrumbed to `<run_dir>/shadow_output/run_env.sh` — `source` it to get `$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR`. See [docs/20260721_per_run_tmp_namespacing.md](20260721_per_run_tmp_namespacing.md) for details.
+Run standalone, as above, the generator creates its own `/tmp/monerosim-<id>/` and logs the path (`Shared dir: /tmp/monerosim-<id>/shared`). Through `run_sim.sh` (the recommended workflow, see Step 2), each run gets `/tmp/monerosim-<runid>/shared/` the same way. Either way concurrent runs on one box don't collide. The resolved paths for a given run are breadcrumbed to `<run_dir>/shadow_output/run_env.sh` — `source` it to get `$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR`. See [docs/20260721_per_run_tmp_namespacing.md](20260721_per_run_tmp_namespacing.md) for details.
 
 The `--output` flag defaults to `shadow_output` if omitted.
 
@@ -161,7 +161,7 @@ There is an LLM-generated analysis tool (`tx-analyzer`, the Rust binary at `targ
 | Shared state | `$MONEROSIM_SHARED_DIR/*.json` |
 | Binaries and alerts | `<run_dir>/binary_provenance.txt`, `memory_samples.csv`, `memory_status`, `memory_alerts.log` (see Run lifecycle) |
 
-`$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR` are per-run paths under `/tmp/monerosim-<runid>/`; run `source <run_dir>/shadow_output/run_env.sh` to load them (see Step 1). The legacy global defaults (`/tmp/monero-[agent]/`, `/tmp/monerosim_shared/`) only apply when the generator is run standalone, outside `run_sim.sh`.
+`$MONEROSIM_DAEMON_DATA_DIR` and `$MONEROSIM_SHARED_DIR` are per-run paths under `/tmp/monerosim-<runid>/`; run `source <run_dir>/shadow_output/run_env.sh` to load them (see Step 1). A generator run outside `run_sim.sh` creates its own `/tmp/monerosim-<id>/` and logs the path; there is no global `/tmp/monero-[agent]/` or `/tmp/monerosim_shared/` default.
 
 ## Scratch pool (--zfs-scratch)
 
