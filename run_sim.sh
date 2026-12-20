@@ -505,10 +505,25 @@ format_kb() {
 # so we don't hide existing /tmp contents from other processes.
 RAMDISK_PARENT="/tmp"
 
-# Sweep stale ramdisks left by prior crashed runs. A ramdisk is "orphaned"
-# if no process has any file open on it. Lazy unmount + rmdir on orphans.
+# Record which run a ramdisk belongs to, in a dotfile at its root (the archive
+# and cleanup code only touch $DAEMON_DATA_BASE/monero-*). The next launch's
+# sweep_orphan_ramdisks reads it to tell an archived run's mount from one that
+# still holds the only copy of a run's data. Needs RUN_DIR and RUN_TMP_DIR.
+write_ramdisk_record() {
+    [[ -n "${RAMDISK_PATH:-}" ]] || return 0
+    printf 'run_dir=%s\nrun_tmp_dir=%s\n' "$RUN_DIR" "$RUN_TMP_DIR" \
+        2>/dev/null > "$RAMDISK_PATH/.monerosim_run" \
+        || log_warn "Could not write $RAMDISK_PATH/.monerosim_run; a later launch will not know which run owns this ramdisk"
+}
+
+# Sweep ramdisks left by prior runs. A mount of ours that no process has open
+# is unmounted only when its data is safe to lose: it holds no files (a run
+# killed before it wrote anything), or its run was archived (the record names
+# a run dir without .shadow_pid, and the run is not marked .keep). Anything
+# else may hold the only copy of a run's daemon data, so it stays mounted and
+# a warning says what to do.
 sweep_orphan_ramdisks() {
-    local found=0
+    local found=0 kept=0 d rec run_dir run_tmp_dir
     for d in "$RAMDISK_PARENT"/monerosim_ramdisk_*; do
         [[ -d "$d" ]] || continue
         # Another user's ramdisk: lsof below can't see their processes, so
@@ -521,12 +536,33 @@ sweep_orphan_ramdisks() {
         # Still mounted?
         if mountpoint -q "$d" 2>/dev/null; then
             # Anyone using it?
-            if [[ -z "$(lsof +D "$d" 2>/dev/null | tail -n +2)" ]]; then
-                log_warn "Cleaning stale ramdisk: $d"
-                sudo umount -l "$d" 2>/dev/null || true
-                rmdir "$d" 2>/dev/null || true
-                found=$((found + 1))
+            [[ -z "$(lsof +D "$d" 2>/dev/null | tail -n +2)" ]] || continue
+            rec="$d/.monerosim_run"
+            run_dir=""; run_tmp_dir=""
+            if [[ -f "$rec" ]]; then
+                run_dir=$(sed -n 's/^run_dir=//p' "$rec" | head -n 1)
+                run_tmp_dir=$(sed -n 's/^run_tmp_dir=//p' "$rec" | head -n 1)
             fi
+            if [[ -z "$(find "$d" -type f ! -path "$rec" -print -quit 2>/dev/null)" ]]; then
+                :   # no data: a run killed before it wrote anything
+            elif [[ -n "$run_dir" && -d "$run_dir" && ! -e "$run_dir/.shadow_pid" ]] \
+                    && [[ -z "$run_tmp_dir" || ! -e "$run_tmp_dir/.keep" ]]; then
+                :   # archived
+            else
+                if [[ -n "$run_dir" && -e "$run_dir/.shadow_pid" ]]; then
+                    log_warn "Leaving ramdisk $d: run $run_dir is not archived yet. Archive it (this also unmounts it): ./run_sim.sh --finish $run_dir"
+                elif [[ -n "$run_tmp_dir" && -e "$run_tmp_dir/.keep" ]]; then
+                    log_warn "Leaving ramdisk $d ($(head -n 1 "$run_tmp_dir/.keep")). Unmount it when you are done: sudo umount $d && rmdir $d"
+                else
+                    log_warn "Leaving ramdisk $d: cannot tell whether its run was archived. If you do not need its data: sudo umount $d && rmdir $d"
+                fi
+                kept=$((kept + 1))
+                continue
+            fi
+            log_warn "Cleaning stale ramdisk: $d"
+            sudo umount -l "$d" 2>/dev/null || true
+            rmdir "$d" 2>/dev/null || true
+            found=$((found + 1))
         else
             # Empty unmounted leftover dir
             rmdir "$d" 2>/dev/null || true
@@ -534,6 +570,9 @@ sweep_orphan_ramdisks() {
     done
     if [[ $found -gt 0 ]]; then
         log_info "Cleaned up $found stale ramdisk mount(s)."
+    fi
+    if [[ $kept -gt 0 ]]; then
+        log_info "Left $kept ramdisk mount(s) in place (see the warnings above)."
     fi
 }
 
@@ -631,8 +670,7 @@ on_signal() {
         echo "Kill simulation:   kill $SHADOW_PID"
         if [[ -n "${RAMDISK_PATH:-}" ]]; then
             echo "Ramdisk:           $RAMDISK_PATH stays mounted until --finish has archived the run."
-            echo "                   Run --finish before the next launch on this box: a launch unmounts"
-            echo "                   every ramdisk of yours that no process has open."
+            echo "                   Later launches leave it alone."
         fi
     fi
     exit "$1"
@@ -663,8 +701,8 @@ shadow_is_running() {
 #     owner died before archiving finished and the ramdisk holds the only
 #     copy of the daemon data. `run_sim.sh --finish` archives it and then
 #     unmounts (finish_unmount_ramdisk).
-# A mount left this way stays until then, or until a later launch's
-# sweep_orphan_ramdisks finds no process using it.
+# A mount left this way stays until then: a later launch's
+# sweep_orphan_ramdisks leaves it alone too (see write_ramdisk_record).
 # Args: shadow_pid shadow_start run_dir namespace_dir ramdisk_path
 ramdisk_watchdog() {
     local shadow_pid="$1" shadow_start="$2" run_dir="$3" ns_dir="$4" path="$5"
@@ -1378,6 +1416,7 @@ build_and_generate() {
     export MONEROSIM_SHARED_DIR="${MONEROSIM_SHARED_DIR:-$RUN_TMP_DIR/shared}"
     DAEMON_DATA_BASE="$MONEROSIM_DAEMON_DATA_DIR"
     SHARED_DIR="$MONEROSIM_SHARED_DIR"
+    write_ramdisk_record
 
     # Report run dirs left behind by other runs. Nothing is deleted here:
     # a dir whose owner PID is dead is either a --no-clean run kept on
@@ -2549,7 +2588,7 @@ cleanup_tmp_monero() {
         if [[ -n "${RAMDISK_PATH:-}" ]]; then
             log_warn "The ramdisk stays mounted at $RAMDISK_PATH (it holds RAM until unmounted)."
             log_warn "  Unmount it when you are done: sudo umount $RAMDISK_PATH && rmdir $RAMDISK_PATH"
-            log_warn "  A later launch unmounts it once no process has it open."
+            log_warn "  Later launches leave it mounted."
         fi
         return
     fi

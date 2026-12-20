@@ -105,7 +105,7 @@ The archive menus in `start_here.sh` (analysis, prune, delete) read the archive 
 
 ### `--ramdisk`
 
-The tmpfs mount holds the daemons' data until the run is archived. A detached watchdog unmounts it once Shadow and the run's owner (`run_sim.sh`, or a later `--finish`) are both gone, unless the run is marked `.keep` (`--no-clean`, or a failed archive) or `.shadow_pid` is still in the run dir, which means the run was never archived. In those cases the mount stays, and `--finish` unmounts it after archiving. With `--no-clean`, `run_sim.sh` prints the `umount` command. `run_env.sh` records the mount as `MONEROSIM_RAMDISK_PATH`. The next launch on the box still unmounts any of your ramdisks that no process has open, so run `--finish` before launching again.
+The tmpfs mount holds the daemons' data until the run is archived. A detached watchdog unmounts it once Shadow and the run's owner (`run_sim.sh`, or a later `--finish`) are both gone, unless the run is marked `.keep` (`--no-clean`, or a failed archive) or `.shadow_pid` is still in the run dir, which means the run was never archived. In those cases the mount stays, and `--finish` unmounts it after archiving. With `--no-clean`, `run_sim.sh` prints the `umount` command. `run_env.sh` records the mount as `MONEROSIM_RAMDISK_PATH`. Later launches leave such a mount alone and warn about it with the command to run (`--finish`, or `umount`); they unmount only an empty ramdisk or one whose run was archived. `run_sim.sh` records the owning run in `.monerosim_run` at the ramdisk root.
 
 ### Alerts while a run is going
 
