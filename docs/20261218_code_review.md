@@ -210,10 +210,26 @@ re-derived (RUN-17). A real `--ramdisk` mount is still untested.
 | TD-12 | Tests tied to machine state; slow study tests not marked slow | P3 | fixed 060bfc09 (fixtures, injected uid); the slow study tests are TD-19 |
 | TD-13 | Smaller stale statements in current docs (and GEN-15's doc items) | P3 | fixed 3bf14ac7 |
 
-Batch 5 is on branch `review/batch5` and not yet merged to main. Checks on the branch at 52fd8c52:
-- pytest: 1695 passed, 5 skipped, 21 deselected (the `slow` ones, including the eleven slow shell tests).
-- The builders' own runs of `cargo test --release` ended at 393 passed (T8, the last Rust change).
-- No Shadow run yet: the quickstart smoke test is still to do before the merge.
+Batch 5 is on branch `review/batch5` and not yet merged to main. Checks on the branch at 8c5fac32
+(the code; later commits change only baselines, run history and this file):
+- `cargo test --release`: 397 passed, 0 failed, 1 ignored. pytest: 1719 passed, 5 skipped,
+  21 deselected (`slow`); `pytest -m slow scripts/test_shell_scripts.py`: 11 passed (the other
+  20 shell scripts run in the default suite).
+- quickstart smoke at 8c5fac32: 20/20 (run 20261220_140447) against the baseline re-derived in
+  dd481ed9: `tx_created_min` 151 (the distributor no longer splits its 42 funding batches into
+  two transactions, so 168 transactions instead of about 198) and `max_alerts` 2 (one
+  deterministic one-cycle connect miss to miner-003 at 04:24:57). Reasons in the baseline notes.
+  The first run, at 52fd8c52, also counted two alert conditions for a cycle with no node
+  expected up: B5-8.
+- refactor_gate smoke at 52fd8c52: 19/19 (run 20261220_132054; alerts 4 = the same empty-cycle
+  pair, fixed by B5-8, plus two height-variance cycles, as in batch 4's runs).
+- Turnover run, test_configs/mainnet_replica_smoke.scenario.yaml at 8c5fac32 (run
+  20261220_140543, 1 h 15 min): all six criteria PASS. The monitor listed nodes offline by
+  design in 79 of 80 cycles (up to 55 at once) and raised no alert for them; alert count 1 (one
+  height-variance cycle in bootstrap) against 9 in the 2026-10-12 run on the old code. Six users
+  ended in `wallet_lost` while their own daemon was offline by design: listed under
+  `agents_failed_offline_by_design`, not counted (B5-1); "Agents healthy" PASS.
+- The runs are in the pinned worktrees ../runs/b5_smoke (52fd8c52) and ../runs/b5_final (8c5fac32).
 
 Changes an existing config or run archive would notice are flagged BREAKING in CHANGELOG.md:
 `initial_fund_amount` and `general.log_level` are errors, agents log at INFO, `round_robin` picks differently,
