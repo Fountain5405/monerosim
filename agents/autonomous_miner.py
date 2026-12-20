@@ -123,11 +123,9 @@ class AutonomousMinerAgent(BaseAgent):
             info = self.daemon_rpc.get_info()
             self.logger.info(f"Daemon ready at height {info.get('height', 0)}")
 
-            # Use fixed baseline difficulty of 1 for all miners
-            # This ensures consistent timing regardless of when miners join:
-            # - Initial miners (hashrates sum to 100): difficulty stays ~1, factor = 1.0
-            # - New miner joins (total > 100): blocks faster, difficulty rises, factor > 1.0
-            # - All miners use same baseline, so all scale proportionally
+            # baseline_difficulty is only the divisor for the "difficulty Nx"
+            # figure in the statistics log lines; block pacing does not use
+            # chain difficulty (see _get_daa_multiplier).
             self.baseline_difficulty = 1
             current_difficulty = info.get('difficulty', 1)
             self.logger.info(f"Baseline difficulty: {self.baseline_difficulty}, "
@@ -152,7 +150,7 @@ class AutonomousMinerAgent(BaseAgent):
                 f"Native mining mode: monerod mines at {self.hashrate_pct:.0f} h/s "
                 f"(hash interval {self.hash_interval_ms} ms); agent drives start/stop only")
         else:
-            self.logger.info("Using difficulty-only mode: timing scales with LWMA difficulty adjustments")
+            self.logger.info("Using generateblocks mode: Poisson pacing scaled by the synthetic DAA multiplier")
             self.logger.info(f"Base expected block time: {120.0 / (self.hashrate_pct / 100.0):.1f}s "
                              f"(at baseline difficulty {self.baseline_difficulty})")
         
@@ -414,29 +412,23 @@ class AutonomousMinerAgent(BaseAgent):
         """
         Calculate time until next block discovery using Poisson distribution.
 
-        Uses difficulty-only mode for timing adjustment:
-        - Base timing assumes hashrate weights sum to 100 at simulation start
-        - Difficulty factor scales timing based on LWMA adjustments
-        - No hashrate discovery in timing (avoids double-counting)
+        The mean interval is (TARGET_BLOCK_TIME / base_fraction) times the
+        synthetic DAA multiplier (_get_daa_multiplier), where base_fraction =
+        hashrate_pct / 100 (hashrate weights are assumed to sum to 100 at
+        simulation start). Chain difficulty plays no part in the pacing.
 
         Formula: T = -ln(1 - U) / λ
         Where:
             - U is a uniform random number [0, 1)
             - λ (lambda) = 1 / expected_agent_block_time
-            - expected_agent_block_time = (TARGET_BLOCK_TIME / base_fraction) * difficulty_factor
-            - base_fraction = hashrate_pct / 100 (assumes weights sum to 100)
+            - expected_agent_block_time = (TARGET_BLOCK_TIME / base_fraction) * daa_multiplier
             - T is the time in seconds until next block
 
-        This creates a proper LWMA feedback loop:
-        - If new miner joins, blocks arrive faster than 120s target
-        - LWMA increases difficulty proportionally
-        - All miners see higher difficulty, slow their generation rate
-        - Block times stabilize back toward 120s target
-
-        This is more realistic for attack simulations because:
-        - Difficulty adjustment is gradual (over ~60 blocks)
-        - Network naturally "pushes back" against attackers
-        - No instant adjustment that would bypass LWMA dynamics
+        The multiplier is computed from this chain's own block-header
+        timestamps over a trailing window (see _get_daa_multiplier): if the
+        cohort's hashrate rises, blocks arrive faster than the target, the
+        multiplier exceeds 1 and every miner waits proportionally longer, so
+        the cadence settles back toward the target over about one window.
 
         Returns:
             Time in seconds until next block discovery attempt
@@ -446,7 +438,7 @@ class AutonomousMinerAgent(BaseAgent):
         # Use hashrate_pct as a fraction of 100 (baseline assumption)
         # This means if weights sum to 100, blocks arrive at 120s average
         # If weights sum to 140 (new miner joined), blocks arrive faster,
-        # and LWMA will increase difficulty to compensate
+        # and the DAA multiplier rises to compensate
         base_fraction = self.hashrate_pct / 100.0
 
         if base_fraction <= 0:
@@ -541,9 +533,6 @@ class AutonomousMinerAgent(BaseAgent):
                         block_hash = blocks[0]
                         self.logger.info(f"Block generated: {block_hash}")
                         return True
-                elif method_used == 'start_mining':
-                    self.logger.info(f"Mining started successfully")
-                    return True
                 else:
                     self.logger.warning(f"Unknown mining method: {method_used}")
                     
@@ -695,19 +684,6 @@ class AutonomousMinerAgent(BaseAgent):
         avg_block_time = elapsed_time / max(self.blocks_generated, 1)
         current_difficulty = self._get_current_difficulty()
         difficulty_factor = current_difficulty / self.baseline_difficulty if self.baseline_difficulty else 1.0
-
-        stats = {
-            "agent_id": self.agent_id,
-            "hashrate_weight": self.hashrate_pct,
-            "baseline_difficulty": self.baseline_difficulty,
-            "current_difficulty": current_difficulty,
-            "difficulty_factor": difficulty_factor,
-            "blocks_generated": self.blocks_generated,
-            "avg_block_time": avg_block_time,
-            "current_height": self.last_block_height,
-            "elapsed_time": elapsed_time,
-            "timestamp": current_time
-        }
 
         self.logger.info(f"Mining stats: {self.blocks_generated} blocks, "
                         f"avg {avg_block_time:.1f}s/block, "
