@@ -273,3 +273,17 @@ def test_partial_reconcile_records_only_covered_recipients(shared_dir, world):
     agent._perform_initial_funding()
     assert len(world.split_calls) == 2
     assert {d["address"] for d in world.split_calls[1][1]} == {_addr(u) for u in USERS[1:]}
+
+
+# ---- B5-2 ----------------------------------------------------------------
+
+def test_early_return_does_not_see_a_stale_timed_out_flag(shared_dir, world, mocker):
+    agent = _agent(shared_dir)
+    world.split_effects[1000] = [_timeout()]
+    world.transfers_exc = _timeout()
+    agent._run_funding_cycle()
+    assert agent._timed_out_last_send is True          # the timed-out send
+    mocker.patch.object(agent, "_get_recipient_address", return_value=None)
+    ok, funded, failed = agent._send_batch_transaction(agent.miners[0], [{"id": "user-001"}])
+    assert (ok, funded, failed) == (False, [], ["user-001"])
+    assert agent._timed_out_last_send is False         # an early return must not keep the old True

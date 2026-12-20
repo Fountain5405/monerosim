@@ -1177,6 +1177,8 @@ class MinerDistributorAgent(BaseAgent):
         Returns:
             Tuple of (success, list of funded recipient IDs, list of failed recipient IDs)
         """
+        self._timed_out_last_send = False   # callers read it after every call, early returns included
+
         if not recipients:
             self.logger.warning("No recipients provided for batch transaction")
             return False, [], []
@@ -1235,8 +1237,6 @@ class MinerDistributorAgent(BaseAgent):
         num_outputs = len(destinations)
         total_amount = per_output_amount * num_outputs
         per_recipient_total = per_output_amount * num_outputs_per_recipient
-
-        self._timed_out_last_send = False
 
         # Connect to miner's wallet RPC with retries
         for attempt in range(self.max_retries):
