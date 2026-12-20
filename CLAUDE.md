@@ -75,6 +75,10 @@ that uses the simulator lives in `studies/`. The repository is public.
   need `venv/`).
 - `venv/bin/python -m pytest -q` (testpaths: agents, scripts, tests, studies, analysis;
   tests marked `slow` are skipped; a lane box runs them with `-m slow`).
+- `venv/bin/python -m pytest -q -m slow scripts/test_shell_scripts.py` (about
+  2.5 min): the hermetic `scripts/test_*.sh` that take 5-30 s each. The quick
+  shell tests already run in the default pytest. Run both after changing
+  `run_sim.sh` or any shell script.
 - `./scripts/smoke_test.sh` (quickstart) for behaviour changes;
   `./scripts/smoke_test.sh refactor_gate` for refactors.
 - `./scripts/stock_equivalence.sh` after changing `patches/series` or any

@@ -500,6 +500,8 @@ absent. For an archived run, `run_sim.sh` materializes both: the per-writer
 files under `transaction_registry/transactions/` and the legacy array at
 `transaction_registry/transactions.json`.
 
+A ledger entry may carry a `status`: after a transfer whose RPC call timed out, the agent writes `unknown` and then `reconciled` (the transfer exists; a real transaction) or `not_sent`. `unknown` and `not_sent` entries have no `tx_hashes` and are not transactions; `tx-analyzer`, `scripts/analyze_success_criteria.py` and the monitor skip them. See [ARCHITECTURE.md](ARCHITECTURE.md#transaction-ledger-entries). Agent failure events (`setup_failed`, `wallet_lost`, `recovered`) are in the sibling `agent_health/` stream (archived under `shared/agent_health/`); the monitor reads them for the "Agents healthy" criterion.
+
 ### Different results between runs
 Both implementations use deterministic tie-breaking. If results differ, ensure you're analyzing the same `shadow.data/` directory.
 

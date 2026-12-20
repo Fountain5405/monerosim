@@ -467,7 +467,7 @@ To rebuild only `monerod-sim` after a patch change, run `./setup.sh --sim-binary
 
 ## Testing
 
-The Tier 2 smoke test runs a real Shadow simulation end-to-end and then evaluates the resulting archive against a stricter baseline than the default 4 PASS/FAIL success criteria (block height, blocks-mined floor, per-node height spread, per-user transaction floor, disallowed log patterns, etc.). It exists to catch regressions that the loose default checks miss (e.g., wallets sending only a handful of transactions before dying).
+The Tier 2 smoke test runs a real Shadow simulation end-to-end and then evaluates the resulting archive against a stricter baseline than the default PASS/FAIL success criteria (block height, blocks-mined floor, per-node height spread, per-user transaction floor, disallowed log patterns, etc.). It exists to catch regressions that the loose default checks miss (e.g., wallets sending only a handful of transactions before dying).
 
 ```bash
 ./scripts/smoke_test.sh                # quickstart, ~15 min wall

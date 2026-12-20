@@ -207,7 +207,9 @@ was before this feature.
 `stop_mining`/`mining_status`, monerod's older positional-params RPC
 style) was added by this feature — native mode calls the same stock RPC
 methods every other daemon exposes, but monerosim's RPC client didn't have
-a caller for them before.
+a caller for them before. A legacy reply whose `status` is missing or not
+`OK` (`BUSY`, for one) raises `RPCError`, and the lifecycle driver treats it as
+"not accepted yet" and retries.
 
 ## 6. Cost model
 

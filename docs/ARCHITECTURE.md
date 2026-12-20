@@ -114,6 +114,8 @@ Agents are autonomous participants that run inside Shadow alongside monerod and 
   transactions/            # Transaction log: one append-only <agent_id>.jsonl
                            #   per writer, no lock (agents/shared_records.py);
                            #   global order is (timestamp, writer_id, seq)
+  agent_health/            # <agent_id>.jsonl, one per writer: setup_failed,
+                           #   wallet_lost and recovered events (regular_user)
   [agent]_stats.json       # Per-agent statistics
 ```
 
@@ -124,6 +126,20 @@ torn last line (an append in progress). `run_sim.sh` archives the directory
 as-is under `transaction_registry/transactions/` and additionally
 materializes the legacy single-array `transaction_registry/transactions.json`
 at archive time, for tools that still expect that shape.
+
+#### Transaction ledger entries
+
+A normal entry has `tx_hashes`, `sender_id`, `recipients` (`[{id, amount}]`),
+`total_amount` and `timestamp`, and no `status`. When a transfer's RPC call
+times out on the client side, the wallet may still have sent it, so the agent
+(a regular user or the miner distributor) does not re-send. It writes an entry
+with `status: "unknown"` and an empty `tx_hashes`, then asks the wallet
+(`get_transfers`) what happened and writes a second entry: `reconciled` (the
+normal fields plus `status`, with the real hashes) or `not_sent` (empty
+`tx_hashes`). `unknown` and `not_sent` entries are not transactions: the
+monitor's summary, `scripts/analyze_success_criteria.py` and `tx-analyzer` skip
+them. A `reconciled` entry is a transaction. The helper is
+`agents/transfer_outcome.py`.
 
 ### 3. shadowformonero Integration
 

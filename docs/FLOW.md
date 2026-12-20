@@ -171,9 +171,10 @@ Shadow isolates each host's network, but `/tmp` is shared across all hosts. Mone
 
 | File | Written by | Read by | Content |
 |------|-----------|---------|---------|
-| `agent_registry.json` | Rust orchestrator (pre-simulation) | All Python agents | Agent IDs, IPs, ports, capabilities, attributes |
+| `agent_registry.json` | Rust orchestrator (pre-simulation) | All Python agents | Agent IDs, IPs, ports, capabilities, attributes. An agent that runs a daemon also has `daemon_online_windows`: `[[start_s, end_s or null], ...]`, one pair per daemon process (turnover sessions, `daemon_N` phases), which the monitor uses to tell a node that is offline by design from one that stopped answering |
 | `miners.json` | Rust orchestrator (pre-simulation) | Autonomous miners, DNS server | Miner IDs, IPs, hashrate weights |
 | `public_nodes.json` | Rust orchestrator (pre-simulation) | Wallet-only agents | Daemon nodes available for remote connection |
+| `transactions/`, `agent_health/` | Regular users, miner distributor (runtime) | Monitor, analysis tools | Append-only `<agent_id>.jsonl` ledgers: sent transactions (with `status` entries for timed-out transfers, see [ARCHITECTURE.md](ARCHITECTURE.md#transaction-ledger-entries)) and agent failure events |
 | `[agent]_wallet/` | Rust orchestrator (pre-simulation), wallet-rpc (runtime) | wallet-rpc | Wallet data directories; also wallet-rpc's log, `monero-wallet-rpc.log` |
 
 The registries and wallet directories are created **before the simulation starts** by the Rust orchestrator. Python agents read registries at runtime to discover peers. The `AgentDiscovery` class caches registry reads with a 5-second TTL to avoid excessive filesystem I/O.

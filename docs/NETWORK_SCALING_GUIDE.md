@@ -298,7 +298,7 @@ agents:
     wallet: monero-wallet-rpc
     script: agents.regular_user
     can_receive_distributions: true
-    transaction_interval: 300      # Seconds between transactions
+    transaction_interval: 300      # Seconds paused between send attempts; each sends with probability 0.75 (see CONFIGURATION.md)
 ```
 
 See [CONFIGURATION.md](CONFIGURATION.md) for every agent key and [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md) for ranges, staggers and `auto` values.
@@ -308,7 +308,7 @@ See [CONFIGURATION.md](CONFIGURATION.md) for every agent key and [SCENARIO_FORMA
 ```yaml
 general:
   stop_time: "2h"              # Simulation duration
-  log_level: "info"            # Logging verbosity
+  agent_log_level: INFO        # Python agents: DEBUG, INFO, WARNING or ERROR
 ```
 
 ## Advanced Usage
@@ -361,26 +361,23 @@ For simulations with 1000+ agents:
 
 ### Debugging Large-Scale Simulations
 
-Enable detailed logging:
+Enable detailed agent logging (the daemons' own level is `general.daemon_defaults.log-level`):
 
 ```yaml
 general:
-  log_level: "debug"
+  agent_log_level: DEBUG
 ```
 
-Check agent placement:
+Check agent placement (the registry has no region field; an agent's IP shows where it sits, and [FLOW.md](FLOW.md#ip-allocation) maps first octets to regions):
 
 ```bash
-# View agent distribution
+# Count agents per first IP octet
 python3 -c "
 import json
+from collections import Counter
 with open('/tmp/monerosim-<id>/shared/agent_registry.json') as f:
-    agents = json.load(f)
-    regions = {}
-    for agent in agents:
-        region = agent.get('region', 'unknown')
-        regions[region] = regions.get(region, 0) + 1
-    print('Agent distribution by region:', regions)
+    agents = json.load(f)['agents']
+print(Counter(a['ip_addr'].split('.')[0] for a in agents))
 "
 ```
 

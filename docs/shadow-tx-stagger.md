@@ -56,8 +56,12 @@ user-002: activity_start_time = 32420  (09:00:20)
 user-003: activity_start_time = 32440  (09:00:40)
 ```
 
-This produces an even cadence of one transaction every 20 seconds across the
-network, preventing any single daemon from being overwhelmed.
+This produces an even cadence of one send attempt every 20 seconds across the
+network, preventing any single daemon from being overwhelmed. An attempt sends
+only with probability `tx_send_probability` (default 0.75), and the interval is
+a pause after each attempt's own work, so the transaction rate is lower than one
+per 20 seconds: about `0.75 / (20 + time per attempt / num_users)` per second here
+(see `transaction_interval` in [CONFIGURATION.md](CONFIGURATION.md#regular-user-agent)).
 
 ## Calibration
 

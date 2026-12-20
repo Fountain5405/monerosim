@@ -29,7 +29,7 @@ general:
   stop_time: "8h"                  # Required. Simulation duration (e.g., "30m", "2h", "8h")
   simulation_seed: 12345           # Global seed for deterministic simulations (default: 12345)
   parallelism: 0                   # Shadow worker threads: 0=all free physical cores (run_sim.sh), 1=deterministic, N=fixed
-  log_level: info                  # Agent log level: trace/debug/info/warn/error
+  agent_log_level: INFO            # Python agents' log level: DEBUG/INFO/WARNING/ERROR (default INFO)
   shadow_log_level: info           # Shadow's own log level
   progress: true                   # Show simulation progress on stderr
   enable_dns_server: true          # Enable DNS server for monerod peer discovery
@@ -66,7 +66,7 @@ general:
 | `stop_time` | string | required | Simulation duration |
 | `simulation_seed` | u64 | 12345 | Seed for deterministic simulations |
 | `parallelism` | u32 | 0 (auto) | Shadow worker threads, one per physical core. `run_sim.sh` gives each run its own cores: it skips cores that other live Shadow runs have pinned and starts Shadow under `taskset` with the rest. 0 takes one core per simulated host, up to every free core (Shadow never runs more workers than hosts; its own auto mode would count only one socket's cores, 64 of 128 on a 2 x 64-core box). N takes N cores (again at most one per host), which leaves the rest of the machine to runs started later. Set N if another simulation may run at the same time; see [Running several simulations at once](#running-several-simulations-at-once). Never more than the physical cores: two workers per core ran 1.29x slower. |
-| `log_level` | string | "info" | Agent log level |
+| `agent_log_level` | string | "INFO" | Log level of every Python agent, the DNS agent included (`--log-level`). One of `DEBUG`, `INFO`, `WARNING`, `ERROR`, upper case; anything else is an error. Each log record is printed once, as `<time> - <agent id> - <logger name> - <LEVEL> - <message>`. At `DEBUG` the agents also print one line per HTTP request (`urllib3`). `log_level` (the old key) was removed: it only set an environment variable nothing read, and a config that sets it is an error naming the real settings: `agent_log_level`, `daemon_defaults.log-level`, `wallet_defaults.log-level` and `shadow_log_level`. |
 | `shadow_log_level` | string | "info" | Shadow log level |
 | `progress` | bool | true | Show progress on stderr |
 | `enable_dns_server` | bool | false | Enable DNS discovery agent. Every shipped config sets it to `true`. |
@@ -412,6 +412,12 @@ agents:
     can_receive_distributions: true
 ```
 
+`transaction_interval` is not the time between transactions. It is the pause, in seconds, between a user's send attempts (default 60). Each attempt happens only if the wallet has an unlocked balance, and then sends with probability `tx_send_probability` (an `attributes:` entry, default `0.75`). The pause comes after the attempt's own work (balance query, wallet refresh, the send call). The mean gap between a user's transactions is therefore about `(transaction_interval + time per attempt) / tx_send_probability`: with the defaults, at least 60 / 0.75 = 80 s, not 60 s. A user sends about `0.75 x (activity time / interval)` transactions; set `tx_send_probability: "1.0"` for one attempt per interval. Each send's amount is uniform between `min_transaction_amount` and `max_transaction_amount` (defaults 0.1 and 1.0 XMR); the amount is not checked against the balance, so an underfunded send fails and is logged only.
+
+If a send's RPC call times out, the agent does not retry it. It records the attempt with status `unknown`, asks the wallet (`get_transfers`) what happened, and records the outcome as `reconciled` (the transfer went out) or `not_sent`; see [Transaction ledger](ARCHITECTURE.md#transaction-ledger-entries). It sends nothing else while an attempt is unresolved.
+
+If wallet setup fails at start-up, the agent retries it with a pause that starts at 30 s and doubles up to 300 s, and records the failure in the `agent_health` stream, which the monitor reports (see [Running Simulations](RUNNING_SIMULATIONS.md)). There is no wallet-rpc restart path any more (`restart_wallet_rpc` was removed).
+
 ### Miner Distributor
 
 Distributes mining rewards to eligible wallets:
@@ -421,10 +427,14 @@ agents:
   miner-distributor:
     script: agents.miner_distributor
     wait_time: 14400
-    initial_fund_amount: "1.0"
-    max_transaction_amount: "2.0"
-    min_transaction_amount: "0.5"
+    md_n_recipients: 8
+    md_out_per_tx: 2
+    md_output_amount: 5.0
 ```
+
+`md_output_amount` XMR goes to each output as given: `min_transaction_amount` and `max_transaction_amount` do not gate it (they used to, and a low `md_output_amount` then blocked all funding). The distributor still accepts the two keys and the generator still checks them, but they have no other effect on it. `initial_fund_amount` was removed (the distributor never used it); a config that sets it is an error.
+
+The distributor funds recipients in batches. Each cycle takes the next `md_n_recipients` funded recipients (never more than there are, so a recipient is not listed twice in one batch) and then moves on past the last recipient actually funded, so recipients left out of a trimmed or failed batch come first in the next one. If the chosen miner cannot send (not enough unlocked balance, "not enough outputs to use", "tx not possible"), the distributor moves to the next miner at once, without retrying. A send whose RPC call times out is handled as for a regular user: it is recorded as `unknown` and reconciled before anything else is sent. The attribute `miner_selection_strategy` picks the miner: `weighted` (default, by hashrate), `balance` (the miner with the most unlocked balance, ties to the lowest agent id) or `random`.
 
 ### Simulation Monitor
 
@@ -449,12 +459,14 @@ agents:
   light-user-001:
     daemon:
       address: "auto"              # "auto" for discovery, or specific "ip:port"
-      strategy: random             # random, first, or round_robin
+      strategy: random             # random, first, or round_robin (see below)
     wallet: "monero-wallet-rpc"
     script: agents.regular_user
     start_time: 3h
     transaction_interval: 120
 ```
+
+`strategy` picks which public node the wallet-only agent uses. `random` and `first` are as named. `round_robin` is a stable pick per agent, not a rotation: the nodes are sorted by agent id and the agent takes the one at index `sha256(agent_id) mod N`, so agents spread over the nodes and an agent always gets the same node. Runs made before this change put every `round_robin` agent on the first node, so the same config now gives different daemon assignments.
 
 ### Per-Agent Overrides
 
@@ -521,16 +533,15 @@ agents:
 | `script` | string | Python script module (e.g., `"agents.autonomous_miner"`) |
 | `start_time` | string or integer | When to start this agent (e.g., `"0s"`, `"3h"`, or `10800` for seconds). Must be before `general.stop_time` |
 | `hashrate` | u32 | Mining hashrate (presence identifies agent as miner) |
-| `transaction_interval` | u32 | Seconds between transactions (regular users) |
+| `transaction_interval` | u32 | Regular users: seconds paused between send attempts (default 60). Each attempt sends with probability `tx_send_probability` (default 0.75), so the mean gap between transactions is about `(interval + time per attempt) / probability`; see [Regular User Agent](#regular-user-agent) |
 | `activity_start_time` | u32 | Seconds from sim start when activity begins |
 | `can_receive_distributions` | bool | Whether miner_distributor can fund this agent |
 | `wait_time` | u32 | Miner distributor: seconds before starting |
-| `initial_fund_amount` | string | Miner distributor: initial fund amount in XMR |
-| `max_transaction_amount` | string | Max transaction amount in XMR |
-| `min_transaction_amount` | string | Min transaction amount in XMR |
+| `max_transaction_amount` | string | Regular users: upper end of each transaction's amount, XMR (default 1.0). Passed to the agent. A value that is not a number above 0 is an error. Has no effect on the miner distributor, which sends `md_output_amount` as given |
+| `min_transaction_amount` | string | Regular users: lower end of each transaction's amount, XMR (default 0.1); same checks. If both are set, `min` must not exceed `max`. If only one is set it is checked against the other's default (`min` above 1.0 or `max` below 0.1 is an error) |
 | `md_n_recipients` | u32 | Miner distributor: recipients per batch transaction (default 8). `md_n_recipients * md_out_per_tx` is capped by Monero's limit of 16 outputs per transaction |
 | `md_out_per_tx` | u32 | Miner distributor: outputs each recipient gets per transaction (default 2) |
-| `md_output_amount` | f64 | Miner distributor: XMR per output (default 5.0) |
+| `md_output_amount` | f64 | Miner distributor: XMR per output (default 5.0), sent as given |
 | `poll_interval` | u32 | Monitor: seconds between status checks |
 | `status_file` | string | Monitor: path for status output |
 | `enable_alerts` | bool | Monitor: enable alert notifications |
@@ -539,7 +550,7 @@ agents:
 | `wallet_options` | map | Per-agent wallet CLI overrides |
 | `daemon_env` | map | Environment variables for daemon |
 | `wallet_env` | map | Environment variables for wallet |
-| `attributes` | map | Custom key-value pairs passed to agent scripts, as strings. Settings that only a script reads go here, not at agent level: `tx_send_probability` on a user (default `0.75`) and `md_funding_cycle_interval` on the miner distributor (a duration, default 300s) |
+| `attributes` | map | Custom key-value pairs passed to agent scripts, as strings. Settings that only a script reads go here, not at agent level: `tx_send_probability` on a user (default `0.75`, see [Regular User Agent](#regular-user-agent)), `miner_selection_strategy` on the miner distributor (`weighted`, `balance` or `random`, default `weighted`) and `md_funding_cycle_interval` on the miner distributor (a duration, default 300s) |
 | `daemon_args` / `wallet_args` | list | Legacy extra CLI arguments; prefer `daemon_options` / `wallet_options` |
 | `python_venv` | string | A virtualenv directory for this agent's Python wrapper. Overrides `general.python_venv`; same rules (`<dir>/bin/python3` must exist, a relative path resolves against the repo root, `PYTHONPATH` is the repo dir only). Accepted but unused on an agent with no Python script |
 | `peers` | map | P2P peering pins, by agent id: `exclusive` (list; `--add-exclusive-node`, so the daemon dials only these but still accepts inbound), `priority` (list; `--add-priority-node`, sticky), `in_peers` (`--in-peers`; 0 refuses inbound), `out_peers` (`--out-peers`). Ids resolve to `ip:port` at generation time. Not allowed: `priority` under `peer_mode: Hardcoded` |
@@ -560,3 +571,5 @@ For fully reproducible simulations:
 4. Do not enable `native_preemption`
 
 The same configuration with these settings will produce identical simulation results across runs.
+
+The Python agents draw their random numbers from `simulation_seed` and their own agent id, so two agents differ and one agent repeats across runs. This includes the study agents `eclipse_fakepeer`, `eclipse_injector` and `spy_proxy`, which used an unseeded random generator until 2026-12; their draws (peer ids, sampled peer-list records, dial order) now repeat for a given seed and differ from earlier runs of the same config.
