@@ -64,11 +64,13 @@ parser shape, RPC payloads, DNS resolution, registry caching, helpers.
 at repo root sets the path.
 
 Tests marked `slow` are skipped by default; run them with `pytest -m slow`.
-`scripts/test_shell_scripts.py` is one of them: it runs every hermetic
-`scripts/test_*.sh` (fakes on PATH, no Shadow; about 3 minutes in all) and
-picks up new ones automatically. Scripts that need a real simulation, such
-as `test_parallel_runs.sh`, are listed in its `EXCLUDED` table with the
-reason.
+`scripts/test_shell_scripts.py` runs every hermetic `scripts/test_*.sh`
+(fakes on PATH, no Shadow) and picks up new ones automatically. The quick
+scripts (about 25 s together) run in the default `pytest -q`; the ones in its
+`SLOW` table take 5-30 s each and run with
+`pytest -m slow scripts/test_shell_scripts.py` (about 2.5 minutes). Scripts
+that need a real simulation, such as `test_parallel_runs.sh`, are listed in
+its `EXCLUDED` table with the reason.
 
 ### Tier 2 — Shadow smoke test (pre-release, ~15 min wall)
 
