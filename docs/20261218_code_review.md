@@ -263,11 +263,12 @@ Fixed on the F1 builder's branch; the SHAs change when they are cherry-picked.
 |---|---|---|---|
 | B5-1 | "Agents healthy" failed a run when a regular user's own daemon was offline by design (turnover gap, a node that left) and its last event was `wallet_lost` | P2 | fixed c41bddcf: a failure does not count while the agent's own daemon is offline by design or within 600 s of its return; new `agents_failed_offline_by_design` |
 | B5-2 | The distributor's `_timed_out_last_send` stayed True after an early return of the next `_send_batch_transaction` | P3 | fixed 5bf9e6f9 |
-| B5-3 | A pending timed-out transfer blocked the wallet re-open: `get_transfers` errors (including -13 / "No wallet file") were swallowed for 10 tries first | P3 | fixed 89c80ebd (regular user re-opens and retries without counting the try; the distributor has no re-open path for a miner's wallet, so it is unchanged) |
+| B5-3 | A pending timed-out transfer blocked the wallet re-open: `get_transfers` errors (including -13 / "No wallet file") were swallowed for 10 tries first | P3 | fixed 89c80ebd (regular user re-opens and retries without counting the try; the distributor has no re-open path for a miner's wallet, so it is unchanged); re-open failure reports wallet_lost and backs off (dff5ac2c) |
 | B5-4 | `owns_wallet` stayed False on the "last attempt" wallet path, so the wallet was not stored at shutdown | P3 | fixed 89c80ebd |
 | B5-5 | The one-sided amount check rejected a miner-distributor config whose keys do nothing | P3 | fixed 0c5e71df (the check against 0.1 / 1.0 applies to regular users only) |
 | B5-6 | Per-miner credit is decided once, one block deep, and keyed by hash across all agents (a deeper later reorg is not revisited; a block logged on an RPC thread by two daemons goes to one of them) | P3 | open: documented (c41bddcf) |
 | B5-7 | Timed-out transfer reconciliation matches by address set and time, not by amounts | P3 | open: no wrong match found |
+| B5-8 | The summary counted two alert conditions for a monitor cycle with no node expected up (all inside their start grace), so a healthy quickstart run showed alerts 3 against a baseline of 0 (smoke at 52fd8c52) | P3 | fixed 1e1540a8 |
 
 ### Found in the review of batches 1-3 (fixed in batch 4)
 
