@@ -117,6 +117,7 @@ def parse_summary(summary_path: Path) -> Dict[str, Any]:
         ("Blocks propagated", "blocks_propagated"),  # legacy runs only
         ("Transactions broadcast", "transactions_created_broadcast"),
         ("Transactions in blocks", "transactions_in_blocks"),
+        ("Agents healthy", "agents_healthy"),  # absent in runs before 2026-12-20
     ]:
         m = re.search(rf"^\s+{re.escape(label)}\s+(PASS|FAIL|N/A)$", text, re.MULTILINE)
         if m:

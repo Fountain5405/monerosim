@@ -1049,3 +1049,54 @@ def test_check_wrapped_binaries_string_args(tmp_path, capsys):
         {'path': '/s/monerod-quiet', 'args': f'{tmp_path}/gone --y'}]}}}))
     rc, out = _run(capsys, ['check-wrapped-binaries', '--shadow-config', str(cfg)])
     assert rc == 1 and f'{tmp_path}/gone (host h)' in out
+
+
+# AGT-4: the summary shows the agent-health figures and the "Agents healthy"
+# criterion; reports without them (older runs) render as before.
+def _health_report(tmp_path, **summary_extra):
+    base = {k: v for k, v in FINAL_REPORT.items() if k != "historical_data"}
+    sc = {"blocks_created": True, "transactions_in_blocks": True, **summary_extra.pop("sc", {})}
+    report = {**base, "summary": {**base["summary"], "success_criteria": sc, **summary_extra}}
+    p = tmp_path / "final_report.json"
+    p.write_text(json.dumps(report))
+    return p
+
+
+def _summary_text(report, tmp_path, capsys):
+    out = tmp_path / "summary.txt"
+    _run(capsys, ["write-summary-report", "--report", str(report), "--out", str(out),
+                  "--run-name", "r", "--wall-time", "1h", "--exit-code", "0"])
+    return out.read_text()
+
+
+def test_summary_prints_failed_agents_and_the_failing_criterion(tmp_path, capsys):
+    report = _health_report(tmp_path, agents_failed_count=2, agents_failed=["user-003", "user-009"],
+                            agents_with_failure_events=3, sc={"agents_healthy": False})
+    text = _summary_text(report, tmp_path, capsys)
+    assert "  Agents healthy                 FAIL" in text
+    assert "Agents failed:    2 (user-003, user-009)" in text
+    assert "Agents with failure events: 3" in text
+    assert "Result: SOME CHECKS FAILED" in text
+    _, out = _run(capsys, ["print-summary-kv", "--report", str(report)])
+    assert "CRITERIA=Agents healthy: FAIL" in out
+    assert _kv(out)["ALL_PASS"] == "no"
+
+
+def test_summary_prints_a_passing_agents_healthy(tmp_path, capsys):
+    report = _health_report(tmp_path, agents_failed_count=0, agents_failed=[],
+                            agents_with_failure_events=1, sc={"agents_healthy": True})
+    text = _summary_text(report, tmp_path, capsys)
+    assert "  Agents healthy                 PASS" in text
+    assert "Agents failed:    0\n" in text
+    assert "Agents with failure events: 1" in text
+    assert "Result: ALL CHECKS PASSED" in text
+
+
+def test_summary_of_an_older_report_has_no_agent_lines(tmp_path, capsys):
+    report = _health_report(tmp_path)
+    text = _summary_text(report, tmp_path, capsys)
+    assert "Agents" not in text
+    assert "Result: ALL CHECKS PASSED" in text
+    _, out = _run(capsys, ["print-summary-kv", "--report", str(report)])
+    assert "Agents healthy" not in out
+    assert _kv(out)["ALL_PASS"] == "yes"

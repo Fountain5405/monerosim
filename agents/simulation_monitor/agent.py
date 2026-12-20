@@ -1685,6 +1685,28 @@ class SimulationMonitorAgent(BaseAgent):
         except Exception as e:
             self.logger.error(f"Failed to generate final report: {e}")
 
+    # agent_health events (agents/base_agent.py record_health) that mean the agent is failing.
+    HEALTH_FAILURE_EVENTS = ("setup_failed", "wallet_lost")
+
+    def _agent_health(self) -> Dict[str, Any]:
+        """Read the agent_health stream: agents whose last event is a failure,
+        and the number of agents with any failure event. An absent stream
+        (nothing failed, or an older run) gives zeros."""
+        last: Dict[str, str] = {}
+        ever_failed = set()
+        try:
+            for rec in load_records(self.shared_dir, "agent_health"):
+                agent_id = rec.get("agent_id") or rec.get("writer_id")
+                if not agent_id:
+                    continue
+                last[agent_id] = rec.get("event")
+                if rec.get("event") in self.HEALTH_FAILURE_EVENTS:
+                    ever_failed.add(agent_id)
+        except Exception as e:
+            self.logger.error(f"Error reading agent_health records: {e}")
+        failed = sorted(a for a, ev in last.items() if ev in self.HEALTH_FAILURE_EVENTS)
+        return {"failed": failed, "ever_failed": len(ever_failed)}
+
     def _generate_summary(self) -> Dict[str, Any]:
         """Generate a summary of the monitoring session."""
         if not self.history_cycles:
@@ -1692,6 +1714,7 @@ class SimulationMonitorAgent(BaseAgent):
 
         # Whether the transaction criteria apply to this run at all.
         tx_workload_expected = self._tx_workload_expected()
+        health = self._agent_health()
 
         summary = {
             "total_nodes": 0,
@@ -1703,6 +1726,11 @@ class SimulationMonitorAgent(BaseAgent):
             "total_transactions_created": self.transaction_stats["total_created"],
             "total_transactions_in_blocks": self.transaction_stats["total_in_blocks"],
             "wallets_with_balance": len(self.transaction_stats["nodes_with_balance"]),
+            # Agents whose last agent_health event is a failure (setup_failed /
+            # wallet_lost), and agents that had any failure event.
+            "agents_failed_count": len(health["failed"]),
+            "agents_failed": health["failed"],
+            "agents_with_failure_events": health["ever_failed"],
             # Locally added blocks that are not on the main chain, per miner.
             "orphaned_blocks_by_miner": {a: self.orphaned_blocks_by_agent.get(a, 0)
                                          for a in sorted(self.local_blocks)},
@@ -1727,7 +1755,9 @@ class SimulationMonitorAgent(BaseAgent):
                 "transactions_in_blocks": (
                     self.transaction_stats["total_in_blocks"] > 0
                     if tx_workload_expected else "n/a"
-                )
+                ),
+                # No agent ended the run in a failure state (absent stream: pass).
+                "agents_healthy": not health["failed"],
             }
         }
 

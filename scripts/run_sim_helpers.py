@@ -98,6 +98,8 @@ CRITERIA_LABELS = {
     "actual_blocks_propagated": "Blocks propagated (actual)",
     "transactions_created_broadcast": "Transactions broadcast",
     "transactions_in_blocks": "Transactions in blocks",
+    # Reports written before 2026-12-20 have no such key; it is then not shown.
+    "agents_healthy": "Agents healthy",
     # Legacy only: reports archived before 2026-09-20 carry "blocks_propagated",
     # which measured funded nodes rather than propagation. Kept so old runs still
     # render, under its original label so existing parsers keep matching. The
@@ -1745,6 +1747,11 @@ def cmd_write_summary_report(args: argparse.Namespace) -> int:
     lines.append(f'  Block height:     {s.get("max_height", 0)}')
     lines.append(f'  Blocks mined:     {s.get("total_blocks_mined", 0)}')
     lines.append(f'  Alerts:           {s.get("alert_count", 0)}')
+    if "agents_failed_count" in s:
+        failed = s.get("agents_failed") or []
+        lines.append(f'  Agents failed:    {s["agents_failed_count"]}'
+                     + (f' ({", ".join(failed)})' if failed else ''))
+        lines.append(f'  Agents with failure events: {s.get("agents_with_failure_events", 0)}')
     if s.get("last_poll_sim_time"):
         lines.append(f'  Figures as of:    {s["last_poll_sim_time"]} sim time '
                      f'(last monitor poll, cycle {s.get("last_poll_cycle", "?")})')

@@ -314,3 +314,34 @@ def test_main_fails_on_summary_with_missing_lines(tmp_path, monkeypatch, capsys)
     for name in ("max_alerts", "wall_time_seconds_max", "all_nodes_within_height_range",
                  "nodes_online_exact"):
         assert f"[FAIL] {name}" in out
+
+
+# AGT-4: "Agents healthy" is a success criterion. A run that ends with an agent
+# in a failure state fails all_success_criteria_pass; a summary without the
+# line (an older run) is judged on the other criteria as before.
+_ALL_PASS = SUMMARY_TEXT.replace("Transactions in blocks         FAIL", "Transactions in blocks         PASS")
+
+
+def _with_agents_healthy(text, mark):
+    return text.replace("  Transactions in blocks         PASS\n",
+                        f"  Transactions in blocks         PASS\n  Agents healthy                 {mark}\n")
+
+
+@pytest.mark.parametrize("mark,expected", [("PASS", True), ("FAIL", False)])
+def test_agents_healthy_criterion_counts_in_the_verdict(tmp_path, mark, expected):
+    p = tmp_path / "summary.txt"
+    p.write_text(_with_agents_healthy(_ALL_PASS, mark))
+    d = parse_summary(p)
+    assert d["success_criteria"]["agents_healthy"] is expected
+    assert d["all_success_criteria_pass"] is expected
+    a = Assertions()
+    assert_metrics(d, {"all_success_criteria_pass": True}, a)
+    assert (a.passes, a.failures) == ((1, 0) if expected else (0, 1))   # still one assertion
+
+
+def test_summary_without_agents_healthy_is_judged_as_before(tmp_path):
+    p = tmp_path / "summary.txt"
+    p.write_text(_ALL_PASS)
+    d = parse_summary(p)
+    assert "agents_healthy" not in d["success_criteria"]
+    assert d["all_success_criteria_pass"] is True
