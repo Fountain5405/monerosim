@@ -63,7 +63,7 @@ cd monerosim
 #    run_sim.sh shows a live progress display by default
 #    (height, blocks, tx counts, sync %, ETA). Pass --no-monitor
 #    to suppress it. The full monitor log is archived to
-#    archived_runs/<TS>_<name>/monerosim_monitor.log after the run.
+#    archived_runs/<TS>_<name>/shadow.data/monerosim_monitor.log after the run.
 ./run_sim.sh --config test_configs/quickstart.yaml
 ```
 
@@ -80,7 +80,8 @@ general:
   shadow_log_level: warning
   progress: true
   runahead: 100ms
-  parallelism: 0       # Shadow workers: 0 = one per host, up to every free physical core; set e.g. 64 if another sim may run at the same time
+  # parallelism: 0 (default) = one per host, up to every free physical core. Running another sim at the same
+  # time? Set e.g. `parallelism: 64` in each (docs/CONFIGURATION.md, several simulations).
   process_threads: 2   # thread-pool size INSIDE each daemon (x every node), not Shadow parallelism -- keep small
   native_preemption: true
   daemon_defaults:
@@ -89,6 +90,12 @@ general:
     db-sync-mode: fastest
     no-zmq: true
     non-interactive: true
+    # max-connections-per-ip: 1
+    #   Unset, monerosim injects 4 (stock monerod defaults to 1). Cap 4 lets
+    #   small/dense networks like this one maintain a stable mesh; at 15
+    #   nodes the stock default refuses thousands of same-IP connections.
+    #   Verified to make no measurable difference at 1000-node scale.
+    #   Uncomment (=1) for strict stock-monerod fidelity.
   wallet_defaults:
     log-level: 1
 network:
@@ -178,7 +185,7 @@ python3 -m scripts.scenario_parser my.scenario.yaml -o my.yaml
 
 `run_sim.sh` does not auto-expand the compact format — always pass the expanded `.yaml`. (You can also invoke the orchestrator directly, but use a directory of your own rather than the checkout root; `run_sim.sh` itself now runs each simulation from its own `archived_runs/<run_id>/`, see `docs/20260904_per_run_directories.md`: `target/release/monerosim --config my.yaml --output my_run/shadow_output`, then `~/.monerosim/bin/shadow -d my_run/shadow.data my_run/shadow_output/shadow_agents.yaml`, then `./scripts/check_sim.sh my_run` for status; `run_sim.sh` is a wrapper that does all of this for you.)
 
-Every working config in `test_configs/` ships as a `.scenario.yaml` (compact, hand-edited) and matching `.yaml` (expanded, generated). See [docs/SCENARIO_FORMAT.md](docs/SCENARIO_FORMAT.md) for the full syntax — range expansion, stagger modes (`auto`/`5s`/`batched`/`range`), `auto` timing fields, activity batching, and the `timing:` overrides section.
+Many configs in `test_configs/` come as a `.scenario.yaml` (compact, hand-edited) with a matching `.yaml` (expanded, generated); others exist only as the expanded `.yaml`, and a few scenarios have no expanded file yet. See [docs/SCENARIO_FORMAT.md](docs/SCENARIO_FORMAT.md) for the full syntax — range expansion, stagger modes (`auto`/`5s`/`batched`/`range`), `auto` timing fields, activity batching, and the `timing:` overrides section.
 
 See [`test_configs/`](test_configs/) for working configurations — `quickstart.scenario.yaml` is the entry point, with progressively larger scenarios alongside it.
 

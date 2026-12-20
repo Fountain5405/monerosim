@@ -142,25 +142,28 @@ The alternative would be running all agents on one IP with different ports (e.g.
 
 ## IP Allocation
 
-IPs are assigned through a priority chain:
+IPs are assigned through a priority chain (`get_agent_ip` in `src/ip/allocator.rs`):
 
-1. **Subnet group** (if configured) -- All agents in the same `subnet_group` get IPs from the same /24, useful for simulating Sybil attacks from a single subnet.
-2. **GML pre-allocation** -- If the GML topology node already has an IP attribute.
-3. **AS-aware assignment** -- Maps the GML node's Autonomous System number to a region-appropriate IP range (ARIN ranges for North America, RIPE for Europe, etc.). Each AS gets a /24 in a GML of 1,200 nodes or fewer, and its own /16 in a larger one.
-4. **Switch network** -- With no GML, each host gets the next address from a counter, one /16 per host. The address does not depend on the agent id.
-5. **Global registry** -- Round-robin across 6 geographic regions based on agent index.
-6. **Fallback** -- 198.18.x.x ranges if everything else fails.
+0. **Pinned address** -- An address registered before allocation starts is kept: the `monero-seed-NNN` hosts take Monero's hardcoded fallback seed IPs.
+1. **Subnet group** (if configured) -- All agents in the same `subnet_group` get hosts (from `.10`) of one `100.64.<n>.0/24`, useful for simulating Sybil attacks from a single subnet.
+2. **GML pre-allocation** -- If the agent's GML node has a valid, unused `ip` attribute, the agent gets it.
+3. **AS-aware assignment** -- The node's Autonomous System number picks a region and an address block from that region's first-octet table (below). Each AS gets a /24 in a GML of 1,200 nodes or fewer (third octet 0), and its own /16 in a larger one. Hosts start at `.10`. A GML too large for its region's table is an error, not a quiet fallback.
+4. **Switch network** -- With no GML, each host gets the next address from a counter: `<first>.<second>.0.10`, one /16 per host, first octets drawn from the public /8s that no other path uses (about 31,000 hosts). The address does not depend on the agent id.
+5. **Registry (GML node with no AS number)** -- The region comes from the agent number mod 6 (`user-N` is N, `miner-N` 1000+N, `relay-N` 2000+N, script agents 3000+N, `miner-distributor` 50, `simulation-monitor` 51) and the address is `<octet>.<n/6>.<n mod 256>.<10+...>`, first octets 72 (North America), 91 (Europe), 116 (Asia), 45 (South America), 156 (Africa), 210 (Oceania).
+6. **Fallback** -- `198.18.{10,20,30,40}.x` by agent type, only if the registry fails.
 
-Geographic distribution cycles agents across continents:
+No path hands out 10/8, 172.16/12 or 192.168/16, so peering needs no `--allow-local-ip`. The AS-aware paths take their first octets from these tables, which are disjoint from each other and from the registry and Switch octets (a unit test enforces it):
 
-| Agent index mod 6 | Region | IP range |
-|--------------------|--------|----------|
-| 0 | North America | 10.x.x.x |
-| 1 | Europe | 172.16-31.x.x |
-| 2 | Asia | 203.x.x.x |
-| 3 | South America | 200.x.x.x |
-| 4 | Africa | 197.x.x.x |
-| 5 | Oceania | 202.x.x.x |
+| Region | GML AS numbers (1,200-node GML) | First octets |
+|--------|--------------------------------|--------------|
+| North America | 0-199 | 3, 4, 6, 7, 8, 9, 13, 15, 16, 18, 20, 23, 24, 50, 63-68 |
+| Europe | 200-499 | 2, 5, 25, 31, 37, 46, 51, 62, 77-88 |
+| Asia | 500-799 | 1, 14, 27, 36, 39, 42, 43, 49, 58-61, 101, 103, 110-115 |
+| South America | 800-999 | 177, 179, 181, 186, 187, 189, 190, 191, 200, 201 |
+| Africa | 1000-1099 | 41, 102, 105, 154, 196, 197 |
+| Oceania | 1100-1199 | 120-123, 139, 144, 202, 203 |
+
+In a larger GML the same six regions split the AS numbers in proportion (`calculate_region_boundaries` in `src/ip/as_manager.rs`).
 
 ## Agent Communication via Shared Filesystem
 

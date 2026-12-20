@@ -176,16 +176,18 @@ Uses CAIDA AS-links data for authentic internet topology. Supports variable band
 
 ### IP Allocation
 
-Agents are distributed geographically across 6 continents using subnet-based allocation:
+Agents get their addresses from a priority chain (`src/ip/allocator.rs`): a pinned address (the `monero-seed-NNN` hosts), a `subnet_group` (`100.64.<n>.0/24`), a GML node's own `ip` attribute, then AS-aware allocation, which maps the node's AS number to a region and gives each AS a /24 (a /16 in a GML of more than 1,200 nodes). Without a GML (Switch network) each host gets its own /16 from a counter. Addresses are public (no 10/8, 172.16/12 or 192.168/16), so monerod needs no `--allow-local-ip`. The AS-aware path takes first octets from per-region tables:
 
-| Region | IP range |
-|--------|----------|
-| North America | 10.x.x.x |
-| Europe | 172.16+.x.x |
-| Asia | 203.x.x.x |
-| South America | 200.x.x.x |
-| Africa | 197.x.x.x |
-| Oceania | 202.x.x.x |
+| Region | First octets |
+|--------|--------------|
+| North America | 3, 4, 6, 7, 8, 9, 13, 15, 16, 18, 20, 23, 24, 50, 63-68 |
+| Europe | 2, 5, 25, 31, 37, 46, 51, 62, 77-88 |
+| Asia | 1, 14, 27, 36, 39, 42, 43, 49, 58-61, 101, 103, 110-115 |
+| South America | 177, 179, 181, 186, 187, 189, 190, 191, 200, 201 |
+| Africa | 41, 102, 105, 154, 196, 197 |
+| Oceania | 120-123, 139, 144, 202, 203 |
+
+[FLOW.md](FLOW.md#ip-allocation) has the full chain, including the registry path for GML nodes with no AS number (first octets 72, 91, 116, 45, 156, 210) and the Switch counter.
 
 ## Mining Architecture
 

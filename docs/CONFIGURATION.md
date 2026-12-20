@@ -490,6 +490,8 @@ agents:
     daemon_1_start: "2h30s"
 ```
 
+Wallets take phases the same way, with the keys `wallet_N`, `wallet_N_start`, `wallet_N_stop`, `wallet_N_args` and `wallet_N_env` (see `docs/SCENARIO_FORMAT.md` for the `auto` values of `wallet_1_start`).
+
 Phase numbering must be sequential (0, 1, 2, ...). Non-final phases require a `stop` time. There must be at least 30 seconds between a phase's stop and the next phase's start.
 
 ### Subnet Groups

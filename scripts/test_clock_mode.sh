@@ -3,7 +3,7 @@
 #
 # Drives the real argument loop (extracted from run_sim.sh) and the real
 # check_clock_mode() with a fake Shadow binary:
-#   no flag        -> bootfast (the default since v0.5.0)
+#   no flag        -> bootfast (the default; see CHANGELOG.md)
 #   --no-bootfast  -> Shadow's default clock charge
 #   --bootfast     -> still accepted (explicit)
 #   --allfast      -> allfast; any two different clock flags -> exit 1

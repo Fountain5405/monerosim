@@ -60,35 +60,54 @@ Generated GML: 100 nodes, 512 edges (including 100 self-loops)
 
 ### Create Agent Configuration
 
-Create a configuration file `config_large_scale.yaml`:
+Agents are a map from agent id to settings. A **scenario file** writes a group of agents once with a range (`user-{001..090}`); `scripts.scenario_parser` expands it into the flat config that `monerosim` reads (see [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md)). Create `config_large_scale.scenario.yaml`:
 
 ```yaml
 general:
-  stop_time: "1h"
+  stop_time: 6h
+  simulation_seed: 12345
+  bootstrap_end_time: 4h
+  enable_dns_server: true
 
 network:
-  path: "topology_5k.gml"  # Use the generated GML file
-  peer_mode: "Dynamic"
+  path: topology_5k.gml  # The generated GML file
+  peer_mode: Dynamic
 
 agents:
-  user_agents:
-    # 10 miners using autonomous mining
-    - daemon: "monerod"
-      wallet: "monero-wallet-rpc"
-      mining_script: "agents.autonomous_miner"
-      attributes:
-        is_miner: true
-        hashrate: "10"
-        can_receive_distributions: true
-      count: 10
-    # 90 regular users (sparse placement on 5000 nodes)
-    - daemon: "monerod"
-      wallet: "monero-wallet-rpc"
-      user_script: "agents.regular_user"
-      attributes:
-        transaction_interval: "300"
-        can_receive_distributions: false
-      count: 90
+  # 10 miners using autonomous mining
+  miner-{001..010}:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.autonomous_miner
+    start_time: 0s
+    start_time_stagger: 1s
+    hashrate: [10, 10, 10, 10, 10, 10, 10, 10, 10, 10]
+    can_receive_distributions: true
+
+  # 90 regular users (sparse placement on 5000 nodes)
+  user-{001..090}:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+    start_time: 40m
+    start_time_stagger: 5s
+    transaction_interval: 300
+    activity_start_time: 4h
+    can_receive_distributions: false
+
+  miner-distributor:
+    script: agents.miner_distributor
+    wait_time: 70m
+
+  simulation-monitor:
+    script: agents.simulation_monitor
+    poll_interval: 300
+```
+
+Expand it:
+
+```bash
+python3 -m scripts.scenario_parser config_large_scale.scenario.yaml -o config_large_scale.yaml
 ```
 
 ### Generate Shadow Configuration
@@ -175,21 +194,18 @@ network:
   peer_mode: "Dynamic"     # Use dynamic peer discovery
 
 agents:
-  user_agents:
-    # Define agent templates
-    - daemon: "monerod"
-      wallet: "monero-wallet-rpc"
-      attributes:
-        is_miner: true
-        hashrate: "10"
-      count: 10  # Number of this agent type
+  # A range names a group; the scenario parser expands it to miner-001 ... miner-010
+  miner-{001..010}:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.autonomous_miner
+    hashrate: [10, 10, 10, 10, 10, 10, 10, 10, 10, 10]  # one value per agent
 
-    - daemon: "monerod"
-      wallet: "monero-wallet-rpc"
-      user_script: "agents.regular_user"
-      attributes:
-        transaction_interval: "300"
-      count: 90
+  user-{001..090}:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+    transaction_interval: 300
 ```
 
 **Sparse Placement:**
@@ -216,8 +232,10 @@ Run Monerosim to generate the Shadow configuration.
 
 **Generated Files:**
 - `shadow_output/shadow_agents.yaml`: Main Shadow configuration
-- `shadow_output/agent_registry.json`: Agent information
-- `shadow_output/miners.json`: Miner configuration
+- `<shared dir>/agent_registry.json`: Agent information
+- `<shared dir>/miners.json`: Miner configuration
+
+The shared dir is `/tmp/monerosim-<id>/shared/`; the generator logs the path (`Shared dir: ...`).
 
 ### Step 4: Run and Monitor Simulation
 
@@ -266,27 +284,24 @@ network:
 
 ```yaml
 agents:
-  user_agents:
-    # Miner agents (use mining_script for autonomous mining)
-    - daemon: "monerod"
-      wallet: "monero-wallet-rpc"
-      mining_script: "agents.autonomous_miner"
-      attributes:
-        is_miner: true
-        hashrate: "10"                   # String percentage of total hashrate
-        can_receive_distributions: true
-      count: 10
+  # Miner agents (script: agents.autonomous_miner)
+  miner-{001..010}:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.autonomous_miner
+    hashrate: [10, 10, 10, 10, 10, 10, 10, 10, 10, 10]  # one per agent; relative shares of the network hashrate
+    can_receive_distributions: true
 
-    # Regular user agents (use user_script for transactions)
-    - daemon: "monerod"
-      wallet: "monero-wallet-rpc"
-      user_script: "agents.regular_user"
-      attributes:
-        is_miner: false
-        can_receive_distributions: true
-        transaction_interval: "300"      # Seconds between transactions
-      count: 50
+  # Regular user agents (script: agents.regular_user sends the transactions)
+  user-{001..050}:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+    can_receive_distributions: true
+    transaction_interval: 300      # Seconds between transactions
 ```
+
+See [CONFIGURATION.md](CONFIGURATION.md) for every agent key and [SCENARIO_FORMAT.md](SCENARIO_FORMAT.md) for ranges, staggers and `auto` values.
 
 ### Performance Tuning
 
@@ -359,7 +374,7 @@ Check agent placement:
 # View agent distribution
 python3 -c "
 import json
-with open('shadow_output/agent_registry.json') as f:
+with open('/tmp/monerosim-<id>/shared/agent_registry.json') as f:
     agents = json.load(f)
     regions = {}
     for agent in agents:
