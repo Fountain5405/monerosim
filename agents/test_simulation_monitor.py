@@ -37,7 +37,6 @@ def test_constructor_does_not_raise(shared_dir):
     assert agent.agent_id == "simulation-monitor"
     assert agent.poll_interval == 60
     assert agent.cycle_count == 0
-    assert agent.max_historical_entries == 1000
 
 
 def test_constructor_forwards_shared_dir(shared_dir):
@@ -63,13 +62,11 @@ def test_transaction_stats_initial_shape(shared_dir):
     # Counters
     assert stats["total_created"] == 0
     assert stats["total_in_blocks"] == 0
-    assert stats["total_broadcast"] == 0
     assert stats["blocks_mined"] == 0
     assert stats["last_block_height"] == 0
     assert stats["last_processed_height"] == 0
     # Containers
     assert isinstance(stats["unique_tx_hashes"], set)
-    assert isinstance(stats["pending_txs"], set)
     assert isinstance(stats["included_txs"], set)
     assert isinstance(stats["nodes_with_balance"], dict)
     assert isinstance(stats["tx_created_by_node"], dict)
@@ -116,10 +113,6 @@ def test_transaction_status_reports_pool_and_drops_pool_delta_line(shared_dir):
         shared_dir=shared_dir,
         attributes=[],
     )
-    agent.historical_data = [
-        {"network_metrics": {"max_pool_size": 10}},
-        {"network_metrics": {"max_pool_size": 3}},
-    ]
     network_metrics = {
         "max_pool_size": 3,
         "total_balance": 0,

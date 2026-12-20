@@ -70,7 +70,7 @@ def test_quickstart_per_miner_counts_match_ground_truth():
 def _write_added(path, thread, height, mode="a"):
     with open(path, mode) as f:
         f.write(f"2000-01-01 00:00:01.000\t[{thread}]\tINFO\tblockchain\tsrc/x.cpp:1\t+++++ BLOCK SUCCESSFULLY ADDED\n")
-        f.write(f"2000-01-01 00:00:01.000\t[{thread}]\tINFO\tblockchain\tsrc/x.cpp:1\tid:\t<aa>\n")
+        f.write(f"2000-01-01 00:00:01.000\t[{thread}]\tINFO\tblockchain\tsrc/x.cpp:1\tid:\t<{height:064x}>\n")
         f.write(f"2000-01-01 00:00:01.000\t[{thread}]\tINFO\tblockchain\tsrc/x.cpp:1\tPoW:\t<bb>\n")
         f.write(f"2000-01-01 00:00:01.000\t[{thread}]\tINFO\tblockchain\tsrc/x.cpp:1\tHEIGHT {height}, difficulty:\t5\n")
 
@@ -81,26 +81,26 @@ def test_monitor_credits_miner_and_survives_chunk_split_and_rotation(agent, tmp_
     agent.daemon_log_files = {"miner-001": str(log)}
     agent.log_file_positions = {str(log): 0}
     agent._parse_daemon_logs_for_mining()
-    assert agent.total_blocks_mined_by_agent == {"miner-001": 1}
+    assert _mined(agent) == 1
 
     # A poll that lands between ADDED and its HEIGHT line must not lose the block.
     with open(log, "a") as f:
         f.write("2000-01-01 00:00:02.000\t[RPC0]\tINFO\tblockchain\tsrc/x.cpp:1\t+++++ BLOCK SUCCESSFULLY ADDED\n")
-        f.write("2000-01-01 00:00:02.000\t[RPC0]\tINFO\tblockchain\tsrc/x.cpp:1\tid:\t<cc>\n")
+        f.write(f"2000-01-01 00:00:02.000\t[RPC0]\tINFO\tblockchain\tsrc/x.cpp:1\tid:\t<{6:064x}>\n")
         f.write("2000-01-01 00:00:02.000\t[RPC0]\tINFO\tblockchain\tsrc/x.c")  # partial line
     agent._parse_daemon_logs_for_mining()
-    assert agent.total_blocks_mined_by_agent == {"miner-001": 1}
+    assert _mined(agent) == 1
     with open(log, "a") as f:
         f.write("pp:1\tPoW:\t<dd>\n")
         f.write("2000-01-01 00:00:02.000\t[RPC0]\tINFO\tblockchain\tsrc/x.cpp:1\tHEIGHT 6, difficulty:\t5\n")
     agent._parse_daemon_logs_for_mining()
-    assert agent.total_blocks_mined_by_agent == {"miner-001": 2}
+    assert _mined(agent) == 2
 
     # MEAS-10: rotated (smaller) file -> offset resets to 0 and new content is read.
     _write_added(log, "RPC1", 7, "w")
     assert log.stat().st_size < agent.log_file_positions[str(log)]
     agent._parse_daemon_logs_for_mining()
-    assert agent.total_blocks_mined_by_agent == {"miner-001": 3}
+    assert _mined(agent) == 3
 
 
 def _rotate(log, stamp):
@@ -111,7 +111,8 @@ def _rotate(log, stamp):
 
 
 def _mined(agent):
-    return agent.total_blocks_mined_by_agent.get("miner-001", 0)
+    """Blocks the monitor read as locally added by miner-001 (credit to the main chain is separate)."""
+    return len(agent.local_blocks.get("miner-001", {}))
 
 
 def _watch(agent, log):
@@ -334,8 +335,8 @@ def test_summary_has_no_dead_fields_and_labels_poll_time(agent):
     agent._analyze_network_health({**nd, "dead": _healthy()})   # it answered once, earlier
     m = agent._analyze_network_health(nd)
     agent.cycle_count = 7
-    agent.historical_data = [{"simulation_time": "2000-01-01 05:55:04.000", "cycle": 7,
-                              "network_metrics": m, "node_data": nd}]
+    agent._record_history_cycle({"simulation_time": "2000-01-01 05:55:04.000", "cycle": 7,
+                                 "timestamp": 1.0, "network_metrics": m, "node_data": nd})
     s = agent._generate_summary()
     assert "total_transactions_processed" not in s
     assert "nodes_with_transactions" not in s

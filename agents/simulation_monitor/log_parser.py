@@ -17,7 +17,7 @@ PERF lines put the call 7-8 lines earlier.
 """
 
 import re
-from typing import List
+from typing import List, Optional, Tuple
 
 
 # The thread tag is the second tab-separated field of a monerod log line:
@@ -32,6 +32,9 @@ _HEIGHT_PATTERN = re.compile(
     r'HEIGHT\s+(\d+)',
     re.IGNORECASE
 )
+
+# "id:\t<hash>" follows the ADDED line (the block's own hash).
+_ID_PATTERN = re.compile(r'\bid:\s*<([0-9a-fA-F]{64})>')
 
 # How many lines after ADDED the HEIGHT line may be.
 _HEIGHT_LOOKAHEAD = 10
@@ -48,28 +51,39 @@ def is_local_block_thread(thread: str) -> bool:
     return bool(_LOCAL_THREAD.match(thread))
 
 
-def parse_mining_events(content: str) -> List[int]:
+def parse_local_blocks(content: str) -> List[Tuple[int, Optional[str]]]:
     """
-    Scan a chunk of monerod log content and return the heights of all
-    blocks added by a local producer thread (see module docstring), in the
-    order encountered. Genesis (height 0) is excluded.
+    Scan a chunk of monerod log content and return (height, block hash) of
+    every block added by a local producer thread (see module docstring), in the
+    order encountered. Genesis (height 0) is excluded. The hash is None when no
+    "id:" line follows the ADDED line.
 
     Does NOT deduplicate against previous calls or across agents -- the
     caller (SimulationMonitorAgent._record_block_mined) handles that.
     """
-    heights: List[int] = []
+    blocks: List[Tuple[int, Optional[str]]] = []
     lines = content.split('\n')
     for i, line in enumerate(lines):
         m = _BLOCK_ADDED_PATTERN.search(line)
         if not m or not _LOCAL_THREAD.match(m.group(1)):
             continue
+        block_hash = None
         for check_line in lines[i:i + _HEIGHT_LOOKAHEAD]:
+            if block_hash is None:
+                im = _ID_PATTERN.search(check_line)
+                if im:
+                    block_hash = im.group(1).lower()
             hm = _HEIGHT_PATTERN.search(check_line)
             if hm:
                 if int(hm.group(1)) > 0:
-                    heights.append(int(hm.group(1)))
+                    blocks.append((int(hm.group(1)), block_hash))
                 break
-    return heights
+    return blocks
+
+
+def parse_mining_events(content: str) -> List[int]:
+    """Heights of the blocks parse_local_blocks finds, in the order encountered."""
+    return [height for height, _ in parse_local_blocks(content)]
 
 
 def consumable_length(data: bytes) -> int:

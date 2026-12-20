@@ -24,7 +24,7 @@ from ..monero_rpc import MoneroRPC, WalletRPC, RPCError
 from ..shared_records import load_records, records_dir
 
 from .alerts import check_alerts, write_alerts
-from .log_parser import consumable_length, parse_mining_events
+from .log_parser import consumable_length, parse_local_blocks
 from .metadata import get_git_commit_hash, get_config_metadata
 from .status_paths import find_shadow_data_hosts
 
@@ -35,6 +35,29 @@ FINAL_POLL_MIN_LEAD_S = 30.0
 # (Shadow's sleep granularity), so a hair-early wake never wastes a full poll.
 FINAL_POLL_SLACK_S = 1.0
 LOG_HEAD_BYTES = 256  # first bytes of a daemon log kept to tell a replaced file from a grown one
+# A locally added block is credited (or counted as an orphan) once the reference
+# daemon's chain is this many blocks taller than it, so a one-block race that the
+# next block settles is not decided on the loser. The final poll uses 0.
+BLOCK_SETTLE_DEPTH = 1
+
+
+def write_json_atomic(path: Path, obj: Any, indent: Optional[int] = 2) -> None:
+    """Write `obj` as JSON through a temp file and os.replace, so a reader (or a
+    stop during the dump) never sees a truncated file."""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, 'w') as f:
+        json.dump(obj, f, indent=indent)
+    os.replace(tmp, path)
+
+
+def count_alert_conditions(metrics: Dict[str, Any]) -> int:
+    """How many of the summary's four alert conditions one poll's metrics meet
+    (a simplified count, not the alerts check_alerts raises)."""
+    return ((metrics.get("sync_percentage", 0) < 90)
+            + (metrics.get("height_variance", 0) > 10)
+            + (metrics.get("active_miners", 0) == 0)
+            + bool(metrics.get("non_responding_nodes")))
 
 
 def final_poll_start(stop_epoch: float, last_cycle_s: float) -> float:
@@ -156,9 +179,15 @@ class SimulationMonitorAgent(BaseAgent):
         # Initialize agent discovery
         self.discovery = AgentDiscovery(str(self.shared_dir))
 
-        # Historical data storage
-        self.historical_data = []
-        self.max_historical_entries = 1000  # Limit memory usage
+        # Per-cycle history goes to monitoring/history.jsonl (one line per
+        # cycle). Memory keeps only what later cycles and the summary need.
+        self.history_cycles = 0
+        self.history_first_timestamp = None
+        self.history_sync_sum = 0.0
+        self.history_max_height = 0
+        self.history_alert_count = 0
+        self.history_last = None          # the latest cycle's simulation_time, cycle, network_metrics
+        self.history_propagated = False   # see _actual_blocks_propagated
 
         # RPC connections cache
         self.rpc_cache = {}
@@ -167,7 +196,6 @@ class SimulationMonitorAgent(BaseAgent):
         self.transaction_stats = {
             "total_created": 0,
             "total_in_blocks": 0,
-            "total_broadcast": 0,
             "unique_tx_hashes": set(),
             "blocks_mined": 0,
             "last_block_height": 0,
@@ -175,7 +203,6 @@ class SimulationMonitorAgent(BaseAgent):
             "nodes_with_balance": {},  # node_id -> polling cycles seen funded; len() = distinct funded nodes (NOT a per-node tx count)
             "tx_created_by_node": {},  # Track transactions created per sender node
             "tx_to_block_mapping": {},  # Track which block contains which tx (height -> tx_hashes)
-            "pending_txs": set(),  # Track transactions waiting to be included
             "included_txs": set()  # Track transactions already included in blocks
         }
 
@@ -202,8 +229,11 @@ class SimulationMonitorAgent(BaseAgent):
         self.answered_get_info = set()  # agent ids whose get_info has succeeded at least once
         self.daemon_log_files = {}  # agent_id -> log file path
         self.recent_blocks_mined = {}  # agent_id -> list of (height, timestamp) tuples
-        self.total_blocks_mined_by_agent = {}  # agent_id -> total count
-        self.blocks_mined_by_height = {}  # height -> agent_id (first miner to log this height)
+        self.total_blocks_mined_by_agent = {}  # agent_id -> locally added blocks that are on the main chain
+        self.blocks_mined_by_height = {}  # height -> agent_id whose locally added block is the main chain's
+        self.orphaned_blocks_by_agent = {}  # agent_id -> locally added blocks that are not on the main chain
+        self.local_blocks = {}  # agent_id -> {block hash: height} of every block it added locally
+        self.pending_local_blocks = {}  # block hash -> (agent_id, height), not yet compared with the main chain
         self.last_daemon_discovery_time = 0  # Track when we last discovered daemon logs
         self.daemon_discovery_interval = 60  # Re-discover daemon logs every 60 seconds
 
@@ -396,10 +426,10 @@ class SimulationMonitorAgent(BaseAgent):
                 # Update position
                 self.log_file_positions[log_file] = last_position + n
 
-                # Parse for mining events (returns heights of blocks added by
+                # Parse for mining events ((height, hash) of blocks added by
                 # a local producer thread in this chunk).
-                for height in parse_mining_events(new_content):
-                    self._record_block_mined(agent_id, height)
+                for height, block_hash in parse_local_blocks(new_content):
+                    self._record_block_mined(agent_id, height, block_hash)
 
             except Exception as e:
                 self.logger.warning(f"Error parsing log for {agent_id}: {e}")
@@ -428,41 +458,37 @@ class SimulationMonitorAgent(BaseAgent):
             except OSError as e:
                 self.logger.warning(f"Cannot read rotated log {piece}: {e}")
                 continue
-            for height in parse_mining_events(text):
-                self._record_block_mined(agent_id, height)
+            for height, block_hash in parse_local_blocks(text):
+                self._record_block_mined(agent_id, height, block_hash)
 
-    def _record_block_mined(self, agent_id: str, height: int):
+    def _record_block_mined(self, agent_id: str, height: int, block_hash: Optional[str]):
         """
-        Record that an agent mined a block.
+        Record that an agent added a block locally (a generateblocks RPC or its
+        own miner thread produced it).
 
-        De-duplicates by height - if multiple miners log the same block height,
-        only the first one is credited. This handles the case where multiple
-        autonomous miners might generate blocks at the same height, but only
-        one survives on the chain.
+        The block is remembered by hash. Whether it is credited to the agent
+        (it is the main chain's block at that height) or counted as an orphan
+        is decided later by _credit_local_blocks, against the reference daemon.
 
         Args:
-            agent_id: The agent that mined the block
+            agent_id: The agent that added the block
             height: The block height
+            block_hash: The block's id from the log, or None if the log had none
         """
-        # Check if this height was already recorded (de-duplication)
-        if height in self.blocks_mined_by_height:
-            # Already recorded - skip to avoid double-counting
-            self.logger.debug(f"Block at height {height} already recorded by "
-                            f"{self.blocks_mined_by_height[height]}, skipping {agent_id}")
+        if block_hash is None:
+            self.logger.warning(f"Block at height {height} added by {agent_id} has no id in its "
+                                f"log; it cannot be attributed")
             return
+        blocks = self.local_blocks.setdefault(agent_id, {})
+        if block_hash in blocks:
+            return  # the same block read twice (log re-read, rotation)
+        blocks[block_hash] = height
+        self.pending_local_blocks[block_hash] = (agent_id, height)
 
-        # Initialize tracking for this agent if needed
-        if agent_id not in self.recent_blocks_mined:
-            self.recent_blocks_mined[agent_id] = []
-        if agent_id not in self.total_blocks_mined_by_agent:
-            self.total_blocks_mined_by_agent[agent_id] = 0
-
-        # Record this height as mined by this agent (first to log wins)
-        self.blocks_mined_by_height[height] = agent_id
-
-        # Record the block (with timestamp for rate calculation)
+        # Recent activity (with timestamp for rate calculation) counts every
+        # locally added block, orphaned or not: the miner did produce it.
         current_time = time.time()
-        self.recent_blocks_mined[agent_id].append((height, current_time))
+        self.recent_blocks_mined.setdefault(agent_id, []).append((height, current_time))
 
         # Keep only recent blocks (last 10 minutes worth)
         cutoff_time = current_time - 600
@@ -471,10 +497,47 @@ class SimulationMonitorAgent(BaseAgent):
             if t > cutoff_time
         ]
 
-        # Update total count
-        self.total_blocks_mined_by_agent[agent_id] += 1
+        self.logger.debug(f"Block {block_hash} added locally by {agent_id} at height {height}")
 
-        self.logger.debug(f"Block mined by {agent_id} at height {height}")
+    def _credit_local_blocks(self, node_data: Dict[str, Any], final: bool = False):
+        """Decide each pending locally added block against the main chain.
+
+        The reference daemon's block at that height is the main chain's. A
+        block whose hash equals it is credited to the miner that added it
+        (total_blocks_mined_by_agent, blocks_mined_by_height); any other block
+        is an orphan of that miner (orphaned_blocks_by_agent). A block stays
+        pending until the reference daemon's chain is BLOCK_SETTLE_DEPTH blocks
+        past it (0 when `final`), and while there is no reference daemon.
+        """
+        self._refresh_reference(node_data)
+        if self.pending_local_blocks and self.reference_daemon is not None:
+            settled_tip = self.reference_height - 1 - (0 if final else BLOCK_SETTLE_DEPTH)
+            for block_hash, (agent_id, height) in sorted(self.pending_local_blocks.items(),
+                                                         key=lambda kv: kv[1][1]):
+                if height > settled_tip:
+                    continue
+                try:
+                    main_hash = self.reference_daemon.get_block_header_by_height(height).get("hash")
+                except Exception as e:
+                    self.logger.warning(f"Failed to get block header {height} from "
+                                        f"{self.reference_agent_id}: {e}")
+                    self.reference_daemon = None  # re-picked next cycle
+                    break
+                if not main_hash:
+                    continue
+                del self.pending_local_blocks[block_hash]
+                if main_hash.lower() == block_hash:
+                    self.total_blocks_mined_by_agent[agent_id] = \
+                        self.total_blocks_mined_by_agent.get(agent_id, 0) + 1
+                    self.blocks_mined_by_height[height] = agent_id
+                else:
+                    self.orphaned_blocks_by_agent[agent_id] = \
+                        self.orphaned_blocks_by_agent.get(agent_id, 0) + 1
+        # The per-node figures were filled in before this poll's credits.
+        for agent_id, data in node_data.items():
+            daemon = data.get("daemon", {})
+            if "blocks_mined_total" in daemon:
+                daemon["blocks_mined_total"] = self.total_blocks_mined_by_agent.get(agent_id, 0)
 
     def _get_git_commit_hash(self) -> str:
         """Get the current git commit hash of the monerosim codebase."""
@@ -599,6 +662,14 @@ class SimulationMonitorAgent(BaseAgent):
 
             # Collect data from all nodes
             node_data = self._collect_node_data()
+
+            # Credit the blocks the miners added locally to those on the main chain.
+            # The logs were read before the (slow) node collection; on the final
+            # poll read what they gained meanwhile, so the report's per-miner
+            # totals cover every block up to the chain tip it saw.
+            if is_final:
+                self._parse_daemon_logs_for_mining()
+            self._credit_local_blocks(node_data, final=is_final)
 
             # Analyze network status
             network_metrics = self._analyze_network_health(node_data)
@@ -1077,18 +1148,10 @@ class SimulationMonitorAgent(BaseAgent):
 
         True when, in the most recent cycle with a usable reading, at least two
         nodes are synced at a chain taller than genesis. Returns "n/a" for
-        single-node runs, where there is nothing to propagate to.
+        single-node runs, where there is nothing to propagate to. Kept up to
+        date by _record_history_cycle.
         """
-        for entry in reversed(self.historical_data):
-            metrics = entry.get("network_metrics", {})
-            total = metrics.get("total_nodes", 0)
-            if total <= 0:
-                continue
-            if total < 2:
-                return "n/a"
-            if metrics.get("max_height", 0) > 1:
-                return metrics.get("synced_nodes", 0) >= 2
-        return False
+        return self.history_propagated
 
     def _track_transactions_and_blocks(self, node_data: Dict[str, Any]):
         """
@@ -1105,13 +1168,7 @@ class SimulationMonitorAgent(BaseAgent):
             # Find current max height
             current_max_height = 0
 
-            # Drop the reference daemon if it did not answer this cycle.
-            if (self.reference_daemon is not None
-                    and "height" not in node_data.get(self.reference_agent_id, {}).get("daemon", {})):
-                self.logger.warning(f"Reference daemon {self.reference_agent_id} not responding; re-picking")
-                self.reference_daemon = None
-            self._pick_reference_daemon(node_data)
-            self.reference_height = node_data.get(self.reference_agent_id, {}).get("daemon", {}).get("height", 0)
+            self._refresh_reference(node_data)
 
             for node_id, data in node_data.items():
                 daemon = data.get("daemon", {})
@@ -1145,6 +1202,16 @@ class SimulationMonitorAgent(BaseAgent):
 
         except Exception as e:
             self.logger.error(f"Error tracking transactions and blocks: {e}")
+
+    def _refresh_reference(self, node_data: Dict[str, Any]):
+        """Re-pick the reference daemon if it did not answer this cycle, and read
+        its height. Safe to call more than once per cycle."""
+        if (self.reference_daemon is not None
+                and "height" not in node_data.get(self.reference_agent_id, {}).get("daemon", {})):
+            self.logger.warning(f"Reference daemon {self.reference_agent_id} not responding; re-picking")
+            self.reference_daemon = None
+        self._pick_reference_daemon(node_data)
+        self.reference_height = node_data.get(self.reference_agent_id, {}).get("daemon", {}).get("height", 0)
 
     def _pick_reference_daemon(self, node_data: Dict[str, Any]):
         """If there is no reference daemon, pick the tallest synced responding
@@ -1255,15 +1322,13 @@ class SimulationMonitorAgent(BaseAgent):
             tracking_data = {
                 "tx_to_block_mapping": tx_mapping_serializable,
                 "included_txs": list(self.transaction_stats["included_txs"]),
-                "pending_txs": list(self.transaction_stats["pending_txs"]),
                 "total_in_blocks": self.transaction_stats["total_in_blocks"],
                 "last_processed_height": self.transaction_stats["last_processed_height"],
                 "blocks_mined": self.transaction_stats["blocks_mined"],
                 "last_updated": time.time()
             }
 
-            with open(self.tx_tracking_file, 'w') as f:
-                json.dump(tracking_data, f, indent=2)
+            write_json_atomic(self.tx_tracking_file, tracking_data)
 
             # Generate enhanced blocks data from RPC-collected data
             enhanced_blocks = []
@@ -1276,8 +1341,7 @@ class SimulationMonitorAgent(BaseAgent):
                 enhanced_blocks.append(enhanced_block)
 
             if enhanced_blocks:
-                with open(self.blocks_with_tx_file, 'w') as f:
-                    json.dump(enhanced_blocks, f, indent=2)
+                write_json_atomic(self.blocks_with_tx_file, enhanced_blocks)
                 self.logger.debug(f"Updated enhanced blocks file with {len(enhanced_blocks)} blocks")
 
         except Exception as e:
@@ -1494,7 +1558,8 @@ class SimulationMonitorAgent(BaseAgent):
 
     def _store_historical_data(self, node_data: Dict[str, Any], network_metrics: Dict[str, Any]):
         """
-        Store historical data for final report generation.
+        Append this cycle to monitoring/history.jsonl and fold it into the
+        running summary state.
 
         Args:
             node_data: Dictionary containing data from all nodes
@@ -1509,14 +1574,8 @@ class SimulationMonitorAgent(BaseAgent):
                 "network_metrics": network_metrics
             }
 
-            self.historical_data.append(historical_entry)
-
-            # Limit memory usage
-            if len(self.historical_data) > self.max_historical_entries:
-                self.historical_data = self.historical_data[-self.max_historical_entries:]
-
-            # Save historical data every cycle
-            self._save_historical_data()
+            self._record_history_cycle(historical_entry)
+            self._append_history(historical_entry)
 
             # Update final report periodically (every poll_interval)
             if self.cycle_count == 1 or (time.time() - getattr(self, '_last_report_update', 0)) >= self.poll_interval:
@@ -1527,50 +1586,68 @@ class SimulationMonitorAgent(BaseAgent):
         except Exception as e:
             self.logger.error(f"Failed to store historical data: {e}")
 
-    def _save_historical_data(self):
-        """Save historical data to disk."""
+    def _record_history_cycle(self, entry: Dict[str, Any]):
+        """Fold one cycle into what the summary and later cycles need."""
+        metrics = entry.get("network_metrics", {})
+        if self.history_first_timestamp is None:
+            self.history_first_timestamp = entry["timestamp"]
+        self.history_cycles += 1
+        self.history_sync_sum += metrics.get("sync_percentage", 0)
+        self.history_max_height = max(self.history_max_height, metrics.get("max_height", 0))
+        self.history_alert_count += count_alert_conditions(metrics)
+        self.history_last = {"simulation_time": entry.get("simulation_time"),
+                             "cycle": entry.get("cycle"),
+                             "network_metrics": metrics}
+        # Did blocks reach nodes beyond their producer? The latest cycle with a
+        # usable reading decides: no nodes polled says nothing, one node is
+        # "n/a", two or more at a chain past genesis say whether two are synced.
+        total = metrics.get("total_nodes", 0)
+        if total == 1:
+            self.history_propagated = "n/a"
+        elif total >= 2 and metrics.get("max_height", 0) > 1:
+            self.history_propagated = metrics.get("synced_nodes", 0) >= 2
+
+    def _append_history(self, entry: Dict[str, Any]):
+        """Append one JSON line for this cycle to monitoring/history.jsonl."""
         try:
             monitoring_dir = self.shared_dir / "monitoring"
             monitoring_dir.mkdir(exist_ok=True)
-
-            historical_file = monitoring_dir / "historical_data.json"
-
-            with open(historical_file, 'w') as f:
-                json.dump(self.historical_data, f, indent=2)
-
-            self.logger.debug(f"Saved historical data with {len(self.historical_data)} entries")
-
+            with open(monitoring_dir / "history.jsonl", 'a') as f:
+                f.write(json.dumps(entry, separators=(",", ":")) + "\n")
+                f.flush()
         except Exception as e:
-            self.logger.error(f"Failed to save historical data: {e}")
+            self.logger.error(f"Failed to append to history.jsonl: {e}")
+
+    def _write_final_report(self, status: str, time_key: str):
+        """Write monitoring/final_report.json (no per-cycle history; that is in
+        history.jsonl) through a temp file, so a stop never leaves it truncated."""
+        monitoring_dir = self.shared_dir / "monitoring"
+        monitoring_dir.mkdir(exist_ok=True)
+
+        # Convert sets to lists for JSON serialization
+        tx_stats_copy = self.transaction_stats.copy()
+        tx_stats_copy["unique_tx_hashes"] = list(self.transaction_stats["unique_tx_hashes"])
+        tx_stats_copy["included_txs"] = list(self.transaction_stats["included_txs"])
+
+        final_report = {
+            "agent_id": self.agent_id,
+            "start_time": self.history_first_timestamp if self.history_first_timestamp is not None else time.time(),
+            time_key: time.time(),
+            "total_cycles": self.cycle_count,
+            "transaction_stats": tx_stats_copy,
+            "summary": self._generate_summary(),
+            "status": status
+        }
+
+        report_file = monitoring_dir / "final_report.json"
+        write_json_atomic(report_file, final_report)
+        return report_file
 
     def _update_final_report(self):
         """Update the final report with current data."""
         try:
-            monitoring_dir = self.shared_dir / "monitoring"
-            monitoring_dir.mkdir(exist_ok=True)
-
-            # Convert sets to lists for JSON serialization
-            tx_stats_copy = self.transaction_stats.copy()
-            tx_stats_copy["unique_tx_hashes"] = list(self.transaction_stats["unique_tx_hashes"])
-            tx_stats_copy["pending_txs"] = list(self.transaction_stats["pending_txs"])
-            tx_stats_copy["included_txs"] = list(self.transaction_stats["included_txs"])
-
-            final_report = {
-                "agent_id": self.agent_id,
-                "start_time": self.historical_data[0]["timestamp"] if self.historical_data else time.time(),
-                "last_update": time.time(),
-                "total_cycles": self.cycle_count,
-                "historical_data": self.historical_data,
-                "transaction_stats": tx_stats_copy,
-                "summary": self._generate_summary(),
-                "status": "running"
-            }
-
-            report_file = monitoring_dir / "final_report.json"
-            with open(report_file, 'w') as f:
-                json.dump(final_report, f, indent=2)
-
-            self.logger.debug(f"Updated final report with {len(self.historical_data)} entries")
+            self._write_final_report("running", "last_update")
+            self.logger.debug(f"Updated final report after {self.history_cycles} cycles")
 
         except Exception as e:
             self.logger.error(f"Failed to update final report: {e}")
@@ -1599,30 +1676,7 @@ class SimulationMonitorAgent(BaseAgent):
     def _generate_final_report(self):
         """Generate a comprehensive final report."""
         try:
-            monitoring_dir = self.shared_dir / "monitoring"
-            monitoring_dir.mkdir(exist_ok=True)
-
-            # Convert sets to lists for JSON serialization
-            tx_stats_copy = self.transaction_stats.copy()
-            tx_stats_copy["unique_tx_hashes"] = list(self.transaction_stats["unique_tx_hashes"])
-            tx_stats_copy["pending_txs"] = list(self.transaction_stats["pending_txs"])
-            tx_stats_copy["included_txs"] = list(self.transaction_stats["included_txs"])
-
-            final_report = {
-                "agent_id": self.agent_id,
-                "start_time": self.historical_data[0]["timestamp"] if self.historical_data else time.time(),
-                "end_time": time.time(),
-                "total_cycles": self.cycle_count,
-                "historical_data": self.historical_data,
-                "transaction_stats": tx_stats_copy,
-                "summary": self._generate_summary(),
-                "status": "completed"
-            }
-
-            report_file = monitoring_dir / "final_report.json"
-            with open(report_file, 'w') as f:
-                json.dump(final_report, f, indent=2)
-
+            report_file = self._write_final_report("completed", "end_time")
             self.logger.info(f"Generated final report: {report_file}")
 
         except Exception as e:
@@ -1630,7 +1684,7 @@ class SimulationMonitorAgent(BaseAgent):
 
     def _generate_summary(self) -> Dict[str, Any]:
         """Generate a summary of the monitoring session."""
-        if not self.historical_data:
+        if not self.history_cycles:
             return {}
 
         # Whether the transaction criteria apply to this run at all.
@@ -1646,6 +1700,9 @@ class SimulationMonitorAgent(BaseAgent):
             "total_transactions_created": self.transaction_stats["total_created"],
             "total_transactions_in_blocks": self.transaction_stats["total_in_blocks"],
             "wallets_with_balance": len(self.transaction_stats["nodes_with_balance"]),
+            # Locally added blocks that are not on the main chain, per miner.
+            "orphaned_blocks_by_miner": {a: self.orphaned_blocks_by_agent.get(a, 0)
+                                         for a in sorted(self.local_blocks)},
             # Criteria are TRI-STATE: True / False / "n/a".
             # "n/a" means the criterion cannot apply to this run (e.g. transaction
             # checks on a config with no transaction workload). It is NOT a pass:
@@ -1671,39 +1728,18 @@ class SimulationMonitorAgent(BaseAgent):
             }
         }
 
-        sync_percentages = []
-        heights = []
-        alert_count = 0
-
-        for entry in self.historical_data:
-            metrics = entry.get("network_metrics", {})
-
-            sync_percentages.append(metrics.get("sync_percentage", 0))
-            heights.append(metrics.get("max_height", 0))
-
-            # Count alerts (this is a simplified count)
-            if metrics.get("sync_percentage", 0) < 90:
-                alert_count += 1
-            if metrics.get("height_variance", 0) > 10:
-                alert_count += 1
-            if metrics.get("active_miners", 0) == 0:
-                alert_count += 1
-            if metrics.get("non_responding_nodes"):
-                alert_count += 1
-
-        if self.historical_data:
-            last = self.historical_data[-1]
-            last_metrics = last.get("network_metrics", {})
-            summary["total_nodes"] = last_metrics.get("total_nodes", 0)
-            summary["responding_nodes"] = last_metrics.get("responding_nodes", summary["total_nodes"])
-            summary["non_responding_nodes"] = last_metrics.get("non_responding_nodes", [])
-            # Every figure here is as of the last completed poll, not of the
-            # end of the run; say when that was (simulated time).
-            summary["last_poll_sim_time"] = last.get("simulation_time")
-            summary["last_poll_cycle"] = last.get("cycle")
-            summary["avg_sync_percentage"] = sum(sync_percentages) / len(sync_percentages)
-            summary["max_height"] = max(heights) if heights else 0
-            summary["alert_count"] = alert_count
+        last = self.history_last
+        last_metrics = last.get("network_metrics", {})
+        summary["total_nodes"] = last_metrics.get("total_nodes", 0)
+        summary["responding_nodes"] = last_metrics.get("responding_nodes", summary["total_nodes"])
+        summary["non_responding_nodes"] = last_metrics.get("non_responding_nodes", [])
+        # Every figure here is as of the last completed poll, not of the
+        # end of the run; say when that was (simulated time).
+        summary["last_poll_sim_time"] = last.get("simulation_time")
+        summary["last_poll_cycle"] = last.get("cycle")
+        summary["avg_sync_percentage"] = self.history_sync_sum / self.history_cycles
+        summary["max_height"] = self.history_max_height
+        summary["alert_count"] = self.history_alert_count
 
         return summary
 
