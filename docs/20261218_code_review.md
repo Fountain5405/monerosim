@@ -159,7 +159,7 @@ An independent review of the batch found three bugs before the merge, all fixed 
 | RUN-5 | With `--ramdisk`, a trapped INT/TERM falls through to archiving a running simulation | P1 | fixed ce2c112b, 0b94828d, f3970bff |
 | RUN-6 | check_sim.sh cannot find Shadow in the default launch shape | P2 | fixed 1ef0b801, e9814815, 87537d12 |
 | RUN-7 | update.sh always pulls the checkout and reports success after failed rebuilds | P2 | fixed a0edaa1b, 077960b4 |
-| RUN-8 | Binaries replaced in place under live runs; `setup.sh --sim-binary` redoes the whole install | P2 | (a) and (b) fixed 136d23b5, a0edaa1b, 809c1ae9, fcd35c31, ddbb4752; (c) versioned binaries open |
+| RUN-8 | Binaries replaced in place under live runs; `setup.sh --sim-binary` redoes the whole install | P2 | (a) and (b) fixed 136d23b5, a0edaa1b, 809c1ae9, fcd35c31, ddbb4752; (c) versioned binaries open, deferred to a later batch |
 | RUN-11 | Stalls and a filling disk noticed only under memory pressure or on a scratch pool | P2 | fixed a672ed5f, 247e94f3; checked in a real run (stall and disk alerts) |
 | RUN-12 | Provenance leaves out the generator, Shadow, wallet-rpc, cuprated and config-named daemons | P2 | fixed 5d078fd6, 6a355f1a |
 | RUN-13 | Wizard archive menus: live runs deletable, pool runs mishandled, archive base hard-coded | P2 | fixed 9772e86b, 5f6261a7 |
@@ -191,46 +191,69 @@ re-derived (RUN-17). A real `--ramdisk` mount is still untested.
 
 | ID | Finding | Sev | Status |
 |---|---|---|---|
-| AGT-2 | A client-side RPC timeout on a transfer causes re-sends and unrecorded transactions | P1 | open |
-| AGT-3 | Documented amount keys dropped or ignored; a low `md_output_amount` blocks all funding | P1 | open |
-| AGT-4 | Agent failures leave the run green: zombie users, wallet restart never called | P1 | open |
+| AGT-2 | A client-side RPC timeout on a transfer causes re-sends and unrecorded transactions | P1 | fixed b23e66ca, 4c0a4dc6, b66003b9 (distributor), bb307a3b (regular users) |
+| AGT-3 | Documented amount keys dropped or ignored; a low `md_output_amount` blocks all funding | P1 | fixed 8fd0dbf5 (`initial_fund_amount` removed, amounts forwarded), 4c0a4dc6 (`md_output_amount` as given), 1162726b (one-sided range checked) |
+| AGT-4 | Agent failures leave the run green: zombie users, wallet restart never called | P1 | fixed 9c707dd8 (monitor and summary), bb307a3b (setup retry, health events, `restart_wallet_rpc` removed) |
 | TD-2 | Docs give the wrong default for `mining.chain_snapshot` (`auto`; the code is `off`) | P1 | fixed 10f13e99 (in batch 3) |
-| AGT-5 | Monitor rewrites its whole history twice per cycle, non-atomically | P2 | open |
-| AGT-6 | `transaction_interval` is not seconds between transactions | P2 | open |
-| AGT-8 | Every agent logs at DEBUG and prints each line twice | P2 | open |
-| AGT-9 | `round_robin` daemon selection always returns the first public node | P2 | open |
-| AGT-11 | Distributor funding cycle starves recipients or stalls on one wallet | P2 | open |
-| TD-6 | Docs give `/tmp/monerosim_shared` and `/tmp/monero-*` as standalone defaults | P2 | open |
+| AGT-5 | Monitor rewrites its whole history twice per cycle, non-atomically | P2 | fixed 5d925e3e (readers), 1960d290 (history.jsonl, atomic reports) |
+| AGT-6 | `transaction_interval` is not seconds between transactions | P2 | fixed 85716f8b (documented; behaviour unchanged) |
+| AGT-8 | Every agent logs at DEBUG and prints each line twice | P2 | fixed 8fd0dbf5 (`general.agent_log_level`), 5235edde (one line per record, urllib3 at WARNING), 1162726b (`general.log_level` removed) |
+| AGT-9 | `round_robin` daemon selection always returns the first public node | P2 | fixed 8bc745db |
+| AGT-11 | Distributor funding cycle starves recipients or stalls on one wallet | P2 | fixed 4c0a4dc6, b66003b9 |
+| TD-6 | Docs give `/tmp/monerosim_shared` and `/tmp/monero-*` as standalone defaults | P2 | fixed 6601ec33 |
 | TD-8 | 99 tests under analysis/ never collected; two files break collection | P2 | fixed fb9bdcb0 (in batch 2) |
-| TD-9 | Nine hermetic shell tests are in no check command | P2 | open |
-| TD-10 | Documented features with no test, reachability firewall first | P2 | open |
-| AGT-12 | Study agents in core use the unseeded global RNG | P3 | open |
-| AGT-13 | monero_rpc accepts malformed replies as zeros | P3 | open |
-| AGT-14 | Dead and drifted agent code | P3 | open |
-| TD-12 | Tests tied to machine state; slow study tests not marked slow | P3 | open |
-| TD-13 | Smaller stale statements in current docs (and GEN-15's doc items) | P3 | open |
+| TD-9 | Nine hermetic shell tests are in no check command | P2 | fixed 83d09c64, 52fd8c52 (31 scripts; the eleven slow ones run with `-m slow`) |
+| TD-10 | Documented features with no test, reachability firewall first | P2 | item 1 (reachability, `--reachable`) fixed a909e9ff; items 2-9 open |
+| AGT-12 | Study agents in core use the unseeded global RNG | P3 | fixed b2f91284 |
+| AGT-13 | monero_rpc accepts malformed replies as zeros | P3 | fixed b920380f |
+| AGT-14 | Dead and drifted agent code | P3 | fixed 8fd0dbf5, 1960d290, 4c0a4dc6, 649c4b01, c6dbe8b4, bb307a3b |
+| TD-12 | Tests tied to machine state; slow study tests not marked slow | P3 | fixed 060bfc09 (fixtures, injected uid); the slow study tests are TD-19 |
+| TD-13 | Smaller stale statements in current docs (and GEN-15's doc items) | P3 | fixed 3bf14ac7 |
+
+Batch 5 is on branch `review/batch5` and not yet merged to main. Checks on the branch at 52fd8c52:
+- pytest: 1695 passed, 5 skipped, 21 deselected (the `slow` ones, including the eleven slow shell tests).
+- The builders' own runs of `cargo test --release` ended at 393 passed (T8, the last Rust change).
+- No Shadow run yet: the quickstart smoke test is still to do before the merge.
+
+Changes an existing config or run archive would notice are flagged BREAKING in CHANGELOG.md:
+`initial_fund_amount` and `general.log_level` are errors, agents log at INFO, `round_robin` picks differently,
+three study agents are seeded, the monitor's summary fields changed, `final_report.json` has no history,
+and "Agents healthy" is a new success criterion.
 
 ### Found while fixing batch 2
 
 | ID | Finding | Sev | Status |
 |---|---|---|---|
-| AGT-15 | The monitor credits each height to the first miner it polls; forks and fast native mining undercount per-miner blocks | P2 | open |
-| MEAS-15 | analysis/topology_metrics.py still opens a single log path (no rotated or .gz pieces) | P3 | open |
-| MEAS-16 | A log rotation between an ADDED line and its HEIGHT line loses that block in tx-analyzer's parser | P3 | open |
-| MEAS-17 | analyze_network_connectivity.py's "Topology Comparison" compares the whole GML with the run's nodes, so its counts mean little | P3 | open |
-| TD-14 | CONTRIBUTING.md's "~86 assertions across 9 agent modules" is stale | P3 | open |
+| AGT-15 | The monitor credits each height to the first miner it polls; forks and fast native mining undercount per-miner blocks | P2 | fixed 1960d290 |
+| MEAS-15 | analysis/topology_metrics.py still opens a single log path (no rotated or .gz pieces) | P3 | open: deferred to a later batch |
+| MEAS-16 | A log rotation between an ADDED line and its HEIGHT line loses that block in tx-analyzer's parser | P3 | open: deferred to a later batch |
+| MEAS-17 | analyze_network_connectivity.py's "Topology Comparison" compares the whole GML with the run's nodes, so its counts mean little | P3 | open: deferred to a later batch |
+| TD-14 | CONTRIBUTING.md's "~86 assertions across 9 agent modules" is stale | P3 | fixed 83d09c64 |
 
 ### Found while fixing batch 3
 
 | ID | Finding | Sev | Status |
 |---|---|---|---|
-| GEN-16 | An AS with more than 245 hosts falls through to the dynamic IP registry | P3 | open |
-| GEN-17 | On GMLs above about 8,000 nodes a per-AS /16 can coincide with a fallback seed's /16 | P3 | open |
-| GEN-18 | The generator checks process start times against `stop_time` but not Shadow's `shutdown_time` rules | P3 | open |
-| GEN-19 | The agent-id rule is stricter than Shadow's (rejects `.` and a trailing `-`) | P3 | open |
-| TD-15 | docs/NETWORK_SCALING_GUIDE.md uses the old `agents: user_agents:` list format, which no longer parses | P2 | open |
-| TD-16 | The IP range tables in docs/FLOW.md and docs/ARCHITECTURE.md predate the current allocator | P3 | open |
-| TD-17 | test_configs/scale_ladder_256g/4000_800u_3200r.scenario.yaml: its placeholder `stop_time` is before its last start, so the raw expansion fails to generate (run_scale_ladder.sh overrides it) | P3 | open |
+| GEN-16 | An AS with more than 245 hosts falls through to the dynamic IP registry | P3 | open: deferred to a later batch |
+| GEN-17 | On GMLs above about 8,000 nodes a per-AS /16 can coincide with a fallback seed's /16 | P3 | open: deferred to a later batch |
+| GEN-18 | The generator checks process start times against `stop_time` but not Shadow's `shutdown_time` rules | P3 | open: deferred to a later batch |
+| GEN-19 | The agent-id rule is stricter than Shadow's (rejects `.` and a trailing `-`) | P3 | open: deferred to a later batch |
+| TD-15 | docs/NETWORK_SCALING_GUIDE.md uses the old `agents: user_agents:` list format, which no longer parses | P2 | fixed 3bf14ac7, 85716f8b (re-checked: each config generates) |
+| TD-16 | The IP range tables in docs/FLOW.md and docs/ARCHITECTURE.md predate the current allocator | P3 | fixed 3bf14ac7 |
+| TD-17 | test_configs/scale_ladder_256g/4000_800u_3200r.scenario.yaml: its placeholder `stop_time` is before its last start, so the raw expansion fails to generate (run_scale_ladder.sh overrides it) | P3 | fixed 42bd04f2 |
+
+### Found while fixing batch 5
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| RUN-18 | Every bare generator call (no `run_sim.sh`) leaves a `/tmp/monerosim-<id>/` skeleton (`shared/`, registries, wallet dirs; 193 from 2026-11-09 and more from this batch on this box) | P3 | open |
+| AGT-17 | A distributor funding batch could list the same recipient twice (fewer funded recipients than `md_n_recipients`) | P2 | fixed b66003b9 |
+| GEN-20 | `general.log_level` was a dead key: it set `MONEROSIM_LOG_LEVEL`, which nothing read | P3 | fixed 1162726b (removed; an error that names the real settings) |
+| AGT-18 | A one-sided user amount range (`min_transaction_amount` above the default max, or `max_transaction_amount` below the default min) was not validated | P3 | fixed 1162726b |
+| TD-18 | The ownership-guard test passed vacuously on a box without another user's `/tmp/monerosim_shared` | P3 | fixed 060bfc09 |
+| AGT-19 | check_sim.sh's sent, failed and batch counts were doubled by duplicate agent log lines | P3 | fixed 5235edde (with AGT-8) |
+| TD-19 | The slow `studies/sop` tests (about 90 s together) run in the default pytest | P3 | open: for the sop study to mark `slow` |
+| TD-20 | `scripts/test_chain_snapshot.py` starts a real `monerod-sim` in the default suite (about 6.5 s; skips if the binary is absent) | P3 | open |
 
 ### Found in the review of batches 1-3 (fixed in batch 4)
 
@@ -242,7 +265,7 @@ Review of main @ f52384b8. IDs are the review's own.
 | B2-2 | analyze_network_connectivity.py `--logs` borrowed the newest run's registry and logs | P2 | fixed 0a710279 |
 | B2-3 | Connections to a node without a parsed log were counted as half | P2 | fixed 44326b2b |
 | B2-4 | The monitor skipped the tail of a rotated log, under-crediting miners | P2 | fixed 6b4731ea; checked in a real run with 250 rotations |
-| B2-5 | The non-responding alert counted nodes that had not started | P2 | fixed 6b4731ea for nodes that never answered; see AGT-16 |
+| B2-5 | The non-responding alert counted nodes that had not started | P2 | fixed 6b4731ea for nodes that never answered; b1470a84, 35ab5f64 (AGT-16) for nodes offline by design |
 | R123-P-1 | Rotated `bitmonero.log-*` pieces were deleted at archive time | P1 | fixed 5e50cc9f; checked in a real run |
 | R123-P-2 | The `--ramdisk` watchdog unmounted 2 s after Shadow exited, racing the archive | P2 | fixed ce2c112b, f3970bff |
 | R123-P-4 | The tx-analyzer cache was checked by mtime only and kept in ./shadow.data | P3 | fixed f05962f9 |
@@ -261,13 +284,13 @@ R123-P-3 (the monitor credits a height to the first log scanned) is AGT-15.
 | B4-ALR | A standing disk alert hid a stall alert (found in a real run) | P2 | fixed 247e94f3 |
 | B4-P | update.sh reported a failed pull as up to date; prune exited 0 on a refusal | P2 | fixed 077960b4, 8fe9ded4 |
 | B4-N | Nine small items (flaky test, two counting rules, pid-file cleanup and parsing, a launch signal window, ownership before delete, guard before the Shadow install, dead pid shown, pinned-path check) | P3 | fixed 683f6bd9, c39ed203, 0f09d13f, 3e6038c6, bce799b1, 48289b6e, ddbb4752, d5708683, 74e967ca |
-| RUN-16 | The next launch's ramdisk sweep can still unmount an unfinished or `--no-clean` ramdisk | P2 | open: owner decision (keep the mount and warn, or reclaim the RAM) |
-| AGT-16 | The non-responding alert cannot tell nodes that are offline by design (turnover, phases); it needs online windows in the agent registry | P2 | open |
+| RUN-16 | The next launch's ramdisk sweep can still unmount an unfinished or `--no-clean` ramdisk | P2 | fixed ac28c943, 6b06cc2c (the sweep keeps the mount and warns) |
+| AGT-16 | The non-responding alert cannot tell nodes that are offline by design (turnover, phases); it needs online windows in the agent registry | P2 | fixed b1470a84, 35ab5f64 |
 | RUN-17 | refactor_gate's `max_alerts` baseline predates the batch-2 alert changes; it was last run 2026-07-21 | P2 | fixed 7aa18b1c: all bands re-derived from two runs at 48d480f3 |
 
 ### After batches 3 and 4: structural refactors
 
 | ID | Finding | Sev | Status |
 |---|---|---|---|
-| GEN-14 | `process_user_agents` is one 1,527-line function; split into plan and emit stages | P2 | open |
-| RUN split | run_sim.sh, 2,558 lines, into sourceable libs in seven verified steps (plan in the runner report) | P2 | open |
+| GEN-14 | `process_user_agents` is one 1,527-line function; split into plan and emit stages | P2 | open: deferred to a later batch |
+| RUN split | run_sim.sh, 2,558 lines, into sourceable libs in seven verified steps (plan in the runner report) | P2 | open: deferred to a later batch |
