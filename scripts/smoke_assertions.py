@@ -2,7 +2,7 @@
 """smoke_assertions.py - Tier 2 Shadow smoke test assertions.
 
 Reads an archived simulation run's outputs and applies stricter assertions
-than the project's existing 4 PASS/FAIL success criteria. Designed to catch
+than the project's PASS/FAIL success criteria in summary.txt. Designed to catch
 regressions like "wallets sending only 3 txs each before dying" that slip
 past the looser default checks.
 

@@ -4,7 +4,7 @@
 #
 # Runs an end-to-end Shadow simulation for the named scenario and then
 # evaluates the resulting archive against a baseline of stricter
-# assertions than the default 4 PASS/FAIL success criteria.
+# assertions than the default PASS/FAIL success criteria in summary.txt.
 #
 # Usage:
 #   ./scripts/smoke_test.sh                     # quickstart (default)

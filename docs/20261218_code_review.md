@@ -196,7 +196,7 @@ re-derived (RUN-17). A real `--ramdisk` mount is still untested.
 | AGT-4 | Agent failures leave the run green: zombie users, wallet restart never called | P1 | fixed 9c707dd8 (monitor and summary), bb307a3b (setup retry, health events, `restart_wallet_rpc` removed) |
 | TD-2 | Docs give the wrong default for `mining.chain_snapshot` (`auto`; the code is `off`) | P1 | fixed 10f13e99 (in batch 3) |
 | AGT-5 | Monitor rewrites its whole history twice per cycle, non-atomically | P2 | fixed 5d925e3e (readers), 1960d290 (history.jsonl, atomic reports) |
-| AGT-6 | `transaction_interval` is not seconds between transactions | P2 | fixed 85716f8b (documented; behaviour unchanged) |
+| AGT-6 | `transaction_interval` is not seconds between transactions | P2 | fixed 99ff7175 (documented; behaviour unchanged) |
 | AGT-8 | Every agent logs at DEBUG and prints each line twice | P2 | fixed 8fd0dbf5 (`general.agent_log_level`), 5235edde (one line per record, urllib3 at WARNING), 1162726b (`general.log_level` removed) |
 | AGT-9 | `round_robin` daemon selection always returns the first public node | P2 | fixed 8bc745db |
 | AGT-11 | Distributor funding cycle starves recipients or stalls on one wallet | P2 | fixed 4c0a4dc6, b66003b9 |
@@ -238,7 +238,7 @@ and "Agents healthy" is a new success criterion.
 | GEN-17 | On GMLs above about 8,000 nodes a per-AS /16 can coincide with a fallback seed's /16 | P3 | open: deferred to a later batch |
 | GEN-18 | The generator checks process start times against `stop_time` but not Shadow's `shutdown_time` rules | P3 | open: deferred to a later batch |
 | GEN-19 | The agent-id rule is stricter than Shadow's (rejects `.` and a trailing `-`) | P3 | open: deferred to a later batch |
-| TD-15 | docs/NETWORK_SCALING_GUIDE.md uses the old `agents: user_agents:` list format, which no longer parses | P2 | fixed 3bf14ac7, 85716f8b (re-checked: each config generates) |
+| TD-15 | docs/NETWORK_SCALING_GUIDE.md uses the old `agents: user_agents:` list format, which no longer parses | P2 | fixed 3bf14ac7, 99ff7175 (re-checked: each config generates) |
 | TD-16 | The IP range tables in docs/FLOW.md and docs/ARCHITECTURE.md predate the current allocator | P3 | fixed 3bf14ac7 |
 | TD-17 | test_configs/scale_ladder_256g/4000_800u_3200r.scenario.yaml: its placeholder `stop_time` is before its last start, so the raw expansion fails to generate (run_scale_ladder.sh overrides it) | P3 | fixed 42bd04f2 |
 
