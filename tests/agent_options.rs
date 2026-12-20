@@ -151,6 +151,31 @@ fn one_sided_amount_is_checked_against_the_default_of_the_other_side() {
 }
 
 #[test]
+fn a_distributor_with_only_one_amount_key_loads_because_its_keys_do_nothing() {
+    // The one-sided default comparison belongs to regular users only.
+    for extra in [
+        "    min_transaction_amount: \"2.0\"\n",
+        "    max_transaction_amount: \"0.05\"\n",
+    ] {
+        let md = format!(
+            "{RELAY}  miner-distributor:\n    script: agents.miner_distributor\n{extra}"
+        );
+        load(&doc("", &md)).unwrap_or_else(|e| panic!("{extra}: {e}"));
+        // ...but a non-number, or min above max, is still an error for any agent.
+        let both = format!(
+            "{RELAY}  miner-distributor:\n    script: agents.miner_distributor\n    \
+             min_transaction_amount: \"2.0\"\n    max_transaction_amount: \"1.0\"\n"
+        );
+        assert!(load_err(&doc("", &both)).contains("greater than"));
+    }
+    let bad = format!(
+        "{RELAY}  miner-distributor:\n    script: agents.miner_distributor\n    \
+         min_transaction_amount: \"0\"\n"
+    );
+    assert!(load_err(&doc("", &bad)).contains("> 0"));
+}
+
+#[test]
 fn general_log_level_is_removed_with_a_pointer_to_the_real_settings() {
     let e = load_err(&doc("  log_level: debug\n", RELAY));
     assert!(e.contains("general.log_level was removed"), "{e}");

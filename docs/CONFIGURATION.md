@@ -538,7 +538,7 @@ agents:
 | `can_receive_distributions` | bool | Whether miner_distributor can fund this agent |
 | `wait_time` | u32 | Miner distributor: seconds before starting |
 | `max_transaction_amount` | string | Regular users: upper end of each transaction's amount, XMR (default 1.0). Passed to the agent. A value that is not a number above 0 is an error. Has no effect on the miner distributor, which sends `md_output_amount` as given |
-| `min_transaction_amount` | string | Regular users: lower end of each transaction's amount, XMR (default 0.1); same checks. If both are set, `min` must not exceed `max`. If only one is set it is checked against the other's default (`min` above 1.0 or `max` below 0.1 is an error) |
+| `min_transaction_amount` | string | Regular users: lower end of each transaction's amount, XMR (default 0.1); same checks. If both are set, `min` must not exceed `max`. If only one is set, regular users check it against the other's default (`min` above 1.0 or `max` below 0.1 is an error); other scripts, such as the miner distributor, do not use the keys and skip this check |
 | `md_n_recipients` | u32 | Miner distributor: recipients per batch transaction (default 8). `md_n_recipients * md_out_per_tx` is capped by Monero's limit of 16 outputs per transaction |
 | `md_out_per_tx` | u32 | Miner distributor: outputs each recipient gets per transaction (default 2) |
 | `md_output_amount` | f64 | Miner distributor: XMR per output (default 5.0), sent as given |

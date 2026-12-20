@@ -11,8 +11,8 @@ use crate::utils::duration::parse_duration_to_seconds;
 use super::phases::MIN_PHASE_GAP_SECONDS;
 use super::types::{Config, Network};
 
-/// What the agents use for an amount bound the config leaves out
-/// (agents/regular_user.py, agents/miner_distributor/agent.py).
+/// What a regular user (agents/regular_user.py) uses for an amount bound the
+/// config leaves out. The miner distributor does not use these keys.
 const DEFAULT_MIN_TX_AMOUNT: f64 = 0.1;
 const DEFAULT_MAX_TX_AMOUNT: f64 = 1.0;
 
@@ -105,6 +105,11 @@ pub fn validate_config(config: &Config) -> Result<(), String> {
         };
         let min_amount = amount("min_transaction_amount", &agent.min_transaction_amount)?;
         let max_amount = amount("max_transaction_amount", &agent.max_transaction_amount)?;
+        // An agent runs regular_user unless its script says otherwise.
+        let runs_regular_user = agent
+            .script
+            .as_deref()
+            .map_or(true, |s| s == "agents.regular_user");
         match (min_amount, max_amount) {
             (Some(min), Some(max)) if min > max => {
                 return Err(format!(
@@ -112,15 +117,15 @@ pub fn validate_config(config: &Config) -> Result<(), String> {
                      max_transaction_amount ({max})"
                 ));
             }
-            // One side alone is compared with the other side's default in the
-            // agents (regular_user.py and miner_distributor both use 0.1 / 1.0).
-            (Some(min), None) if min > DEFAULT_MAX_TX_AMOUNT => {
+            // One side alone is compared with the other side's default in
+            // regular_user.py (0.1 / 1.0); other scripts ignore the keys.
+            (Some(min), None) if runs_regular_user && min > DEFAULT_MAX_TX_AMOUNT => {
                 return Err(format!(
                     "agent '{id}': min_transaction_amount {min:?} is greater than the default \
                      max_transaction_amount {DEFAULT_MAX_TX_AMOUNT:?}; set max_transaction_amount too"
                 ));
             }
-            (None, Some(max)) if max < DEFAULT_MIN_TX_AMOUNT => {
+            (None, Some(max)) if runs_regular_user && max < DEFAULT_MIN_TX_AMOUNT => {
                 return Err(format!(
                     "agent '{id}': max_transaction_amount {max:?} is less than the default \
                      min_transaction_amount {DEFAULT_MIN_TX_AMOUNT:?}; set min_transaction_amount too"
