@@ -229,3 +229,47 @@ def test_balance_strategy_picks_most_unlocked_ties_by_id(shared_dir, world):
     world.unlocked = {1000: 9, 1001: 9}
     assert agent._select_miner_excluding(set())["agent_id"] == "miner-001"
     assert agent._select_miner_excluding({"miner-001"})["agent_id"] == "miner-002"
+
+
+# ---- follow-ups ----------------------------------------------------------
+
+def test_cycle_batch_capped_at_recipient_count(shared_dir, world):
+    agent = _agent(shared_dir, [["miner_selection_strategy", "balance"], ["md_n_recipients", "5"]])
+    agent._write_funding_status(USERS[:3], [], True)
+    agent._run_funding_cycle()
+    assert len(world.split_calls) == 1
+    addrs = [d["address"] for d in world.split_calls[0][1]]
+    assert addrs[::2] == [_addr(u) for u in USERS[:3]]       # 3 distinct recipients, once each
+    assert len(addrs) == 3 * 2                               # md_out_per_tx outputs each
+    assert agent._funding_cycle_index == 0                   # wrapped past the last funded
+
+
+def test_cycle_index_still_advances_with_cap_and_trim(shared_dir, world):
+    agent = _agent(shared_dir, [["miner_selection_strategy", "balance"], ["md_n_recipients", "5"]])
+    agent._write_funding_status(USERS[:3], [], True)
+    world.unlocked = {1000: 25 * 10**12, 1001: 25 * 10**12}  # fits 2 of the 3
+    agent._run_funding_cycle()
+    assert agent._funding_cycle_index == 2
+    agent._run_funding_cycle()
+    assert [d["address"] for d in world.split_calls[1][1]][::2] == [_addr(USERS[2]), _addr(USERS[0])]
+
+
+def test_partial_reconcile_records_only_covered_recipients(shared_dir, world):
+    agent = _agent(shared_dir)
+    agent._write_funding_status([], [], False)
+    agent.waiting_for_maturity = False
+    world.split_effects[1000] = [_timeout()]
+    # The wallet shows a tx paying only user-001 (2 x 5 XMR)
+    world.transfers = {"out": [], "pending": [_pending_transfer(agent, "half", USERS[:1])]}
+    agent._perform_initial_funding()
+    ledger = _ledger(agent)
+    assert [e["status"] for e in ledger] == ["unknown", "reconciled"]
+    assert ledger[1]["tx_hashes"] == ["half"]
+    assert [r["id"] for r in ledger[1]["recipients"]] == [USERS[0]]
+    status = agent._read_funding_status()
+    assert status["funded_recipients"] == [USERS[0]]
+    # The uncovered recipients are eligible again on the next pass
+    world.transfers = {"out": [], "pending": []}
+    agent._perform_initial_funding()
+    assert len(world.split_calls) == 2
+    assert {d["address"] for d in world.split_calls[1][1]} == {_addr(u) for u in USERS[1:]}

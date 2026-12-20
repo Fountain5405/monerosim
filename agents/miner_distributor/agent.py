@@ -868,7 +868,8 @@ class MinerDistributorAgent(BaseAgent):
         sorted_recipients = sorted(funded_recipients)
 
         # Get the next batch of recipients to fund (cycling through the list)
-        batch_size = max(1, self.md_n_recipients)
+        # Never wider than the recipient list, or the wrap-around repeats a recipient
+        batch_size = min(max(1, self.md_n_recipients), len(sorted_recipients))
         start_idx = self._funding_cycle_index % len(sorted_recipients)
 
         # Build the batch, wrapping around if necessary
@@ -1420,12 +1421,15 @@ class MinerDistributorAgent(BaseAgent):
             record_not_sent(self, miner.get('agent_id'), attempt['recipients_meta'])
             self.logger.info("Timed-out transfer was not sent; recipients are eligible again")
             return []
-        record_reconciled(self, miner.get('agent_id'), attempt['recipients_meta'],
-                          [t['txid'] for t in found])
         paid = covered_addresses(found, attempt['destinations'])
         funded = [rid for rid, addr in attempt['addr_by_id'].items() if addr in paid]
+        # The entry names only recipients paid in full; the rest stay eligible.
+        record_reconciled(self, miner.get('agent_id'),
+                          [r for r in attempt['recipients_meta'] if r['id'] in funded],
+                          [t['txid'] for t in found])
         self.logger.info(
-            f"Timed-out transfer found on the wallet ({len(found)} tx): {len(funded)} recipients funded"
+            f"Timed-out transfer found on the wallet ({len(found)} tx): {len(funded)} recipients "
+            f"covered, {len(attempt['addr_by_id']) - len(funded)} not covered (eligible again)"
         )
         return funded
 
