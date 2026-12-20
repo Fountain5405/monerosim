@@ -1732,6 +1732,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                     shutdown_time,
                     shutdown_signal,
                     expected_final_state,
+                    is_daemon: false,
                 });
             }
         } else if has_wallet {

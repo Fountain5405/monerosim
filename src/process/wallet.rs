@@ -159,6 +159,7 @@ pub fn add_wallet_process(args: WalletProcessArgs<'_>) {
         shutdown_time: None,
         shutdown_signal: None,
         expected_final_state: Some(crate::shadow::ExpectedFinalState::Running),
+        is_daemon: false,
     });
 }
 

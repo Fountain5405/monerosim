@@ -62,6 +62,7 @@ pub fn daemon_process(
         shutdown_time,
         shutdown_signal: None,
         expected_final_state,
+        is_daemon: true,
     })
 }
 

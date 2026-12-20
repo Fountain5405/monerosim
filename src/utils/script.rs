@@ -48,5 +48,6 @@ pub fn write_wrapper_script(
         shutdown_time,
         shutdown_signal: None,
         expected_final_state,
+        is_daemon: false,
     })
 }

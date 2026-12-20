@@ -438,6 +438,36 @@ fn check_process_start_times(
     Ok(())
 }
 
+/// `[start, end]` simulated-second windows of a host's daemon processes
+/// (`end` None = runs to the end of the simulation), sorted by start. These are
+/// the daemon's planned lifetimes (late start, turnover sessions, daemon
+/// phases), read from the very process entries Shadow will run. `None` when a
+/// time cannot be parsed, so the monitor then treats the node as always
+/// expected up.
+fn daemon_online_windows(
+    agent_id: &str,
+    processes: &[crate::shadow::ShadowProcess],
+) -> Option<Vec<(u64, Option<u64>)>> {
+    let mut windows = Vec::new();
+    for p in processes.iter().filter(|p| p.is_daemon) {
+        let start = parse_duration_to_seconds(&p.start_time);
+        let end = p.shutdown_time.as_deref().map(parse_duration_to_seconds);
+        match (start, end) {
+            (Ok(s), None) => windows.push((s, None)),
+            (Ok(s), Some(Ok(e))) => windows.push((s, Some(e))),
+            _ => {
+                log::warn!(
+                    "Agent '{}': unparseable daemon start/shutdown time; no daemon_online_windows",
+                    agent_id
+                );
+                return None;
+            }
+        }
+    }
+    windows.sort();
+    (!windows.is_empty()).then_some(windows)
+}
+
 /// Build the agent registry by joining the (already populated) `hosts` map
 /// with the effective agent definitions. Reads each agent's IP from the host
 /// entry rather than re-allocating, so the registry agrees with what Shadow
@@ -517,6 +547,13 @@ fn build_agent_registry(
             is_public_node: if is_public_node { Some(true) } else { None },
             remote_daemon,
             daemon_selection_strategy,
+            daemon_online_windows: if has_local_daemon {
+                hosts
+                    .get(agent_id)
+                    .and_then(|h| daemon_online_windows(agent_id, &h.processes))
+            } else {
+                None
+            },
         };
         agent_registry.agents.push(agent_info);
     }

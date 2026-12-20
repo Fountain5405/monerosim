@@ -77,6 +77,14 @@ pub struct AgentInfo {
     /// Daemon selection strategy for wallet-only agents using "auto" (e.g., "random", "first", "round_robin")
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daemon_selection_strategy: Option<String>,
+    /// Simulated-second windows `[start, end]` during which this agent's
+    /// daemon is planned to be running (`end` null = until the end of the
+    /// run): one per daemon process, sorted by start. Only agents with a
+    /// local daemon carry it. The simulation monitor uses it to tell a node
+    /// that is offline by design (turnover, daemon phases, a late start)
+    /// from one that stopped answering.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daemon_online_windows: Option<Vec<(u64, Option<u64>)>>,
 }
 
 /// Registry of all agents in the simulation.
@@ -407,4 +415,9 @@ pub struct ShadowProcess {
     /// Expected final state when simulation ends (to avoid spurious errors)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_final_state: Option<ExpectedFinalState>,
+    /// True for a daemon process (built by `daemon_launch::daemon_process`).
+    /// Not part of the Shadow config; the agent registry reads it to derive
+    /// `daemon_online_windows`.
+    #[serde(skip)]
+    pub is_daemon: bool,
 }
