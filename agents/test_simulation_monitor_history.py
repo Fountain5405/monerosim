@@ -9,7 +9,7 @@ import json
 import pytest
 
 from agents.simulation_monitor import SimulationMonitorAgent
-from agents.simulation_monitor.agent import write_json_atomic
+from agents.simulation_monitor.agent import count_alert_conditions, write_json_atomic
 
 
 @pytest.fixture(autouse=True)
@@ -38,12 +38,16 @@ def node_data(n=3):
 
 
 # ---- the old arithmetic, verbatim in effect ---------------------------------
+# One change since: a cycle with no node expected up (total_nodes 0) is left
+# out of the average and counts no alert conditions (B5-8).
 def old_summary_numbers(entries):
     sync, heights, alerts = [], [], 0
     for e in entries:
         m = e["network_metrics"]
-        sync.append(m.get("sync_percentage", 0))
         heights.append(m.get("max_height", 0))
+        if m.get("total_nodes", 0) == 0:
+            continue
+        sync.append(m.get("sync_percentage", 0))
         if m.get("sync_percentage", 0) < 90:
             alerts += 1
         if m.get("height_variance", 0) > 10:
@@ -52,7 +56,7 @@ def old_summary_numbers(entries):
             alerts += 1
         if m.get("non_responding_nodes"):
             alerts += 1
-    return sum(sync) / len(sync), max(heights), alerts
+    return (sum(sync) / len(sync) if sync else 0), max(heights), alerts
 
 
 def old_propagated(entries):
@@ -162,3 +166,31 @@ def test_other_rewritten_json_goes_through_a_temp_file(agent, shared_dir):
 def test_total_broadcast_and_pending_txs_are_gone(agent):
     assert "total_broadcast" not in agent.transaction_stats
     assert "pending_txs" not in agent.transaction_stats
+
+
+# ---- B5-8: a cycle with no node expected up judges nothing -------------------
+def test_zero_node_cycle_counts_no_alert_conditions():
+    m = metrics(0, 0, 0)
+    assert (m["sync_percentage"], m["active_miners"]) == (0, 5)
+    assert count_alert_conditions({**m, "active_miners": 0}) == 0
+    assert count_alert_conditions({**m, "active_miners": 0, "non_responding_nodes": ["a"]}) == 0
+
+
+def test_zero_node_first_cycle_leaves_alerts_and_average_alone(agent):
+    first = metrics(0, 0, 0, active_miners=0)         # every node inside its start grace
+    healthy = [metrics(15, 15, h) for h in (2, 3)] + [metrics(15, 12, 4)]
+    for i, m in enumerate([first] + healthy):
+        agent._record_history_cycle({"timestamp": float(i), "cycle": i + 1, "simulation_time": f"t{i}",
+                                     "network_metrics": m, "node_data": {}})
+    s = agent._generate_summary()
+    assert s["alert_count"] == 1                      # only the 80 % cycle's sync < 90
+    assert s["avg_sync_percentage"] == pytest.approx((100 + 100 + 80) / 3)
+    assert agent.history_cycles == 4                  # still counts every cycle
+
+
+def test_run_of_only_zero_node_cycles_averages_zero(agent):
+    for i in range(2):
+        agent._record_history_cycle({"timestamp": float(i), "cycle": i + 1, "simulation_time": "t",
+                                     "network_metrics": metrics(0, 0, 0, active_miners=0), "node_data": {}})
+    s = agent._generate_summary()
+    assert (s["avg_sync_percentage"], s["alert_count"]) == (0, 0)

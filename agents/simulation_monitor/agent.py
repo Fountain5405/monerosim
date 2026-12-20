@@ -67,7 +67,11 @@ def write_json_atomic(path: Path, obj: Any, indent: Optional[int] = 2) -> None:
 
 def count_alert_conditions(metrics: Dict[str, Any]) -> int:
     """How many of the summary's four alert conditions one poll's metrics meet
-    (a simplified count, not the alerts check_alerts raises)."""
+    (a simplified count, not the alerts check_alerts raises). A poll with no
+    node expected up (total_nodes 0: all offline by design, e.g. inside the
+    start grace before the first daemon) has nothing to judge and counts 0."""
+    if metrics.get("total_nodes", 0) == 0:
+        return 0
     return ((metrics.get("sync_percentage", 0) < 90)
             + (metrics.get("height_variance", 0) > 10)
             + (metrics.get("active_miners", 0) == 0)
@@ -241,6 +245,7 @@ class SimulationMonitorAgent(BaseAgent):
         self.history_cycles = 0
         self.history_first_timestamp = None
         self.history_sync_sum = 0.0
+        self.history_judged_cycles = 0    # cycles with at least one node expected up
         self.history_max_height = 0
         self.history_alert_count = 0
         self.history_last = None          # the latest cycle's simulation_time, cycle, network_metrics
@@ -1672,7 +1677,9 @@ class SimulationMonitorAgent(BaseAgent):
         if self.history_first_timestamp is None:
             self.history_first_timestamp = entry["timestamp"]
         self.history_cycles += 1
-        self.history_sync_sum += metrics.get("sync_percentage", 0)
+        if metrics.get("total_nodes", 0) > 0:
+            self.history_judged_cycles += 1
+            self.history_sync_sum += metrics.get("sync_percentage", 0)
         self.history_max_height = max(self.history_max_height, metrics.get("max_height", 0))
         self.history_alert_count += count_alert_conditions(metrics)
         self.history_last = {"simulation_time": entry.get("simulation_time"),
@@ -1879,7 +1886,8 @@ class SimulationMonitorAgent(BaseAgent):
         # end of the run; say when that was (simulated time).
         summary["last_poll_sim_time"] = last.get("simulation_time")
         summary["last_poll_cycle"] = last.get("cycle")
-        summary["avg_sync_percentage"] = self.history_sync_sum / self.history_cycles
+        if self.history_judged_cycles:
+            summary["avg_sync_percentage"] = self.history_sync_sum / self.history_judged_cycles
         summary["max_height"] = self.history_max_height
         summary["alert_count"] = self.history_alert_count
 
