@@ -99,3 +99,247 @@ def test_activity_start_time_in_past_does_not_wait(shared_dir, mocker):
     )
     agent._setup_transaction_parameters()
     assert agent.waiting_for_activity_start is False
+
+
+# ---------------------------------------------------------------------------
+# AGT-2 / AGT-4 / AGT-14: stubbed wallets
+# ---------------------------------------------------------------------------
+import json
+
+import requests
+
+from agents.monero_rpc import RPCError
+from agents.shared_records import load_records
+
+PEER = "4" + "A" * 94
+
+
+class StubWallet:
+    """A wallet-rpc stand-in. ``fail_opens`` open_wallet calls fail first;
+    ``transfers`` is what get_transfers reports (None: it raises)."""
+
+    def __init__(self, fail_opens=0, balance=10**13):
+        self.fail_opens, self.opened, self.balance = fail_opens, False, balance
+        self.transfer_calls, self.transfers = [], {"out": []}
+        self.store_calls = self.close_calls = 0
+        self.transfer_error = None
+        self.get_balance_error = None
+
+    def wait_until_ready(self, max_wait=0):
+        pass
+
+    def open_wallet(self, name, password=""):
+        if self.fail_opens > 0:
+            self.fail_opens -= 1
+            raise RPCError("Request failed: connection refused")
+        self.opened = True
+
+    def get_address(self):
+        if not self.opened:
+            raise RPCError("No wallet file")
+        return "4" + "B" * 94
+
+    def get_balance(self):
+        if self.get_balance_error:
+            raise self.get_balance_error
+        return {"unlocked_balance": self.balance}
+
+    def transfer(self, destinations, priority=1):
+        self.transfer_calls.append(destinations)
+        if self.transfer_error:
+            raise self.transfer_error
+        return {"tx_hash": f"tx{len(self.transfer_calls)}"}
+
+    def get_transfers(self, **kw):
+        if self.transfers is None:
+            raise RPCError("Request failed: connection refused")
+        return self.transfers
+
+    def refresh(self):
+        pass
+
+    def get_height(self):
+        return 1
+
+    def reset_session(self):
+        pass
+
+    def set_daemon(self, *a, **kw):
+        pass
+
+    def store(self):
+        self.store_calls += 1
+
+    def close_wallet(self):
+        self.close_calls += 1
+
+
+@pytest.fixture
+def clock(mocker):
+    now = [1_000_000.0]
+    mocker.patch("agents.regular_user.time.time", side_effect=lambda: now[0])
+    mocker.patch("agents.regular_user.time.sleep")
+    return now
+
+
+def make_user(shared_dir, wallet, **attrs):
+    attrs = {"tx_send_probability": "1.0", "transaction_interval": "60", **attrs}
+    agent = RegularUserAgent(agent_id="user-01", shared_dir=shared_dir,
+                             attributes=[[k, v] for k, v in attrs.items()])
+    agent.wallet_rpc = wallet
+    (shared_dir / "agent_registry.json").write_text(json.dumps(
+        {"agents": [{"id": "user-02", "wallet_address": PEER}]}))
+    return agent
+
+
+def events(shared_dir):
+    return [r["event"] for r in load_records(shared_dir, "agent_health")]
+
+
+def ledger(shared_dir):
+    return load_records(shared_dir, "transactions")
+
+
+def test_failed_setup_is_retried_with_backoff_and_never_runs_transaction_code(shared_dir, clock):
+    wallet = StubWallet(fail_opens=3)
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    assert agent._setup_ok is False
+    assert events(shared_dir) == ["setup_failed"]
+
+    sleeps = []
+    for _ in range(10):                      # iterations until the wallet finally opens
+        sleeps.append(agent.run_iteration())  # no AttributeError
+        if agent._setup_ok:
+            break
+        clock[0] += sleeps[-1]
+    # waits for the first retry (30 s), fails again (60 s), fails again (120 s), then succeeds
+    assert sleeps[:4] == pytest.approx([30.0, 60.0, 120.0, 60.0])
+    assert agent._setup_ok is True
+    assert wallet.transfer_calls != []       # and it then sends
+    assert events(shared_dir) == ["setup_failed", "recovered"]
+    assert agent.tx_interval == 60           # parameters exist
+
+
+def test_setup_retry_delay_stops_doubling_at_300(shared_dir, clock):
+    agent = make_user(shared_dir, StubWallet(fail_opens=99))
+    agent._setup_agent()
+    delays = []
+    for _ in range(8):
+        clock[0] = agent._next_setup_at
+        delays.append(agent.run_iteration())
+    assert max(delays) == 300.0 and delays[-1] == 300.0
+    assert events(shared_dir) == ["setup_failed"]   # one event, not one per retry
+
+
+def test_user_info_carries_the_amounts(shared_dir, clock):
+    agent = make_user(shared_dir, StubWallet(), min_transaction_amount="0.5", max_transaction_amount="2.5")
+    agent._setup_agent()
+    info = json.loads((shared_dir / "user-01_user_info.json").read_text())
+    assert (info["min_tx_amount"], info["max_tx_amount"]) == (0.5, 2.5)
+
+
+def test_only_the_agent_that_opened_the_wallet_stores_and_closes_it(shared_dir, clock):
+    wallet = StubWallet()
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    assert agent.owns_wallet is True
+    agent.cleanup()
+    assert (wallet.store_calls, wallet.close_calls) == (1, 1)
+
+    failed = StubWallet(fail_opens=99)
+    other = make_user(shared_dir, failed)
+    other._setup_agent()
+    other.cleanup()
+    assert (failed.store_calls, failed.close_calls) == (0, 0)
+
+
+def test_lost_wallet_is_reopened_with_backoff_and_reported_once(shared_dir, clock):
+    wallet = StubWallet()
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    wallet.get_balance_error = RPCError("-13 No wallet file")
+    wallet.fail_opens = 3                    # the re-open fails three times
+    sleeps = []
+    for _ in range(4):
+        sleeps.append(agent.run_iteration())
+        clock[0] += sleeps[-1]
+    assert sleeps == pytest.approx([30.0, 60.0, 120.0, 30.0])   # the 4th re-open worked
+    assert events(shared_dir) == ["wallet_lost", "recovered"]
+    wallet.get_balance_error = None
+    assert agent.run_iteration() == 60.0
+    assert events(shared_dir) == ["wallet_lost", "recovered"]
+
+
+def timeout():
+    return requests.exceptions.ReadTimeout("Read timed out. (read timeout=180)")
+
+
+def test_timed_out_transfer_that_went_through_is_reconciled_not_resent(shared_dir, clock):
+    wallet = StubWallet()
+    wallet.transfer_error = timeout()
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    wallet.transfers = {"out": [{"txid": "ab" * 32, "timestamp": clock[0] + 1,
+                                 "destinations": [{"address": PEER, "amount": 1}]}]}
+    agent.run_iteration()
+    entries = ledger(shared_dir)
+    assert [e["status"] for e in entries] == ["unknown", "reconciled"]
+    assert entries[0]["tx_hashes"] == [] and entries[1]["tx_hashes"] == ["ab" * 32]
+    assert entries[1]["sender_id"] == "user-01"
+    assert entries[1]["recipients"][0]["id"] == "user-02"
+    assert len(wallet.transfer_calls) == 1
+
+
+def test_timed_out_transfer_that_never_happened_is_recorded_not_sent(shared_dir, clock):
+    wallet = StubWallet()
+    wallet.transfer_error = timeout()
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    agent.run_iteration()
+    assert [e["status"] for e in ledger(shared_dir)] == ["unknown", "not_sent"]
+    assert agent._pending_attempt is None
+
+
+def test_unanswered_reconcile_blocks_new_sends_and_gives_up_after_ten_tries(shared_dir, clock):
+    wallet = StubWallet()
+    wallet.transfer_error = timeout()
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    wallet.transfers = None                  # get_transfers cannot answer
+    agent.run_iteration()                    # try 1, right after the timeout
+    assert agent._pending_attempt["tries"] == 1
+    for expected in range(2, 10):
+        agent.run_iteration()
+        assert agent._pending_attempt["tries"] == expected
+    assert len(wallet.transfer_calls) == 1   # nothing new sent while open
+    agent.run_iteration()                    # try 10: give up
+    assert agent._pending_attempt is None
+    assert [e["status"] for e in ledger(shared_dir)] == ["unknown"]
+    assert len(wallet.transfer_calls) == 1
+    agent.run_iteration()                    # now it may send again
+    assert len(wallet.transfer_calls) == 2
+
+
+def test_unanswered_reconcile_resolved_on_a_later_iteration(shared_dir, clock):
+    wallet = StubWallet()
+    wallet.transfer_error = timeout()
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    wallet.transfers = None
+    agent.run_iteration()
+    wallet.transfers = {"out": []}
+    wallet.transfer_error = None
+    agent.run_iteration()                    # reconciles to not_sent, sends nothing new this turn
+    assert [e["status"] for e in ledger(shared_dir)] == ["unknown", "not_sent"]
+    assert len(wallet.transfer_calls) == 1
+
+
+def test_wallet_error_that_is_not_a_timeout_is_not_a_ledger_entry(shared_dir, clock):
+    wallet = StubWallet()
+    wallet.transfer_error = RPCError("not enough money")
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    agent.run_iteration()
+    assert ledger(shared_dir) == []
+    assert agent._pending_attempt is None

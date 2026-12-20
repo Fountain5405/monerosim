@@ -149,3 +149,45 @@ def test_cleanup_closes_record_writers(shared_dir, mocker):
     agent.cleanup()
 
     close_spy.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# AGT-4: agent_health records, wallet ownership at shutdown, dead code gone
+# ---------------------------------------------------------------------------
+
+def _health_events(shared_dir, agent_id):
+    from agents.shared_records import load_records
+    return [r["event"] for r in load_records(shared_dir, "agent_health") if r["agent_id"] == agent_id]
+
+
+def test_record_health_writes_only_state_changes(shared_dir):
+    agent = _MinimalAgent(agent_id="h1", shared_dir=shared_dir)
+    agent.record_health("recovered")              # nothing failed yet: not written
+    agent.record_health("setup_failed", "x")
+    agent.record_health("setup_failed", "x")      # repeat: not written
+    agent.record_health("recovered")
+    agent.record_health("recovered")
+    agent.record_health("wallet_lost", "y")
+    assert _health_events(shared_dir, "h1") == ["setup_failed", "recovered", "wallet_lost"]
+    from agents.shared_records import load_records
+    first = load_records(shared_dir, "agent_health")[0]
+    assert {"agent_id", "event", "detail", "timestamp"} <= set(first)
+
+
+def test_cleanup_stores_and_closes_only_a_wallet_this_agent_opened(shared_dir, mocker):
+    wallet = mocker.MagicMock()
+    agent = _MinimalAgent(agent_id="w1", shared_dir=shared_dir)
+    agent.wallet_rpc = wallet
+    agent.cleanup()                               # e.g. the autonomous miner on a miner host
+    wallet.store.assert_not_called()
+    wallet.close_wallet.assert_not_called()
+
+    agent.owns_wallet = True                      # e.g. the regular user that opened it
+    agent.cleanup()
+    wallet.store.assert_called_once()
+    wallet.close_wallet.assert_called_once()
+
+
+def test_wallet_rpc_restart_code_is_gone():
+    assert not hasattr(BaseAgent, "restart_wallet_rpc")
+    assert not hasattr(BaseAgent, "_find_wallet_rpc_pid")

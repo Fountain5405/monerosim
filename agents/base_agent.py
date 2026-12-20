@@ -8,9 +8,7 @@ import json
 import logging
 import os
 import re
-import shlex
 import signal
-import subprocess
 import sys
 import time
 import fcntl
@@ -123,6 +121,15 @@ class BaseAgent(ABC):
         # Per-stream RecordWriters for append_shared_record, opened lazily
         # on first use and closed in cleanup().
         self._record_writers: Dict[str, RecordWriter] = {}
+
+        # Last agent_health event written (None until one is); see record_health.
+        self._health_state: Optional[str] = None
+
+        # True once this agent opened or created the wallet. Only that agent
+        # stores and closes it at shutdown: on a miner host the autonomous
+        # miner shares the wallet-rpc port but never opens a wallet, and a
+        # second store/close of the same wallet logged "No wallet file".
+        self.owns_wallet = False
 
         # Initialize RPC connections first (required for logging context)
         self.daemon_rpc: Optional[MoneroRPC] = None
@@ -302,7 +309,7 @@ class BaseAgent(ABC):
         # sim-minutes before stop_time (agent_scripts.rs) and saves the cache
         # here over RPC. Without this, everything after wallet creation lives
         # only in wallet-rpc memory and dies with the simulation.
-        if self.wallet_rpc:
+        if self.wallet_rpc and self.owns_wallet:
             # Bound cleanup RPCs so shutdown always finishes inside the grace
             # window, even against a wedged wallet-rpc.
             try:
@@ -338,95 +345,13 @@ class BaseAgent(ABC):
         """Agent-specific cleanup logic (can be overridden by subclasses)"""
         pass
 
-    def restart_wallet_rpc(self) -> bool:
-        """Kill and restart the wallet-rpc process.
-
-        Uses the WALLET_RPC_CMD environment variable (set by the Rust config
-        generator) to know how to re-launch the process.  Returns True on
-        success, False on failure.
-        """
-        wallet_cmd = os.environ.get('WALLET_RPC_CMD')
-        if not wallet_cmd:
-            self.logger.warning(
-                "WALLET_RPC_CMD not set — cannot restart wallet-rpc "
-                "(config may predate restart support)"
-            )
-            return False
-
-        self.logger.info("Attempting wallet-rpc process restart")
-
-        # Step 1: Find and kill the existing process
-        pid = self._find_wallet_rpc_pid()
-        if pid is not None:
-            self.logger.info(f"Found wallet-rpc process with PID {pid}, sending SIGKILL")
-            try:
-                os.kill(pid, signal.SIGKILL)
-                # Wait for process to die (up to 5s)
-                for _ in range(50):
-                    try:
-                        os.kill(pid, 0)  # Check if still alive
-                        time.sleep(0.1)
-                    except OSError:
-                        break
-                self.logger.info(f"Wallet-rpc process {pid} terminated")
-            except OSError as e:
-                self.logger.warning(f"Failed to kill wallet-rpc PID {pid}: {e}")
-        else:
-            self.logger.warning("Could not find wallet-rpc PID — process may already be dead")
-
-        # Step 2: Wait for port release
-        time.sleep(2)
-
-        # Step 3: Spawn new wallet-rpc process
-        # WALLET_RPC_CMD is a POSIX-shell-quoted command string emitted by
-        # src/process/wallet.rs (see shell_quote_args in src/utils/options.rs);
-        # parse it back into argv with shlex so we can launch without a shell.
-        # No pipes/redirects/env-expansion are used in the emitted form, so
-        # shlex.split is a faithful inverse. Avoiding shell=True keeps us
-        # portable across /bin/sh implementations (dash, ash) and removes a
-        # latent injection vector if any input ever flows into the command.
-        try:
-            wallet_cmd_args = shlex.split(wallet_cmd)
-        except ValueError as e:
-            self.logger.error(f"Failed to parse WALLET_RPC_CMD: {e}")
-            return False
-
-        try:
-            self.logger.info(f"Spawning new wallet-rpc: {wallet_cmd}")
-            subprocess.Popen(
-                wallet_cmd_args,
-                shell=False,  # explicit; default is False
-                start_new_session=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except OSError as e:
-            self.logger.error(f"Failed to spawn wallet-rpc process: {e}")
-            return False
-
-        # Step 4: Reset RPC session and wait for new process to be ready
-        try:
-            self.wallet_rpc.reset_session()
-            self.wallet_rpc.wait_until_ready(max_wait=300)
-            self.logger.info("New wallet-rpc process is ready")
-        except RPCError as e:
-            self.logger.error(f"New wallet-rpc process failed to become ready: {e}")
-            return False
-
-        # Step 5: Re-open wallet and reconnect to daemon
-        if not self._recover_wallet_connection(reset_session=False):
-            return False
-
-        self.logger.info("Wallet-rpc restart completed successfully")
-        return True
-
     def _recover_wallet_connection(self, *, reset_session: bool = True) -> bool:
         """Re-open this agent's wallet and reconnect it to the daemon.
 
-        Used both after we explicitly restart wallet-rpc (restart_wallet_rpc,
-        where reset_session=False because the new process is fresh) and after
-        Shadow silently restarted it at a phase-upgrade boundary (regular_user
-        recovery path, where reset_session=True clears stale HTTP state). See
+        Used after Shadow silently restarted wallet-rpc at a phase-upgrade
+        boundary or the wallet-rpc otherwise lost its wallet (regular_user
+        recovery path; reset_session=True clears stale HTTP state). Nothing
+        here restarts the wallet-rpc process: it can only re-open. See
         docs/UPGRADE_WALLET_SIGKILL.md for the upgrade phase context.
 
         Returns True on success, False if the recovery itself failed.
@@ -436,6 +361,7 @@ class BaseAgent(ABC):
                 self.wallet_rpc.reset_session()
             wallet_name = f"{self.agent_id}_wallet"
             self.wallet_rpc.open_wallet(wallet_name, password="")
+            self.owns_wallet = True
             self.logger.info(f"Re-opened wallet '{wallet_name}'")
             if self.daemon_rpc_port:
                 daemon_address = f"http://{self.rpc_host}:{self.daemon_rpc_port}"
@@ -446,55 +372,6 @@ class BaseAgent(ABC):
         except RPCError as e:
             self.logger.error(f"Failed to recover wallet connection: {e}")
             return False
-
-    def _find_wallet_rpc_pid(self) -> Optional[int]:
-        """Find the PID of the wallet-rpc process for this agent.
-
-        Uses pgrep as primary method with /proc scan as fallback.
-        Returns the highest matching PID (the actual process, not a bash wrapper).
-        """
-        pattern = f'monero-wallet-rpc.*--rpc-bind-ip={self.rpc_host}'
-
-        # Primary: use pgrep
-        try:
-            result = subprocess.run(
-                ['pgrep', '-f', pattern],
-                capture_output=True, text=True, timeout=5
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                pids = [int(p) for p in result.stdout.strip().split('\n') if p.strip()]
-                if pids:
-                    pid = max(pids)
-                    self.logger.debug(f"pgrep found wallet-rpc PID(s): {pids}, using {pid}")
-                    return pid
-        except (OSError, subprocess.SubprocessError, ValueError) as e:
-            # OSError: pgrep binary missing; SubprocessError: timeout/failed exec; ValueError: int() parse failure
-            self.logger.debug(f"pgrep failed: {e}")
-
-        # Fallback: scan /proc
-        try:
-            pids = []
-            for entry in os.listdir('/proc'):
-                if not entry.isdigit():
-                    continue
-                try:
-                    cmdline_path = f'/proc/{entry}/cmdline'
-                    with open(cmdline_path, 'rb') as f:
-                        cmdline = f.read().decode('utf-8', errors='replace')
-                    # /proc cmdline uses null bytes as separators
-                    if 'monero-wallet-rpc' in cmdline and f'--rpc-bind-ip={self.rpc_host}' in cmdline:
-                        pids.append(int(entry))
-                except (IOError, OSError, ValueError):
-                    continue
-            if pids:
-                pid = max(pids)
-                self.logger.debug(f"/proc scan found wallet-rpc PID(s): {pids}, using {pid}")
-                return pid
-        except OSError as e:
-            # os.listdir('/proc') is the only outer call that can fail; per-process errors are caught above.
-            self.logger.debug(f"/proc scan failed: {e}")
-
-        return None
 
     def interruptible_sleep(self, duration: float) -> None:
         """Sleep for *duration* seconds, checking ``self.running`` every second.
@@ -657,6 +534,24 @@ class BaseAgent(ABC):
             writer = RecordWriter(self.shared_dir, stream, self.agent_id)
             self._record_writers[stream] = writer
         return writer.append(record)
+
+    def record_health(self, event: str, detail: str = "") -> None:
+        """Write an ``agent_health`` record when this agent's state changes.
+
+        Events: ``setup_failed``, ``wallet_lost`` (failures) and ``recovered``.
+        A repeat of the last event is not written, and ``recovered`` is not
+        written unless a failure came before it, so a retry loop writes one
+        record per state change.
+        """
+        if event == self._health_state or (event == "recovered" and self._health_state in (None, "recovered")):
+            return
+        self._health_state = event
+        self.append_shared_record("agent_health", {
+            "agent_id": self.agent_id,
+            "event": event,
+            "detail": detail,
+            "timestamp": time.time(),
+        })
 
     def read_shared_list(self, filename: str) -> List[Any]:
         """Read a shared list file"""

@@ -16,6 +16,16 @@ from typing import Optional, List, Dict, Any
 from .base_agent import BaseAgent, SHADOW_EPOCH, retry_with_backoff
 from .constants import DEFAULT_SIMULATION_SEED
 from .shared_utils import make_deterministic_seed, xmr_to_atomic
+from .transfer_outcome import (
+    is_transport_timeout, load_recorded_hashes, reconcile_transfers,
+    record_not_sent, record_reconciled, record_unknown,
+)
+
+# Retry delays for a failed wallet setup or wallet re-open: 30 s, doubling to 300 s.
+RETRY_DELAY_INITIAL = 30.0
+RETRY_DELAY_MAX = 300.0
+# A timed-out transfer is reconciled this many times before giving up.
+RECONCILE_MAX_TRIES = 10
 
 
 class RegularUserAgent(BaseAgent):
@@ -44,23 +54,51 @@ class RegularUserAgent(BaseAgent):
         self._refresh_interval = 300  # Refresh wallet every 5 minutes
         self._consecutive_errors = 0
 
+        # Setup state: the agent runs no wallet or transaction code until
+        # setup has succeeded; a failed setup is retried with a backoff.
+        self._setup_ok = False
+        self._setup_error = ""
+        self._setup_delay = RETRY_DELAY_INITIAL
+        self._next_setup_at = 0.0
+        # Delay before the next wallet re-open attempt after a mid-run loss.
+        self._recover_delay = RETRY_DELAY_INITIAL
+        # Open timed-out transfer: {destinations, recipients, started, tries}.
+        self._pending_attempt: Optional[Dict[str, Any]] = None
+
     def _setup_agent(self):
         """Agent-specific setup logic"""
         if self.is_miner:
             self.logger.info("RegularUserAgent initialized as MINER")
-            # Miner-specific setup logic
-            self._setup_miner()
         else:
             self.logger.info("RegularUserAgent initialized as REGULAR USER")
-            # Regular user setup logic
-            self._setup_regular_user()
-    
-    def _setup_wallet(self, wallet_type: str):
-        """Common wallet setup logic for both miners and regular users"""
+        self._try_setup()
+
+    def _try_setup(self) -> bool:
+        """Run the role's setup once and record the outcome (health stream,
+        retry timing). Returns True when the agent is ready to run iterations."""
+        self._setup_ok = self._setup_miner() if self.is_miner else self._setup_regular_user()
+        if self._setup_ok:
+            self._setup_delay = RETRY_DELAY_INITIAL
+            self.record_health("recovered", "setup succeeded")
+        else:
+            self.logger.error(
+                f"Setup failed ({self._setup_error}); not ready, retrying in {self._setup_delay:.0f}s"
+            )
+            self.record_health("setup_failed", self._setup_error)
+            self._next_setup_at = time.time() + self._setup_delay
+            self._setup_delay = min(self._setup_delay * 2, RETRY_DELAY_MAX)
+        return self._setup_ok
+
+    def _setup_wallet(self, wallet_type: str) -> bool:
+        """Common wallet setup logic for both miners and regular users.
+
+        Returns True when setup completed (or there is no wallet to set up),
+        False when it failed; the reason is left in ``self._setup_error``.
+        """
         self.logger.info(f"Setting up {wallet_type} functionality")
         if not self.wallet_rpc:
             self.logger.warning(f"No wallet RPC connection available for {wallet_type}")
-            return
+            return True
 
         try:
             wallet_name = f"{self.agent_id}_wallet"
@@ -71,13 +109,16 @@ class RegularUserAgent(BaseAgent):
                 if wallet_type == "miner":
                     self._register_miner_info()
                 else:  # regular user
-                    self._register_user_info()
+                    # Parameters first: user_info carries the amounts.
                     self._setup_transaction_parameters()
-            else:
-                self.logger.error(f"Failed to obtain wallet address for {wallet_type} {self.agent_id}")
-
+                    self._register_user_info()
+                return True
+            self._setup_error = f"no wallet address for {wallet_type} {self.agent_id}"
+            self.logger.error(f"Failed to obtain wallet address for {wallet_type} {self.agent_id}")
         except Exception as e:
+            self._setup_error = f"{wallet_type} setup: {e}"
             self.logger.error(f"Failed to setup {wallet_type}: {e}")
+        return False
 
     def _ensure_wallet_exists(self, wallet_name: str) -> Optional[str]:
         """Ensure a wallet exists and return its address"""
@@ -85,6 +126,7 @@ class RegularUserAgent(BaseAgent):
             self.logger.info(f"Attempting to open wallet '{wallet_name}' for {self.agent_id}")
             self.wallet_rpc.wait_until_ready(max_wait=180)
             self.wallet_rpc.open_wallet(wallet_name, password="")
+            self.owns_wallet = True
             address = self.wallet_rpc.get_address()
             self.logger.info(f"Successfully opened existing wallet '{wallet_name}'")
             return address
@@ -93,6 +135,7 @@ class RegularUserAgent(BaseAgent):
                 try:
                     self.logger.info(f"Wallet doesn't exist, creating '{wallet_name}'")
                     self.wallet_rpc.create_wallet(wallet_name, password="")
+                    self.owns_wallet = True
                     address = self.wallet_rpc.get_address()
                     self.logger.info(f"Successfully created new wallet '{wallet_name}'")
                     return address
@@ -110,13 +153,13 @@ class RegularUserAgent(BaseAgent):
                 self.logger.error(f"Failed to get address: {addr_err}")
                 return None
 
-    def _setup_miner(self):
+    def _setup_miner(self) -> bool:
         """Setup logic for miner agents"""
-        self._setup_wallet("miner")
+        return self._setup_wallet("miner")
 
-    def _setup_regular_user(self):
+    def _setup_regular_user(self) -> bool:
         """Setup logic for regular user agents"""
-        self._setup_wallet("regular user")
+        return self._setup_wallet("regular user")
     
     def _register_miner_info(self):
         """Register miner information for the block controller with atomic file operations"""
@@ -202,6 +245,12 @@ class RegularUserAgent(BaseAgent):
         Returns:
             float: The recommended time to sleep (in seconds) before the next iteration.
         """
+        if not self._setup_ok:
+            wait = self._next_setup_at - time.time()
+            if wait > 0:
+                return wait
+            if not self._try_setup():
+                return self._next_setup_at - time.time()
         if self.is_miner:
             self.logger.debug("Miner iteration")
             return self._run_miner_iteration()
@@ -267,6 +316,12 @@ class RegularUserAgent(BaseAgent):
             return 30.0
 
         current_time = time.time()
+
+        # An open timed-out transfer must be resolved before anything new is
+        # sent; the iteration that resolves it (or gives up) sends nothing.
+        if self._pending_attempt:
+            self._reconcile_pending()
+            return 30.0
 
         # Periodic wallet refresh to stay synced with daemon (important during/after upgrades)
         self._periodic_wallet_refresh(current_time)
@@ -344,6 +399,8 @@ class RegularUserAgent(BaseAgent):
         if self._consecutive_errors > 0:
             self.logger.info(f"Recovered after {self._consecutive_errors} consecutive errors")
         self._consecutive_errors = 0
+        self._recover_delay = RETRY_DELAY_INITIAL
+        self.record_health("recovered", "wallet answering again")
 
         # Use configured transaction interval
         return getattr(self, 'tx_interval', 60.0)
@@ -370,6 +427,13 @@ class RegularUserAgent(BaseAgent):
             )
             if self._recover_wallet_connection():
                 self._last_refresh_time = current_time
+                self._recover_delay = RETRY_DELAY_INITIAL
+                self.record_health("recovered", "wallet re-opened")
+                return 30.0
+            self.record_health("wallet_lost", err_str)
+            delay = self._recover_delay
+            self._recover_delay = min(delay * 2, RETRY_DELAY_MAX)
+            return delay
 
         return 30.0
 
@@ -400,16 +464,12 @@ class RegularUserAgent(BaseAgent):
             
         # Generate random amount within configured range
         amount = random.uniform(self.min_tx_amount, self.max_tx_amount)
-        
+        destinations = [{'address': recipient_address, 'amount': xmr_to_atomic(amount)}]
+        started = time.time()
+
         try:
             # Send transaction
-            response = self.wallet_rpc.transfer(
-                destinations=[{
-                    'address': recipient_address,
-                    'amount': xmr_to_atomic(amount),
-                }],
-                priority=1
-            )
+            response = self.wallet_rpc.transfer(destinations=destinations, priority=1)
             tx_hash = response.get('tx_hash', '')
 
             if not tx_hash:
@@ -422,7 +482,42 @@ class RegularUserAgent(BaseAgent):
             self._record_transaction(tx_hash, recipient.get('id'), amount)
             
         except Exception as e:
-            self.logger.error(f"Failed to send transaction: {e}")
+            if not is_transport_timeout(e):
+                self.logger.error(f"Failed to send transaction: {e}")
+                return
+            # The wallet may have built and relayed the transaction: never
+            # re-send; record it as unknown and ask the wallet what happened.
+            self.logger.warning(f"Transfer to {recipient.get('id')} timed out ({e}); outcome unknown, not re-sending")
+            recipients = [{'id': recipient.get('id'), 'amount': amount}]
+            record_unknown(self, self.agent_id, recipients, destinations, started)
+            self._pending_attempt = {'destinations': destinations, 'recipients': recipients,
+                                     'started': started, 'tries': 0}
+            self._reconcile_pending()
+
+    def _reconcile_pending(self):
+        """Ask the wallet what became of the open timed-out transfer and write
+        the reconciled or not_sent ledger entry. If the wallet cannot answer,
+        the attempt stays open (retried on later iterations) until
+        RECONCILE_MAX_TRIES tries, after which the unknown entry is left as is."""
+        attempt = self._pending_attempt
+        found = reconcile_transfers(
+            self.wallet_rpc, attempt['destinations'], attempt['started'],
+            load_recorded_hashes(self.shared_dir, self.agent_id),
+        )
+        attempt['tries'] += 1
+        if found is None:
+            if attempt['tries'] >= RECONCILE_MAX_TRIES:
+                self.logger.error(f"Timed-out transfer still unresolved after {attempt['tries']} tries; "
+                                  "leaving the unknown ledger entry")
+                self._pending_attempt = None
+            return
+        self._pending_attempt = None
+        if found:
+            record_reconciled(self, self.agent_id, attempt['recipients'], [t['txid'] for t in found])
+            self.logger.info(f"Timed-out transfer found on the wallet: {[t['txid'] for t in found]}")
+        else:
+            record_not_sent(self, self.agent_id, attempt['recipients'])
+            self.logger.info("Timed-out transfer was not sent")
     
     def _get_other_agents(self) -> List[Dict[str, Any]]:
         """
