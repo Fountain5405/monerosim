@@ -73,6 +73,18 @@ fn reject_removed_keys(text: &str) -> Result<()> {
              Delete the key."
         ));
     }
+    if doc
+        .get("general")
+        .and_then(|g| g.get("log_level"))
+        .is_some()
+    {
+        return Err(eyre!(
+            "general.log_level was removed: it never had an effect. Use general.agent_log_level \
+             for the Python agents, general.daemon_defaults.log-level (or an agent's \
+             daemon_options) for monerod, general.wallet_defaults.log-level for \
+             monero-wallet-rpc, and general.shadow_log_level for Shadow. Delete the key."
+        ));
+    }
     if let Some(agents) = doc.get("agents").and_then(|a| a.as_mapping()) {
         for (id, agent) in agents {
             if agent.get("initial_fund_amount").is_some() {

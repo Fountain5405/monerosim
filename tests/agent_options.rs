@@ -127,6 +127,41 @@ fn a_bad_amount_range_is_an_error_naming_the_agent() {
     }
 }
 
+#[test]
+fn one_sided_amount_is_checked_against_the_default_of_the_other_side() {
+    // The agents default to 0.1 .. 1.0.
+    for extra in [
+        "    min_transaction_amount: \"0.5\"\n",
+        "    min_transaction_amount: \"1.0\"\n",
+        "    max_transaction_amount: \"0.1\"\n",
+        "    max_transaction_amount: \"5.0\"\n",
+    ] {
+        load(&doc("", &user(extra))).unwrap_or_else(|e| panic!("{extra}: {e}"));
+    }
+    let e = load_err(&doc("", &user("    min_transaction_amount: \"2.0\"\n")));
+    assert!(e.contains("user-001"), "{e}");
+    assert!(e.contains("min_transaction_amount 2.0"), "{e}");
+    assert!(e.contains("default max_transaction_amount 1.0"), "{e}");
+    assert!(e.contains("set max_transaction_amount too"), "{e}");
+    let e = load_err(&doc("", &user("    max_transaction_amount: \"0.05\"\n")));
+    assert!(e.contains("user-001"), "{e}");
+    assert!(e.contains("max_transaction_amount 0.05"), "{e}");
+    assert!(e.contains("default min_transaction_amount 0.1"), "{e}");
+    assert!(e.contains("set min_transaction_amount too"), "{e}");
+}
+
+#[test]
+fn general_log_level_is_removed_with_a_pointer_to_the_real_settings() {
+    let e = load_err(&doc("  log_level: debug\n", RELAY));
+    assert!(e.contains("general.log_level was removed"), "{e}");
+    assert!(e.contains("never had an effect"), "{e}");
+    assert!(e.contains("general.agent_log_level"), "{e}");
+    assert!(e.contains("daemon_defaults.log-level"), "{e}");
+    assert!(e.contains("wallet_defaults.log-level"), "{e}");
+    assert!(e.contains("general.shadow_log_level"), "{e}");
+    assert!(e.contains("Delete the key"), "{e}");
+}
+
 // ------------------------------------------------------------- AGT-8
 
 #[test]

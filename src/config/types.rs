@@ -387,8 +387,6 @@ pub struct GeneralConfig {
     pub stop_time: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub python_venv: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub log_level: Option<String>,
     #[serde(default = "default_simulation_seed")]
     pub simulation_seed: u64,
     /// `--log-level` of every Python agent: DEBUG, INFO, WARNING or ERROR
@@ -478,14 +476,16 @@ pub struct GeneralConfig {
     #[serde(default)]
     pub daemon_stdout: DaemonStdout,
 
-    /// Fraction of non-seed nodes (per role) that advertise a reachable
-    /// P2P port. `1.0` (default) = every node reachable — the historical
-    /// "perfect network". Lower values make the complement unreachable
-    /// via monerod `--hide-my-port` (advertise my_port=0; the node still
-    /// dials out and forms its outbound peers but is never inserted into
-    /// anyone's peerlist), mimicking mainnet's NAT majority (~15% reachable).
+    /// Fraction of non-seed nodes (per role) that accept inbound P2P
+    /// connections. `1.0` (default) = every node reachable — the historical
+    /// "perfect network". Lower values make the complement unreachable with
+    /// a synthetic firewall: Shadow's `blocked_inbound_ports` on the host
+    /// drops new inbound connections to its P2P port, while the node still
+    /// dials out and forms its outbound peers. This mimics mainnet's NAT
+    /// majority (~15% reachable). Whether such a node also stops advertising
+    /// its port (monerod `--hide-my-port`) is the separate `hidden_fraction`.
     /// Seeds and miners are ALWAYS reachable (bootstrap backbone) regardless.
-    /// Selection of which nodes are hidden is deterministic from
+    /// Selection of which nodes are unreachable is deterministic from
     /// `simulation_seed`. Overridable by `--reachable` on the CLI.
     /// See docs/20260618_mainnet_topology_targets.md.
     #[serde(default = "default_reachable_fraction")]
@@ -992,7 +992,6 @@ impl Default for GeneralConfig {
         Self {
             stop_time: "1h".to_string(),
             python_venv: None,
-            log_level: Some("info".to_string()),
             simulation_seed: default_simulation_seed(),
             agent_log_level: default_agent_log_level(),
             parallelism: default_parallelism(),

@@ -217,11 +217,6 @@ fn compose_base_environment(
     .cloned()
     .collect();
 
-    // Add MONEROSIM_LOG_LEVEL if specified in config
-    if let Some(log_level) = &config.general.log_level {
-        environment.insert("MONEROSIM_LOG_LEVEL".to_string(), log_level.to_uppercase());
-    }
-
     // Detect venv site-packages path for Python dependency resolution (e.g. requests)
     let venv_site_packages = detect_venv_site_packages(current_dir)
         .unwrap_or_else(|| format!("{}/venv/lib/python3/site-packages", current_dir));

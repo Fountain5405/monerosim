@@ -11,6 +11,11 @@ use crate::utils::duration::parse_duration_to_seconds;
 use super::phases::MIN_PHASE_GAP_SECONDS;
 use super::types::{Config, Network};
 
+/// What the agents use for an amount bound the config leaves out
+/// (agents/regular_user.py, agents/miner_distributor/agent.py).
+const DEFAULT_MIN_TX_AMOUNT: f64 = 0.1;
+const DEFAULT_MAX_TX_AMOUNT: f64 = 1.0;
+
 /// Validate everything about `config` that does not need the topology or the
 /// installed binaries. Returns the first problem found.
 pub fn validate_config(config: &Config) -> Result<(), String> {
@@ -100,13 +105,28 @@ pub fn validate_config(config: &Config) -> Result<(), String> {
         };
         let min_amount = amount("min_transaction_amount", &agent.min_transaction_amount)?;
         let max_amount = amount("max_transaction_amount", &agent.max_transaction_amount)?;
-        if let (Some(min), Some(max)) = (min_amount, max_amount) {
-            if min > max {
+        match (min_amount, max_amount) {
+            (Some(min), Some(max)) if min > max => {
                 return Err(format!(
                     "agent '{id}': min_transaction_amount ({min}) is greater than \
                      max_transaction_amount ({max})"
                 ));
             }
+            // One side alone is compared with the other side's default in the
+            // agents (regular_user.py and miner_distributor both use 0.1 / 1.0).
+            (Some(min), None) if min > DEFAULT_MAX_TX_AMOUNT => {
+                return Err(format!(
+                    "agent '{id}': min_transaction_amount {min:?} is greater than the default \
+                     max_transaction_amount {DEFAULT_MAX_TX_AMOUNT:?}; set max_transaction_amount too"
+                ));
+            }
+            (None, Some(max)) if max < DEFAULT_MIN_TX_AMOUNT => {
+                return Err(format!(
+                    "agent '{id}': max_transaction_amount {max:?} is less than the default \
+                     min_transaction_amount {DEFAULT_MIN_TX_AMOUNT:?}; set min_transaction_amount too"
+                ));
+            }
+            _ => {}
         }
 
         if let Some(phases) = &agent.daemon_phases {
