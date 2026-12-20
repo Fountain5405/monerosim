@@ -1,8 +1,7 @@
 """Smoke tests for agents.agent_discovery.
 
 Covers the constructor, registry-file loading semantics (missing/malformed
-JSON), TTL caching behavior on get_agent_registry, and a known-good
-find_agents_by_type filter pass.
+JSON) and TTL caching behavior on get_agent_registry.
 """
 import json
 
@@ -23,13 +22,10 @@ def _write_registry(shared_dir, name, payload):
 # ---------------------------------------------------------------------------
 
 def test_constructor_does_not_raise(shared_dir):
-    """Constructor stores shared_state_dir and primes the cache slots."""
+    """Constructor stores shared_state_dir and primes the cache slot."""
     discovery = AgentDiscovery(shared_state_dir=str(shared_dir))
     assert discovery.shared_state_dir == shared_dir
-    # All 4 documented cache slots present and unpopulated.
-    assert set(discovery._caches.keys()) == {
-        "registry", "distribution_recipients", "miner_agents", "public_nodes",
-    }
+    assert set(discovery._caches.keys()) == {"registry"}
     for entry in discovery._caches.values():
         assert entry["data"] is None
         assert entry["time"] == 0
@@ -54,20 +50,13 @@ def test_get_agent_registry_with_no_files_returns_empty_skeleton(shared_dir):
     discovery = AgentDiscovery(shared_state_dir=str(shared_dir))
     registry = discovery.get_agent_registry()
     assert registry["agents"] == {}
-    assert registry["miners"] == {}
-    assert registry["wallets"] == {}
-    assert registry["block_controllers"] == {}
 
 
-def test_get_agent_registry_skips_malformed_json(shared_dir):
-    """A registry file with invalid JSON is logged-and-skipped, not raised."""
-    # Garbage in a non-special filename; categorization branch will short-
-    # circuit on the AgentDiscoveryError raised by _load_registry_file.
-    (shared_dir / "broken.json").write_text("{not valid json")
+def test_get_agent_registry_malformed_registry_reads_as_empty(shared_dir):
+    """An agent_registry.json with invalid JSON is logged, not raised."""
+    (shared_dir / "agent_registry.json").write_text("{not valid json")
     discovery = AgentDiscovery(shared_state_dir=str(shared_dir))
-    # Must not raise; broken file is caught and skipped.
-    registry = discovery.get_agent_registry()
-    assert "broken" not in registry  # the bad file didn't end up in the registry
+    assert discovery.get_agent_registry()["agents"] == {}
 
 
 # ---------------------------------------------------------------------------
@@ -128,47 +117,16 @@ def test_force_refresh_bypasses_cache(shared_dir):
     assert len(refreshed["agents"]) == 2
 
 
-# ---------------------------------------------------------------------------
-# Filtered queries
-# ---------------------------------------------------------------------------
-
-def test_find_agents_by_type_returns_matches_only(shared_dir):
-    """find_agents_by_type returns only agents whose ``type`` matches."""
-    _write_registry(shared_dir, "agent_registry", {"agents": [
-        {"id": "m1", "type": "miner"},
-        {"id": "u1", "type": "user"},
-        {"id": "m2", "type": "miner"},
-    ]})
+def test_get_agent_registry_reads_only_agent_registry_file(shared_dir, mocker):
+    """AGT-14: the dir holds one JSON file per user agent; only
+    agent_registry.json is opened."""
+    _write_registry(shared_dir, "agent_registry", {"agents": [{"id": "a1"}]})
+    for i in range(5):
+        _write_registry(shared_dir, f"user{i:03d}_stats", {"x": i})
     discovery = AgentDiscovery(shared_state_dir=str(shared_dir))
-    miners = discovery.find_agents_by_type("miner")
-    assert {a["id"] for a in miners} == {"m1", "m2"}
-    users = discovery.find_agents_by_type("user")
-    assert [a["id"] for a in users] == ["u1"]
+    load = mocker.spy(discovery, "_load_registry_file")
 
+    registry = discovery.get_agent_registry()
 
-# ---------------------------------------------------------------------------
-# get_public_nodes file-shape contract
-# ---------------------------------------------------------------------------
-
-def test_get_public_nodes_missing_file_returns_empty(shared_dir):
-    """When public_nodes.json is absent, get_public_nodes returns []."""
-    discovery = AgentDiscovery(shared_state_dir=str(shared_dir))
-    assert discovery.get_public_nodes() == []
-
-
-def test_get_public_nodes_filters_by_status(shared_dir):
-    """status_filter (default 'available') excludes offline nodes."""
-    (shared_dir / "public_nodes.json").write_text(json.dumps({
-        "nodes": [
-            {"agent_id": "n1", "ip_addr": "10.0.0.1", "rpc_port": 18081,
-             "status": "available"},
-            {"agent_id": "n2", "ip_addr": "10.0.0.2", "rpc_port": 18081,
-             "status": "offline"},
-        ],
-    }))
-    discovery = AgentDiscovery(shared_state_dir=str(shared_dir))
-    available = discovery.get_public_nodes()  # default = "available"
-    assert [n["agent_id"] for n in available] == ["n1"]
-    # status_filter=None returns all nodes regardless of status.
-    all_nodes = discovery.get_public_nodes(status_filter=None)
-    assert {n["agent_id"] for n in all_nodes} == {"n1", "n2"}
+    assert registry["agents"] == [{"id": "a1"}]
+    assert [c.args[0].name for c in load.call_args_list] == ["agent_registry.json"]
