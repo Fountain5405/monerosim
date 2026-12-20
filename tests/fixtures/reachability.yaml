@@ -1,0 +1,145 @@
+# Reachability fixture (review TD-10): the synthetic firewall and hidden set.
+# Pool = the 30 daemon nodes relay-001..018 (role relay) and user-001..012
+# (role user, with a wallet). Left out of the pool: miners, seed-001 (listed in
+# network.seed_nodes), seed-002 (is_seed_node), hub-001 (pins hide-my-port:
+# false) and wallet-only agents (remote daemon).
+# Expected, for simulation_seed 4242: relay firewalled round(0.3*18)=5, user
+# (reachable_by_role 0.5) round(0.5*12)=6; hidden k = round(0.2*18)+round(0.2*12)
+# = 4+2 = 6, all inside the 11 firewalled.
+general:
+  stop_time: 3h
+  simulation_seed: 4242
+  fallback_seeds: off
+  reachable_fraction: 0.7
+  reachable_by_role: {user: 0.5}
+  hidden_fraction: 0.2
+network:
+  type: 1_gbit_switch
+  seed_nodes: [seed-001]
+agents:
+  miner-001:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.autonomous_miner
+    hashrate: 30
+    attributes: {is_public_node: 'true'}
+  miner-002:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.autonomous_miner
+    hashrate: 30
+    attributes: {is_public_node: 'true'}
+  miner-003:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.autonomous_miner
+    hashrate: 30
+    attributes: {is_public_node: 'true'}
+  seed-001:
+    daemon: monerod
+  seed-002:
+    daemon: monerod
+    attributes: {is_seed_node: 'true'}
+  hub-001:
+    daemon: monerod
+    daemon_options: {hide-my-port: false}
+  relay-001:
+    daemon: monerod
+  relay-002:
+    daemon: monerod
+  relay-003:
+    daemon: monerod
+  relay-004:
+    daemon: monerod
+  relay-005:
+    daemon: monerod
+  relay-006:
+    daemon: monerod
+  relay-007:
+    daemon: monerod
+  relay-008:
+    daemon: monerod
+  relay-009:
+    daemon: monerod
+  relay-010:
+    daemon: monerod
+  relay-011:
+    daemon: monerod
+  relay-012:
+    daemon: monerod
+  relay-013:
+    daemon: monerod
+  relay-014:
+    daemon: monerod
+  relay-015:
+    daemon: monerod
+  relay-016:
+    daemon: monerod
+  relay-017:
+    daemon: monerod
+  relay-018:
+    daemon: monerod
+  user-001:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  user-002:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  user-003:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  user-004:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  user-005:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  user-006:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  user-007:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  user-008:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  user-009:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  user-010:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  user-011:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  user-012:
+    daemon: monerod
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  wallet-001:
+    daemon: {address: auto}
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  wallet-002:
+    daemon: {address: auto}
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  wallet-003:
+    daemon: {address: auto}
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
+  wallet-004:
+    daemon: {address: auto}
+    wallet: monero-wallet-rpc
+    script: agents.regular_user
