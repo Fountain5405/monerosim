@@ -20,7 +20,7 @@
 #
 # Run:    scripts/run_scale_ladder.sh <out_dir> test_configs/scale_ladder_256g/4000_800u_3200r.scenario.yaml
 general:
-  stop_time: 8h                        # placeholder: set by scripts/run_scale_ladder.sh
+  stop_time: 10h                       # placeholder: set by scripts/run_scale_ladder.sh; must exceed the last start (~9.2 h)
   simulation_seed: 12345
   bootstrap_end_time: auto            # Calculated from agent spawn times
   enable_dns_server: true
