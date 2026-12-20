@@ -9,8 +9,9 @@ use super::agent_config::{
     deserialize_duration_string, deserialize_duration_string_option, AgentConfig, OptionValue,
 };
 use super::defaults::{
-    default_daemon_data_dir, default_difficulty_cache_ttl, default_model_unblocked_syscall_latency,
-    default_parallelism, default_shadow_log_level, default_shared_dir, default_simulation_seed,
+    default_agent_log_level, default_daemon_data_dir, default_difficulty_cache_ttl,
+    default_model_unblocked_syscall_latency, default_parallelism, default_shadow_log_level,
+    default_shared_dir, default_simulation_seed,
 };
 use super::errors::ValidationError;
 
@@ -390,6 +391,10 @@ pub struct GeneralConfig {
     pub log_level: Option<String>,
     #[serde(default = "default_simulation_seed")]
     pub simulation_seed: u64,
+    /// `--log-level` of every Python agent: DEBUG, INFO, WARNING or ERROR
+    /// (default INFO).
+    #[serde(default = "default_agent_log_level")]
+    pub agent_log_level: String,
     /// Shadow parallelism: number of worker threads
     /// - 0 = auto-detect CPU cores (default, fastest)
     /// - 1 = single-threaded (required for deterministic runs)
@@ -989,6 +994,7 @@ impl Default for GeneralConfig {
             python_venv: None,
             log_level: Some("info".to_string()),
             simulation_seed: default_simulation_seed(),
+            agent_log_level: default_agent_log_level(),
             parallelism: default_parallelism(),
             enable_dns_server: None,
             difficulty_cache_ttl: default_difficulty_cache_ttl(),

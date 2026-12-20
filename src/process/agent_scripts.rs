@@ -28,7 +28,6 @@ pub struct UserAgentProcessArgs<'a> {
     pub remote_daemon: Option<&'a str>,
     pub daemon_selection_strategy: Option<&'a str>,
     pub scripts_dir: &'a Path,
-    pub wallet_rpc_cmd: Option<&'a str>,
     /// When set, Shadow SIGTERMs the agent at this time (issue #4: the
     /// agent's cleanup stores + closes its wallet while wallet-rpc is still
     /// alive) and the process is expected to exit 0 instead of Running.
@@ -36,6 +35,8 @@ pub struct UserAgentProcessArgs<'a> {
     /// Resolved Python virtualenv dir for this agent (see
     /// `python_cmd::effective_python_venv`); `None` = the repo's default wrapper.
     pub python_venv: Option<&'a str>,
+    /// `general.agent_log_level`, passed as the agent's `--log-level`.
+    pub log_level: &'a str,
 }
 
 /// Add a user agent process to the processes list
@@ -47,7 +48,7 @@ pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
     agent_args.extend(flag("--id", args.agent_id));
     agent_args.extend(flag("--shared-dir", args.shared_dir.to_string_lossy()));
     agent_args.extend(flag("--rpc-host", args.agent_ip));
-    agent_args.extend(flag("--log-level", "DEBUG"));
+    agent_args.extend(flag("--log-level", args.log_level));
 
     // Add local daemon RPC port if available
     if let Some(port) = args.daemon_rpc_port {
@@ -78,10 +79,6 @@ pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
     // This ensures attributes are available inside Shadow's isolated filesystem
     if let Some(attrs) = args.attributes {
         for (key, value) in attrs {
-            // Map transaction_interval to --tx-frequency for backward compatibility
-            if key == "transaction_interval" {
-                agent_args.extend(flag("--tx-frequency", value));
-            }
             // Pass ALL attributes as --attributes key value triples
             // This bypasses Shadow filesystem isolation issues
             agent_args.extend(["--attributes".to_string(), key.clone(), value.clone()]);
@@ -101,15 +98,6 @@ pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
     // No shell variable expansion needed - all paths are absolute.
     // Python agents handle their own RPC readiness retries via
     // wait_until_ready() with exponential backoff in base_agent.py.
-    let wallet_export = match args.wallet_rpc_cmd {
-        // Outer double-quotes make the assignment a single word; the inner
-        // plain or single-quoted words produced by shell_quote_args are then
-        // literal (no glob/word-split). Safe because our args never
-        // contain $, ", \, or backtick.
-        Some(cmd) => format!("export WALLET_RPC_CMD=\"{}\"\n", cmd),
-        None => String::new(),
-    };
-
     // Include venv site-packages in PYTHONPATH so pip-installed deps (e.g. requests) are found
     // (python_path drops them when the agent has its own python_venv)
     let venv_sp = args
@@ -123,13 +111,12 @@ pub fn add_user_agent_process(args: UserAgentProcessArgs<'_>) {
 cd {}
 export PYTHONPATH={}
 export PATH="$PATH:{}/.monerosim/bin"
-{}
+
 {} 2>&1
 "#,
         args.current_dir,
         python_path(args.current_dir, &venv_sp, args.python_venv),
         home_dir,
-        wallet_export,
         python_cmd
     );
 
@@ -183,11 +170,12 @@ pub struct MiningAgentProcessArgs<'a> {
     pub index: usize,
     pub custom_start_time: Option<&'a str>,
     pub scripts_dir: &'a Path,
-    pub wallet_rpc_cmd: Option<&'a str>,
     /// See `UserAgentProcessArgs::shutdown_time`.
     pub shutdown_time: Option<String>,
     /// See `UserAgentProcessArgs::python_venv`.
     pub python_venv: Option<&'a str>,
+    /// See `UserAgentProcessArgs::log_level`.
+    pub log_level: &'a str,
 }
 
 /// Create mining agent processes
@@ -202,7 +190,7 @@ pub fn create_mining_agent_process(args: MiningAgentProcessArgs<'_>) -> Vec<Shad
     script_args.extend(flag("--rpc-host", args.ip_addr));
     script_args.extend(flag("--daemon-rpc-port", args.daemon_rpc_port));
     script_args.extend(flag("--shared-dir", args.shared_dir.to_string_lossy()));
-    script_args.extend(flag("--log-level", "DEBUG"));
+    script_args.extend(flag("--log-level", args.log_level));
 
     // Add wallet RPC port if provided
     if let Some(wallet_port) = args.wallet_rpc_port {
@@ -226,15 +214,6 @@ pub fn create_mining_agent_process(args: MiningAgentProcessArgs<'_>) -> Vec<Shad
         .unwrap_or_else(|| std::env::var("HOME").unwrap_or_else(|_| "/root".to_string()));
 
     // Create wrapper script with fully-resolved paths.
-    let wallet_export = match args.wallet_rpc_cmd {
-        // Outer double-quotes make the assignment a single word; the inner
-        // plain or single-quoted words produced by shell_quote_args are then
-        // literal (no glob/word-split). Safe because our args never
-        // contain $, ", \, or backtick.
-        Some(cmd) => format!("export WALLET_RPC_CMD=\"{}\"\n", cmd),
-        None => String::new(),
-    };
-
     // Include venv site-packages in PYTHONPATH so pip-installed deps (e.g. requests) are found
     // (python_path drops them when the agent has its own python_venv)
     let venv_sp = args
@@ -248,13 +227,12 @@ pub fn create_mining_agent_process(args: MiningAgentProcessArgs<'_>) -> Vec<Shad
 cd {}
 export PYTHONPATH={}
 export PATH="$PATH:{}/.monerosim/bin"
-{}
+
 {} 2>&1
 "#,
         args.current_dir,
         python_path(args.current_dir, &venv_sp, args.python_venv),
         home_dir,
-        wallet_export,
         python_cmd
     );
 
@@ -357,9 +335,9 @@ mod tests {
             remote_daemon: None,
             daemon_selection_strategy: None,
             scripts_dir: &scripts,
-            wallet_rpc_cmd: None,
             shutdown_time: None,
             python_venv: None,
+            log_level: "INFO",
         });
         let wrapper = std::fs::read_to_string(scripts.join("agent_user-001_wrapper.sh")).unwrap();
         let argv = argv_of_exec_line(&wrapper);
@@ -370,6 +348,6 @@ mod tests {
         assert!(pairs.iter().any(|w| w[1] == "empty" && w[2].is_empty()));
         assert!(!marker.exists(), "the text after ';' ran as a command");
         // Plain words are not quoted: the common wrapper keeps its old text.
-        assert!(wrapper.contains("exec python3 -m agents.regular_user --id user-001 --shared-dir /tmp/shared --rpc-host 10.0.0.1 --log-level DEBUG "));
+        assert!(wrapper.contains("exec python3 -m agents.regular_user --id user-001 --shared-dir /tmp/shared --rpc-host 10.0.0.1 --log-level INFO "));
     }
 }

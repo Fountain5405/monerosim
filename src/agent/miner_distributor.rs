@@ -24,6 +24,7 @@ pub fn process_miner_distributor(
     shared_dir: &Path,
     current_dir: &str,
     python_venv: Option<&str>,
+    agent_log_level: &str,
     gml_graph: Option<&GmlGraph>,
     using_gml_topology: bool,
     agent_offset: usize,
@@ -60,7 +61,7 @@ pub fn process_miner_distributor(
         let mut agent_args: Vec<String> = Vec::new();
         agent_args.extend(flag("--id", miner_distributor_id));
         agent_args.extend(flag("--shared-dir", shared_dir.to_string_lossy()));
-        agent_args.extend(flag("--log-level", "DEBUG"));
+        agent_args.extend(flag("--log-level", agent_log_level));
         let attr = |name: &str, value: &dyn std::fmt::Display| {
             [
                 "--attributes".to_string(),
@@ -76,9 +77,6 @@ pub fn process_miner_distributor(
         }
         if let Some(v) = &miner_distributor_config.max_transaction_amount {
             agent_args.extend(attr("max_transaction_amount", v));
-        }
-        if let Some(v) = &miner_distributor_config.initial_fund_amount {
-            agent_args.extend(attr("initial_fund_amount", v));
         }
         // md_* parameters for batch transaction sizing (max 16 outputs per tx in Monero)
         if let Some(v) = miner_distributor_config.md_n_recipients {

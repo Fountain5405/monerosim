@@ -64,8 +64,7 @@ pub fn translate_wallet_log_level(opts: &mut BTreeMap<String, OptionValue>) {
 /// are launched directly via Shadow (`ProcessArgs::List`), so values pass
 /// straight to execve and never see a shell. Glob/word-split concerns
 /// only matter when the joined form is later fed back through a shell —
-/// see `shell_quote_args` for that path (currently the `WALLET_RPC_CMD`
-/// env var consumed by `restart_wallet_rpc()` via `subprocess.Popen(..., shell=True)`).
+/// see `shell_quote_args` for that path (the agent wrapper scripts).
 pub fn options_to_args(options: &BTreeMap<String, OptionValue>) -> Vec<String> {
     options
         .iter()
@@ -81,7 +80,7 @@ pub fn options_to_args(options: &BTreeMap<String, OptionValue>) -> Vec<String> {
 /// Join argv-style elements into a single shell command string, quoting
 /// each element so the shell will reproduce it verbatim. Use this when
 /// you need to ferry a command through `shell=True`, `bash -c '...'` or a
-/// wrapper script (`WALLET_RPC_CMD`, the agent wrappers); for direct Shadow
+/// wrapper script (the agent wrappers); for direct Shadow
 /// process launches, prefer passing the `Vec<String>` itself as
 /// `ProcessArgs::List`.
 pub fn shell_quote_args(args: &[String]) -> String {

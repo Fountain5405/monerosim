@@ -28,6 +28,7 @@ pub fn process_pure_script_agents(
     shared_dir: &Path,
     current_dir: &str,
     python_venv: Option<&str>,
+    agent_log_level: &str,
     gml_graph: Option<&GmlGraph>,
     using_gml_topology: bool,
     agent_offset: usize,
@@ -117,7 +118,7 @@ pub fn process_pure_script_agents(
         let mut script_args: Vec<String> = Vec::new();
         script_args.extend(flag("--id", script_id));
         script_args.extend(flag("--shared-dir", shared_dir.to_string_lossy()));
-        script_args.extend(flag("--log-level", "DEBUG"));
+        script_args.extend(flag("--log-level", agent_log_level));
 
         // Add attributes as arguments
         if let Some(attrs) = &pure_script_config.attributes {

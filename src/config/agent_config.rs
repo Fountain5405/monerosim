@@ -179,10 +179,6 @@ pub struct AgentConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait_time: Option<u32>,
 
-    /// Initial fund amount for distributions
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub initial_fund_amount: Option<String>,
-
     /// Maximum transaction amount
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_transaction_amount: Option<String>,
@@ -422,8 +418,6 @@ struct AgentConfigRaw {
     #[serde(default, deserialize_with = "deserialize_duration_option")]
     pub wait_time: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub initial_fund_amount: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_transaction_amount: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_transaction_amount: Option<String>,
@@ -510,7 +504,6 @@ impl<'de> Deserialize<'de> for AgentConfig {
             activity_start_time: raw.activity_start_time,
             can_receive_distributions: raw.can_receive_distributions,
             wait_time: raw.wait_time,
-            initial_fund_amount: raw.initial_fund_amount,
             max_transaction_amount: raw.max_transaction_amount,
             min_transaction_amount: raw.min_transaction_amount,
             md_n_recipients: raw.md_n_recipients,

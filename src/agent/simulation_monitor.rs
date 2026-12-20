@@ -29,6 +29,7 @@ use std::path::Path;
 /// - `shared_dir`: Shared directory for inter-agent communication
 /// - `current_dir`: Current working directory
 /// - `python_venv`: `general.python_venv` (the agent's own `python_venv` overrides it)
+/// - `agent_log_level`: `general.agent_log_level`, the monitor's `--log-level`
 /// - `output_dir`: Shadow output directory for daemon logs and status file
 /// - `stop_time`: `general.stop_time`; passed to the monitor as `--stop-time <seconds>` so it
 ///   can run one last poll before Shadow stops it
@@ -47,6 +48,7 @@ pub fn process_simulation_monitor(
     shared_dir: &Path,
     current_dir: &str,
     python_venv: Option<&str>,
+    agent_log_level: &str,
     output_dir: &Path,
     stop_time: &str,
     gml_graph: Option<&GmlGraph>,
@@ -88,7 +90,7 @@ pub fn process_simulation_monitor(
         agent_args.extend(flag("--id", simulation_monitor_id));
         agent_args.extend(flag("--shared-dir", shared_dir.to_string_lossy()));
         agent_args.extend(flag("--output-dir", &output_dir_str));
-        agent_args.extend(flag("--log-level", "DEBUG"));
+        agent_args.extend(flag("--log-level", agent_log_level));
         let stop_secs = parse_duration_to_seconds(stop_time)
             .map_err(|e| color_eyre::eyre::eyre!("Failed to parse stop_time '{stop_time}': {e}"))?;
         agent_args.extend(flag("--stop-time", stop_secs));

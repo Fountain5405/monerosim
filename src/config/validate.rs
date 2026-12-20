@@ -18,6 +18,13 @@ pub fn validate_config(config: &Config) -> Result<(), String> {
 
     let stop = duration("general.stop_time", &general.stop_time)?;
 
+    if !["DEBUG", "INFO", "WARNING", "ERROR"].contains(&general.agent_log_level.as_str()) {
+        return Err(format!(
+            "general.agent_log_level: must be one of DEBUG, INFO, WARNING, ERROR, got '{}'",
+            general.agent_log_level
+        ));
+    }
+
     fraction("general.reachable_fraction", general.reachable_fraction)?;
     fraction("general.hidden_fraction", general.hidden_fraction)?;
     for (role, v) in general.reachable_by_role.iter().flatten() {
@@ -78,6 +85,26 @@ pub fn validate_config(config: &Config) -> Result<(), String> {
                     "agent '{id}': start_time '{start}' is at or after general.stop_time \
                      '{}': the agent would never run",
                     general.stop_time
+                ));
+            }
+        }
+
+        let amount = |name: &str, v: &Option<String>| -> Result<Option<f64>, String> {
+            let Some(v) = v else { return Ok(None) };
+            match v.trim().parse::<f64>() {
+                Ok(x) if x.is_finite() && x > 0.0 => Ok(Some(x)),
+                _ => Err(format!(
+                    "agent '{id}': {name}: must be a number > 0, got '{v}'"
+                )),
+            }
+        };
+        let min_amount = amount("min_transaction_amount", &agent.min_transaction_amount)?;
+        let max_amount = amount("max_transaction_amount", &agent.max_transaction_amount)?;
+        if let (Some(min), Some(max)) = (min_amount, max_amount) {
+            if min > max {
+                return Err(format!(
+                    "agent '{id}': min_transaction_amount ({min}) is greater than \
+                     max_transaction_amount ({max})"
                 ));
             }
         }

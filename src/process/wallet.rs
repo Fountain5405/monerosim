@@ -5,9 +5,7 @@
 
 use crate::config::OptionValue;
 use crate::shadow::{ProcessArgs, ShadowProcess};
-use crate::utils::options::{
-    merge_options, options_to_args, shell_quote_args, translate_wallet_log_level,
-};
+use crate::utils::options::{merge_options, options_to_args, translate_wallet_log_level};
 use std::collections::BTreeMap;
 
 /// Build wallet command-line arguments common to both local and remote daemon modes.
@@ -132,7 +130,7 @@ pub struct WalletProcessArgs<'a> {
 }
 
 /// Add a wallet process pointing at the given daemon address.
-pub fn add_wallet_process(args: WalletProcessArgs<'_>) -> String {
+pub fn add_wallet_process(args: WalletProcessArgs<'_>) {
     let daemon_address = args.daemon.format();
     let wallet_args = build_wallet_args(
         args.agent_id,
@@ -144,16 +142,6 @@ pub fn add_wallet_process(args: WalletProcessArgs<'_>) -> String {
         args.wallet_defaults,
         args.wallet_options,
         args.shared_dir,
-    );
-
-    // Shell-quoted command string for the WALLET_RPC_CMD env var consumed
-    // by `restart_wallet_rpc()` in agents/base_agent.py (which runs it via
-    // `subprocess.Popen(..., shell=True)`). The Shadow process itself is
-    // launched directly (no shell), using ProcessArgs::List(wallet_args).
-    let wallet_cmd = format!(
-        "{} {}",
-        shell_quote_args(&[args.wallet_binary_path.to_string()]),
-        shell_quote_args(&wallet_args),
     );
 
     let mut wallet_env = args.environment.clone();
@@ -172,8 +160,6 @@ pub fn add_wallet_process(args: WalletProcessArgs<'_>) -> String {
         shutdown_signal: None,
         expected_final_state: Some(crate::shadow::ExpectedFinalState::Running),
     });
-
-    wallet_cmd
 }
 
 #[cfg(test)]

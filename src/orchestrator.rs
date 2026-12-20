@@ -349,6 +349,7 @@ fn emit_dns_server_host(
     home_dir: &str,
     venv_site_packages: &str,
     python_venv: Option<&str>,
+    agent_log_level: &str,
     environment: &BTreeMap<String, String>,
     hosts: &mut BTreeMap<String, ShadowHost>,
 ) -> color_eyre::eyre::Result<()> {
@@ -361,7 +362,7 @@ fn emit_dns_server_host(
     dns_args.extend(flag("--bind-ip", dns_ip));
     dns_args.extend(flag("--port", 53));
     dns_args.extend(flag("--shared-dir", shared_dir_path.to_string_lossy()));
-    dns_args.extend(flag("--log-level", "DEBUG"));
+    dns_args.extend(flag("--log-level", agent_log_level));
     let dns_venv = effective_python_venv(python_venv, None, dns_agent_id, current_dir)?;
     let dns_python_cmd = python_exec_line(dns_venv.as_deref(), dns_script, &dns_args);
 
@@ -944,6 +945,7 @@ pub fn generate_agent_shadow_config(
             &home_dir,
             &venv_site_packages,
             python_venv,
+            &config.general.agent_log_level,
             &environment,
             &mut hosts,
         )?;
@@ -1022,6 +1024,7 @@ pub fn generate_agent_shadow_config(
         emission: config.general.emission.clone(),
         daemon_stdout: config.general.daemon_stdout,
         python_venv,
+        agent_log_level: &config.general.agent_log_level,
     })?;
 
     // Calculate offset for script agents to avoid IP collisions
@@ -1041,6 +1044,7 @@ pub fn generate_agent_shadow_config(
         shared_dir_path,
         &current_dir,
         python_venv,
+        &config.general.agent_log_level,
         gml_graph.as_ref(),
         using_gml_topology,
         distributor_offset,
@@ -1057,6 +1061,7 @@ pub fn generate_agent_shadow_config(
         shared_dir_path,
         &current_dir,
         python_venv,
+        &config.general.agent_log_level,
         gml_graph.as_ref(),
         using_gml_topology,
         script_offset,
@@ -1083,6 +1088,7 @@ pub fn generate_agent_shadow_config(
         shared_dir_path,
         &current_dir,
         python_venv,
+        &config.general.agent_log_level,
         &output_dir,
         &config.general.stop_time,
         gml_graph.as_ref(),

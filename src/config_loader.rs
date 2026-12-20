@@ -73,5 +73,16 @@ fn reject_removed_keys(text: &str) -> Result<()> {
              Delete the key."
         ));
     }
+    if let Some(agents) = doc.get("agents").and_then(|a| a.as_mapping()) {
+        for (id, agent) in agents {
+            if agent.get("initial_fund_amount").is_some() {
+                return Err(eyre!(
+                    "agent '{}': initial_fund_amount was removed: the miner distributor never \
+                     used it. Delete the key.",
+                    id.as_str().unwrap_or("?")
+                ));
+            }
+        }
+    }
     Ok(())
 }

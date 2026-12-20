@@ -78,6 +78,8 @@ pub struct UserAgentProcessContext<'a> {
     /// `general.python_venv`: Python virtualenv for every agent wrapper that
     /// does not set its own `python_venv`.
     pub python_venv: Option<&'a str>,
+    /// `general.agent_log_level`: `--log-level` of every Python agent.
+    pub agent_log_level: &'a str,
 }
 
 /// Process user agents
@@ -471,6 +473,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
         emission,
         daemon_stdout,
         python_venv,
+        agent_log_level,
     } = ctx;
 
     // Filter agents that have daemon or wallet (user agents, not script-only)
@@ -1635,9 +1638,6 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
         // the full flag list) lives in the shared `build_wallet_args` — see
         // both the phase path below and `add_wallet_process`.
 
-        // Track wallet-rpc command for restart capability
-        let mut wallet_rpc_cmd: Option<String> = None;
-
         if has_wallet_phases {
             // Phase-based wallet configuration (upgrade scenario).
             // `has_wallet_phases` already verified wallet_phases is Some and non-empty.
@@ -1724,15 +1724,6 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
 
                 // Note: wallet directory cleanup is handled pre-simulation by the orchestrator.
 
-                // Shell-quoted form for the WALLET_RPC_CMD env var (consumed
-                // by restart_wallet_rpc() via subprocess.Popen(shell=True)).
-                // The Shadow process below uses ProcessArgs::List directly.
-                let wallet_cmd = format!(
-                    "{} {}",
-                    crate::utils::options::shell_quote_args(&[wallet_binary_path.clone()]),
-                    crate::utils::options::shell_quote_args(&wallet_args),
-                );
-
                 processes.push(crate::shadow::ShadowProcess {
                     path: wallet_binary_path,
                     args: crate::shadow::ProcessArgs::List(wallet_args),
@@ -1742,9 +1733,6 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                     shutdown_signal,
                     expected_final_state,
                 });
-
-                // Keep the last phase's command for the agent restart env var
-                wallet_rpc_cmd = Some(wallet_cmd);
             }
         } else if has_wallet {
             // Simple wallet configuration (single binary)
@@ -1774,7 +1762,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                 None
             };
             if let Some(daemon) = daemon {
-                wallet_rpc_cmd = Some(add_wallet_process(WalletProcessArgs {
+                add_wallet_process(WalletProcessArgs {
                     processes: &mut processes,
                     agent_id: &agent_id,
                     agent_ip: &agent_ip,
@@ -1788,7 +1776,7 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                     wallet_defaults,
                     wallet_options: user_agent_config.wallet_options.as_ref(),
                     shared_dir: &shared_dir.to_string_lossy(),
-                }));
+                });
             }
         }
 
@@ -1895,9 +1883,9 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                         .daemon_selection_strategy()
                         .map(|s| s.as_str()),
                     scripts_dir,
-                    wallet_rpc_cmd: wallet_rpc_cmd.as_deref(),
                     shutdown_time: agent_shutdown_time.clone(),
                     python_venv: agent_venv.as_deref(),
+                    log_level: agent_log_level,
                 });
 
                 // Step 2: Run mining_script (autonomous_miner.py)
@@ -1927,9 +1915,9 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                     index: i,
                     custom_start_time: Some(&mining_start_time),
                     scripts_dir,
-                    wallet_rpc_cmd: wallet_rpc_cmd.as_deref(),
                     shutdown_time: agent_shutdown_time.clone(),
                     python_venv: agent_venv.as_deref(),
+                    log_level: agent_log_level,
                 });
                 processes.extend(mining_processes);
             } else if !script.is_empty() {
@@ -1948,6 +1936,13 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                         "transaction_interval".to_string(),
                         transaction_interval.to_string(),
                     );
+                }
+                // The amount range regular_user.py reads (default 0.1..1.0).
+                if let Some(v) = &user_agent_config.min_transaction_amount {
+                    merged_attributes.insert("min_transaction_amount".to_string(), v.clone());
+                }
+                if let Some(v) = &user_agent_config.max_transaction_amount {
+                    merged_attributes.insert("max_transaction_amount".to_string(), v.clone());
                 }
                 if user_agent_config.can_receive_distributions() {
                     merged_attributes
@@ -1985,9 +1980,9 @@ pub fn process_user_agents(ctx: UserAgentProcessContext<'_>) -> color_eyre::eyre
                         .daemon_selection_strategy()
                         .map(|s| s.as_str()),
                     scripts_dir,
-                    wallet_rpc_cmd: wallet_rpc_cmd.as_deref(),
                     shutdown_time: agent_shutdown_time.clone(),
                     python_venv: agent_venv.as_deref(),
+                    log_level: agent_log_level,
                 });
             }
         } // end daemon-only guard

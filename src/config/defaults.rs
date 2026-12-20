@@ -16,6 +16,10 @@ pub(super) fn default_shadow_log_level() -> String {
     "info".to_string() // Reduced from "trace" to lower I/O overhead
 }
 
+pub(super) fn default_agent_log_level() -> String {
+    "INFO".to_string()
+}
+
 pub(super) fn default_shared_dir() -> String {
     crate::shared_dir()
 }

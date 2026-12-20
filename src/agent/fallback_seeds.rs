@@ -244,7 +244,6 @@ fn build_seed_agent(seed_index: usize) -> AgentConfig {
         activity_start_time: None,
         can_receive_distributions: None,
         wait_time: None,
-        initial_fund_amount: None,
         max_transaction_amount: None,
         min_transaction_amount: None,
         md_n_recipients: None,
