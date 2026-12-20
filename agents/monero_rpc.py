@@ -77,10 +77,20 @@ class BaseRPC:
             if "error" in result:
                 raise RPCError(f"RPC error: {result['error']}")
                 
-            return result.get("result", {})
+            if "result" not in result:
+                raise RPCError(f"Malformed {method} reply (no result, no error): {result!r}")
+            return result["result"]
             
         except requests.exceptions.RequestException as e:
             raise RPCError(f"Request failed: {str(e)}") from e
+
+    @staticmethod
+    def _require(reply: Dict[str, Any], key: str, method: str):
+        """reply[key], or RPCError when a malformed reply lacks it (never a silent 0)."""
+        try:
+            return reply[key]
+        except (KeyError, TypeError):
+            raise RPCError(f"{method} reply has no '{key}': {reply!r}") from None
 
     def is_ready(self) -> bool:
         """Check if the RPC service is ready"""
@@ -166,7 +176,8 @@ class MoneroRPC(BaseRPC):
 
         Legacy endpoints answer with a flat object carrying "status"
         ("OK", "BUSY", "Failed, ...") instead of a json_rpc envelope.
-        Raises RPCError on transport failure or a non-JSON reply.
+        Raises RPCError on transport failure, a non-JSON reply, or any
+        status other than "OK" (a missing status included).
         """
         url = self.url.replace("/json_rpc", f"/{endpoint}")
         try:
@@ -177,11 +188,15 @@ class MoneroRPC(BaseRPC):
                 headers={"Content-Type": "application/json"},
             )
             response.raise_for_status()
-            return response.json()
+            result = response.json()
         except requests.exceptions.RequestException as e:
             raise RPCError(f"Request to /{endpoint} failed: {e}")
         except ValueError as e:
             raise RPCError(f"Non-JSON reply from /{endpoint}: {e}")
+        status = result.get("status") if isinstance(result, dict) else None
+        if status != "OK":
+            raise RPCError(f"/{endpoint} status: {status}")
+        return result
 
     def get_info(self) -> Dict[str, Any]:
         """Get general daemon information"""
@@ -190,12 +205,13 @@ class MoneroRPC(BaseRPC):
     def get_height(self) -> int:
         """Get current blockchain height"""
         info = self.get_info()
-        return info.get("height", 0)
+        return self._require(info, "height", "get_info")
         
     def get_connection_count(self) -> int:
         """Get total number of peer connections (incoming + outgoing)."""
         info = self.get_info()
-        return info.get("incoming_connections_count", 0) + info.get("outgoing_connections_count", 0)
+        return (self._require(info, "incoming_connections_count", "get_info")
+                + self._require(info, "outgoing_connections_count", "get_info"))
 
     # Unused in current agents — kept as client API surface (1:1 with monerod/wallet-rpc endpoints).
     def get_peer_list(self) -> Dict[str, Any]:
@@ -248,7 +264,7 @@ class MoneroRPC(BaseRPC):
     def get_block_count(self) -> int:
         """Get block count"""
         result = self._make_request("get_block_count")
-        return result.get("count", 0)
+        return self._require(result, "count", "get_block_count")
         
     def sync_info(self) -> Dict[str, Any]:
         """Get synchronization info"""
@@ -324,24 +340,21 @@ class MoneroRPC(BaseRPC):
         A rejection is NOT a json-rpc error: monerod answers with HTTP 200 and
         the reason in `result.status` (BUSY while unsynchronized — the silent
         failure mode that ate five eclipse-composition iterations; "Block not
-        accepted" for verbatim rejections). Treat any non-OK status as
-        RPCError so callers see failures instead of black holes.
+        accepted" for verbatim rejections). Treat a missing or non-OK
+        status as RPCError so callers see failures instead of black holes.
         """
         result = self._make_request("submit_block", [block_blob])
-        status = (result or {}).get("status", "")
-        if status not in ("OK", ""):
+        status = self._require(result, "status", "submit_block")
+        if status != "OK":
             raise RPCError(f"submit_block status: {status}")
         return result
 
     def pop_blocks(self, nblocks: int) -> Dict[str, Any]:
         """Remove the top `nblocks` blocks from the main chain. Legacy
         endpoint, unrestricted RPC only: POST /pop_blocks. The reply carries
-        the new chain height. Any non-OK status raises RPCError."""
-        result = self._make_legacy_request("pop_blocks", {"nblocks": int(nblocks)})
-        status = (result or {}).get("status", "")
-        if status != "OK":
-            raise RPCError(f"pop_blocks status: {status}")
-        return result
+        the new chain height. Any non-OK status raises RPCError (checked in
+        _make_legacy_request)."""
+        return self._make_legacy_request("pop_blocks", {"nblocks": int(nblocks)})
 
     def flush_alt_blocks(self) -> Dict[str, Any]:
         """Drop every stored alternative block (monerod-sim only: the
@@ -398,9 +411,15 @@ class MoneroRPC(BaseRPC):
             url = self.url.replace("/json_rpc", "/get_transaction_pool")
             response = self.session.get(url, timeout=self.timeout)
             response.raise_for_status()
-            return response.json()
+            result = response.json()
         except requests.exceptions.RequestException as e:
             raise RPCError(f"Failed to get transaction pool: {e}")
+        except ValueError as e:
+            raise RPCError(f"Non-JSON reply from /get_transaction_pool: {e}")
+        status = result.get("status") if isinstance(result, dict) else None
+        if status != "OK":
+            raise RPCError(f"/get_transaction_pool status: {status}")
+        return result
         
     def generate_block(self, wallet_address: str, amount_of_blocks: int = 1) -> Dict[str, Any]:
         """
@@ -568,7 +587,7 @@ class WalletRPC(BaseRPC):
     def get_height(self) -> int:
         """Get wallet's blockchain height"""
         result = self._make_request("get_height")
-        return result.get("height", 0)
+        return self._require(result, "height", "get_height")
         
     def transfer(self, destinations: List[Dict[str, Any]], priority: int = 0,
                  get_tx_key: bool = True, do_not_relay: bool = False) -> Dict[str, Any]:

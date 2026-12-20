@@ -6,7 +6,7 @@ We mock the underlying ``requests.Session.post`` so no network is touched.
 import requests
 import pytest
 
-from agents.monero_rpc import BaseRPC, MoneroRPC, RPCError
+from agents.monero_rpc import BaseRPC, MoneroRPC, RPCError, WalletRPC
 
 
 def _fake_post_response(json_payload, status_code=200):
@@ -120,7 +120,7 @@ def test_mining_status_posts_empty_body_to_legacy_endpoint(mocker):
     """mining_status POSTs to /mining_status with an empty JSON body."""
     rpc = MoneroRPC("127.0.0.1", 18081)
     post = mocker.patch.object(rpc.session, "post")
-    post.return_value = _fake_post_response({"active": True, "speed": 10})
+    post.return_value = _fake_post_response({"status": "OK", "active": True, "speed": 10})
 
     result = rpc.mining_status()
 
@@ -129,7 +129,7 @@ def test_mining_status_posts_empty_body_to_legacy_endpoint(mocker):
     url = args[0] if args else kwargs.get("url")
     assert url.endswith("/mining_status")
     assert kwargs["json"] == {}
-    assert result == {"active": True, "speed": 10}
+    assert result == {"status": "OK", "active": True, "speed": 10}
 
 
 def test_ensure_mining_never_calls_start_mining(mocker):
@@ -235,3 +235,81 @@ def test_sim_submit_workshare_relay_param(mocker):
     mk.assert_called_with("sim_submit_workshare", {"blob": "ab", "height": 5, "relay": True})
     rpc.sim_submit_workshare("ab", 5)
     mk.assert_called_with("sim_submit_workshare", {"blob": "ab", "height": 5})
+
+
+# --- AGT-13: a malformed reply must raise, never read as zeros / OK ---------
+
+def test_make_request_raises_when_reply_has_no_result_and_no_error(mocker):
+    rpc = BaseRPC("127.0.0.1", 18081)
+    post = mocker.patch.object(rpc.session, "post")
+    post.return_value = _fake_post_response({"id": "0", "jsonrpc": "2.0"})
+    with pytest.raises(RPCError, match="Malformed"):
+        rpc._make_request("get_info")
+
+
+def test_get_height_raises_when_height_missing(mocker):
+    rpc = MoneroRPC("127.0.0.1", 18081)
+    mocker.patch.object(rpc, "_make_request", return_value={"status": "OK"})
+    with pytest.raises(RPCError, match="height"):
+        rpc.get_height()
+
+
+def test_get_connection_count_raises_when_counts_missing(mocker):
+    rpc = MoneroRPC("127.0.0.1", 18081)
+    mk = mocker.patch.object(rpc, "_make_request", return_value={"incoming_connections_count": 3})
+    with pytest.raises(RPCError, match="outgoing_connections_count"):
+        rpc.get_connection_count()
+    mk.return_value = {"incoming_connections_count": 3, "outgoing_connections_count": 4}
+    assert rpc.get_connection_count() == 7
+
+
+def test_get_block_count_raises_when_count_missing(mocker):
+    rpc = MoneroRPC("127.0.0.1", 18081)
+    mocker.patch.object(rpc, "_make_request", return_value={})
+    with pytest.raises(RPCError, match="count"):
+        rpc.get_block_count()
+
+
+def test_wallet_get_height_raises_when_height_missing(mocker):
+    rpc = WalletRPC("127.0.0.1", 18082)
+    mocker.patch.object(rpc, "_make_request", return_value={})
+    with pytest.raises(RPCError, match="height"):
+        rpc.get_height()
+
+
+@pytest.mark.parametrize("reply", [{}, {"status": ""}, {"status": "BUSY"}])
+def test_submit_block_raises_on_missing_or_non_ok_status(mocker, reply):
+    rpc = MoneroRPC("127.0.0.1", 18081)
+    mocker.patch.object(rpc, "_make_request", return_value=reply)
+    with pytest.raises(RPCError, match="submit_block"):
+        rpc.submit_block("ab")
+
+
+def test_submit_block_ok_status_passes(mocker):
+    rpc = MoneroRPC("127.0.0.1", 18081)
+    mocker.patch.object(rpc, "_make_request", return_value={"status": "OK"})
+    assert rpc.submit_block("ab") == {"status": "OK"}
+
+
+def test_get_transaction_pool_raises_without_ok_status(mocker):
+    rpc = MoneroRPC("127.0.0.1", 18081)
+    get = mocker.patch.object(rpc.session, "get")
+    get.return_value = _fake_post_response({"transactions": []})
+    with pytest.raises(RPCError, match="get_transaction_pool"):
+        rpc.get_transaction_pool()
+    get.return_value = _fake_post_response({"status": "OK", "transactions": []})
+    assert rpc.get_transaction_pool()["transactions"] == []
+
+
+@pytest.mark.parametrize("call", [
+    lambda r: r.start_mining("4Axxx"),
+    lambda r: r.stop_mining(),
+    lambda r: r.mining_status(),
+])
+@pytest.mark.parametrize("reply", [{}, {"status": "BUSY"}])
+def test_legacy_endpoints_raise_without_ok_status(mocker, call, reply):
+    rpc = MoneroRPC("127.0.0.1", 18081)
+    post = mocker.patch.object(rpc.session, "post")
+    post.return_value = _fake_post_response(reply)
+    with pytest.raises(RPCError, match="status"):
+        call(rpc)
