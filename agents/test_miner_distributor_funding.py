@@ -287,3 +287,16 @@ def test_early_return_does_not_see_a_stale_timed_out_flag(shared_dir, world, moc
     ok, funded, failed = agent._send_batch_transaction(agent.miners[0], [{"id": "user-001"}])
     assert (ok, funded, failed) == (False, [], ["user-001"])
     assert agent._timed_out_last_send is False         # an early return must not keep the old True
+
+
+def test_unloaded_miner_wallet_is_an_unanswered_reconcile_try(shared_dir, world):
+    # B5-3: the distributor cannot re-open a miner's wallet; -13 stays "unanswered".
+    agent = _agent(shared_dir)
+    world.split_effects[1000] = [_timeout()]
+    world.transfers_exc = RPCError("-13 No wallet file")
+    agent._run_funding_cycle()
+    assert len(agent._unresolved) == 1
+    for _ in range(agent._MAX_RESOLVE_TRIES):
+        agent._resolve_unresolved()
+    assert agent._unresolved == []
+    assert [e["status"] for e in _ledger(agent)] == ["unknown"]

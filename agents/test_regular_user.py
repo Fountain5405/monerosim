@@ -124,15 +124,26 @@ class StubWallet:
         self.store_calls = self.close_calls = 0
         self.transfer_error = None
         self.get_balance_error = None
+        self.unloaded = False         # wallet-rpc restarted: no wallet open until open_wallet
+        self.open_calls = 0
+        self.open_error = None        # open_wallet raises this (when set)
+        self.create_error = None      # create_wallet raises this (when set)
 
     def wait_until_ready(self, max_wait=0):
         pass
 
+    def create_wallet(self, name, password=""):
+        raise self.create_error
+
     def open_wallet(self, name, password=""):
+        self.open_calls += 1
+        if self.open_error:
+            raise self.open_error
         if self.fail_opens > 0:
             self.fail_opens -= 1
             raise RPCError("Request failed: connection refused")
         self.opened = True
+        self.unloaded = False
 
     def get_address(self):
         if not self.opened:
@@ -151,6 +162,8 @@ class StubWallet:
         return {"tx_hash": f"tx{len(self.transfer_calls)}"}
 
     def get_transfers(self, **kw):
+        if self.unloaded:
+            raise RPCError("-13 No wallet file")
         if self.transfers is None:
             raise RPCError("Request failed: connection refused")
         return self.transfers
@@ -343,3 +356,50 @@ def test_wallet_error_that_is_not_a_timeout_is_not_a_ledger_entry(shared_dir, cl
     agent.run_iteration()
     assert ledger(shared_dir) == []
     assert agent._pending_attempt is None
+
+
+# ---- B5-3: a pending reconcile re-opens a wallet that is not loaded ---------
+
+def test_reconcile_reopens_a_wallet_that_is_not_loaded_and_retries_untallied(shared_dir, clock):
+    wallet = StubWallet()
+    wallet.transfer_error = timeout()
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    wallet.unloaded = True                   # wallet-rpc restarted during the transfer
+    agent.run_iteration()                    # timeout -> unknown -> get_transfers says -13
+    assert wallet.open_calls == 2            # setup + the re-open
+    assert agent._pending_attempt["tries"] == 0
+    agent.run_iteration()                    # reconciles on the re-opened wallet
+    assert agent._pending_attempt is None
+    assert [e["status"] for e in ledger(shared_dir)] == ["unknown", "not_sent"]
+
+
+def test_reconcile_with_a_wallet_that_cannot_be_reopened_is_not_given_up(shared_dir, clock):
+    wallet = StubWallet()
+    wallet.transfer_error = timeout()
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    wallet.unloaded = True
+    wallet.fail_opens = 99
+    for _ in range(15):                      # more than RECONCILE_MAX_TRIES
+        agent.run_iteration()
+    assert agent._pending_attempt["tries"] == 0
+    wallet.fail_opens = 0
+    agent.run_iteration()                    # re-open works
+    agent.run_iteration()                    # reconcile answers
+    assert agent._pending_attempt is None
+
+
+# ---- B5-4: the last-attempt path owns the wallet it found open --------------
+
+def test_wallet_found_open_after_open_and_create_both_raised_is_owned(shared_dir, clock):
+    wallet = StubWallet()
+    wallet.open_error = RPCError("Failed to open wallet: Read timed out")
+    wallet.create_error = RPCError("Request failed: Read timed out")
+    wallet.opened = True                     # the stalled wallet-rpc did open it after all
+    agent = make_user(shared_dir, wallet)
+    agent._setup_agent()
+    assert agent._setup_ok is True
+    assert agent.owns_wallet is True
+    agent.cleanup()
+    assert (wallet.store_calls, wallet.close_calls) == (1, 1)

@@ -53,6 +53,12 @@ _DROPPED_AFTER_SEND = ("connection aborted", "connection reset", "remotedisconne
                        "remote end closed", "incompleteread")
 
 
+class WalletNotLoaded(Exception):
+    """``reconcile_transfers`` could not ask: the wallet-rpc has no wallet open
+    (-13 / "No wallet file", e.g. after a restart). The caller re-opens the
+    wallet and asks again; this is not an unanswered try."""
+
+
 def _chain(exc: Optional[BaseException]):
     seen = set()
     while exc is not None and id(exc) not in seen:
@@ -123,8 +129,9 @@ def reconcile_transfers(wallet, destinations: List[Dict[str, Any]], since: float
     writer already recorded (never matched again, so an older identical
     transfer cannot be mistaken for this attempt).
 
-    Returns None when the wallet could not answer (outcome still unknown),
-    else the matching transfers, ``[]`` meaning nothing was sent. A transfer
+    Raises ``WalletNotLoaded`` when the wallet-rpc has no wallet open. Returns
+    None when the wallet could not answer for any other reason (outcome still
+    unknown), else the matching transfers, ``[]`` meaning nothing was sent. A transfer
     matches when it is an unrecorded outgoing or pending transfer, no older
     than ``since - slack`` (confirmed entries carry the block timestamp), whose
     destinations all lie among the attempted addresses. A split transfer shows
@@ -133,7 +140,9 @@ def reconcile_transfers(wallet, destinations: List[Dict[str, Any]], since: float
     """
     try:
         res = wallet.get_transfers(in_=False, out=True, pending=True, failed=False, pool=False)
-    except Exception:
+    except Exception as e:
+        if "-13" in str(e) or "No wallet file" in str(e):
+            raise WalletNotLoaded(str(e)) from e
         return None
     wanted = _totals(destinations)
     found, seen = [], set()

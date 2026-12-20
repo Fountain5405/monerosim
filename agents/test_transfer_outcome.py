@@ -2,6 +2,7 @@
 import json
 import time
 
+import pytest
 import requests
 
 from agents.monero_rpc import RPCError
@@ -10,6 +11,7 @@ from agents.transfer_outcome import (
     is_transport_timeout,
     load_recorded_hashes,
     reconcile_transfers,
+    WalletNotLoaded,
 )
 
 A1, A2 = "4" + "a" * 94, "4" + "b" * 94
@@ -67,6 +69,12 @@ DESTS = [{"address": A1, "amount": 5}, {"address": A1, "amount": 5}, {"address":
 
 def test_reconcile_unanswered_wallet_is_unknown():
     assert reconcile_transfers(_Wallet(exc=RPCError("Request failed: Read timed out")), DESTS, time.time(), set()) is None
+
+
+def test_reconcile_no_wallet_loaded_raises_so_the_caller_can_reopen():
+    for msg in ("-13 No wallet file", "No wallet file"):
+        with pytest.raises(WalletNotLoaded):
+            reconcile_transfers(_Wallet(exc=RPCError(msg)), DESTS, time.time(), set())
 
 
 def test_reconcile_finds_and_excludes_recorded():

@@ -31,6 +31,7 @@ from ..transfer_outcome import (
     record_not_sent,
     record_reconciled,
     record_unknown,
+    WalletNotLoaded,
 )
 
 from .config import parse_time_duration
@@ -1411,10 +1412,15 @@ class MinerDistributorAgent(BaseAgent):
         """
         miner = attempt['miner']
         wallet = WalletRPC(host=miner['ip_addr'], port=miner['wallet_rpc_port'])
-        found = reconcile_transfers(
-            wallet, attempt['destinations'], attempt['since'],
-            load_recorded_hashes(self.shared_dir, self.agent_id),
-        )
+        try:
+            found = reconcile_transfers(
+                wallet, attempt['destinations'], attempt['since'],
+                load_recorded_hashes(self.shared_dir, self.agent_id),
+            )
+        except WalletNotLoaded:
+            # The miner's wallet belongs to the miner agent: the distributor
+            # has no way to re-open it, so this is an unanswered try.
+            found = None
         if found is None:
             return None
         if not found:

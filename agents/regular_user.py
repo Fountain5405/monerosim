@@ -18,7 +18,7 @@ from .constants import DEFAULT_SIMULATION_SEED
 from .shared_utils import make_deterministic_seed, xmr_to_atomic
 from .transfer_outcome import (
     is_transport_timeout, load_recorded_hashes, reconcile_transfers,
-    record_not_sent, record_reconciled, record_unknown,
+    record_not_sent, record_reconciled, record_unknown, WalletNotLoaded,
 )
 
 # Retry delays for a failed wallet setup or wallet re-open: 30 s, doubling to 300 s.
@@ -131,6 +131,7 @@ class RegularUserAgent(BaseAgent):
             self.logger.info(f"Successfully opened existing wallet '{wallet_name}'")
             return address
         except Exception as open_err:
+            create_failed = False
             if "Wallet not found" in str(open_err) or "Failed to open wallet" in str(open_err):
                 try:
                     self.logger.info(f"Wallet doesn't exist, creating '{wallet_name}'")
@@ -140,6 +141,7 @@ class RegularUserAgent(BaseAgent):
                     self.logger.info(f"Successfully created new wallet '{wallet_name}'")
                     return address
                 except Exception as create_err:
+                    create_failed = True
                     self.logger.error(f"Failed to create wallet: {create_err}")
             else:
                 self.logger.warning(f"Error opening wallet: {open_err}")
@@ -148,7 +150,10 @@ class RegularUserAgent(BaseAgent):
             try:
                 self.logger.warning("Attempting to get address from current wallet")
                 self.wallet_rpc.wait_until_ready(max_wait=180)
-                return self.wallet_rpc.get_address()
+                address = self.wallet_rpc.get_address()
+                if create_failed:
+                    self.owns_wallet = True   # open and create both raised, yet the wallet is open: ours
+                return address
             except Exception as addr_err:
                 self.logger.error(f"Failed to get address: {addr_err}")
                 return None
@@ -500,10 +505,18 @@ class RegularUserAgent(BaseAgent):
         the attempt stays open (retried on later iterations) until
         RECONCILE_MAX_TRIES tries, after which the unknown entry is left as is."""
         attempt = self._pending_attempt
-        found = reconcile_transfers(
-            self.wallet_rpc, attempt['destinations'], attempt['started'],
-            load_recorded_hashes(self.shared_dir, self.agent_id),
-        )
+        try:
+            found = reconcile_transfers(
+                self.wallet_rpc, attempt['destinations'], attempt['started'],
+                load_recorded_hashes(self.shared_dir, self.agent_id),
+            )
+        except WalletNotLoaded as e:
+            # No wallet is open (wallet-rpc restarted): re-open it and ask again
+            # next iteration. This try does not count toward RECONCILE_MAX_TRIES.
+            self.logger.warning(f"Wallet not loaded while reconciling a timed-out transfer ({e}); re-opening")
+            if self._recover_wallet_connection():
+                self._last_refresh_time = time.time()
+            return
         attempt['tries'] += 1
         if found is None:
             if attempt['tries'] >= RECONCILE_MAX_TRIES:
