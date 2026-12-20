@@ -39,6 +39,14 @@ LOG_HEAD_BYTES = 256  # first bytes of a daemon log kept to tell a replaced file
 # daemon's chain is this many blocks taller than it, so a one-block race that the
 # next block settles is not decided on the loser. The final poll uses 0.
 BLOCK_SETTLE_DEPTH = 1
+# A node whose planned daemon window opened less than this many sim seconds ago
+# is not expected to answer yet. A fresh monerod serves RPC 0.1 s of sim time
+# after its process starts (419 turnover restarts in the archived run
+# 20261012_171842_mainnet_replica_smoke: "core RPC server started ok" 0.0-0.002 s
+# after the first log line, which is 0.1 s after the scheduled start; 511 first
+# starts in 20261219_141904_refactor_gate: at most 0.002 s). 10 s is 100x that,
+# and a monitor RPC call itself costs about 0.25 s.
+DAEMON_START_GRACE_S = 10.0
 
 
 def write_json_atomic(path: Path, obj: Any, indent: Optional[int] = 2) -> None:
@@ -58,6 +66,26 @@ def count_alert_conditions(metrics: Dict[str, Any]) -> int:
             + (metrics.get("height_variance", 0) > 10)
             + (metrics.get("active_miners", 0) == 0)
             + bool(metrics.get("non_responding_nodes")))
+
+
+def daemon_expected_up(windows: Optional[List[Any]], sim_now: float,
+                       grace: float = DAEMON_START_GRACE_S) -> bool:
+    """Should this node's daemon be answering RPC at `sim_now` (sim seconds)?
+
+    `windows` is the registry's `daemon_online_windows`: `[start, end]` pairs,
+    `end` null for "until the end". A node without windows (older registries,
+    unannotated agents) is always expected up. With windows it is expected up
+    inside one of them, once `grace` seconds have passed since it opened.
+    """
+    if not windows:
+        return True
+    try:
+        for start, end in windows:
+            if start + grace <= sim_now and (end is None or sim_now < end):
+                return True
+    except (TypeError, ValueError):
+        return True   # malformed field: behave as if it were absent
+    return False
 
 
 def final_poll_start(stop_epoch: float, last_cycle_s: float) -> float:
@@ -723,11 +751,15 @@ class SimulationMonitorAgent(BaseAgent):
 
             # Filter to only agents that have daemon log files (i.e., monerod has started)
             online_agents = []
+            offline_by_design = []
             pending_count = 0
             for agent in agents:
                 agent_id = agent.get("id", "unknown")
                 # Check if this agent has a daemon log file
                 if agent_id in self.daemon_log_files:
+                    if not self._expected_up(agent):
+                        offline_by_design.append(agent_id)
+                        continue
                     online_agents.append(agent)
                 elif self._has_daemon(agent):
                     # Waiting for its monerod to start. Script-only agents
@@ -753,6 +785,12 @@ class SimulationMonitorAgent(BaseAgent):
                     # Collect data from daemon
                     daemon_data = self._collect_daemon_data(rpc_info)
 
+                    # A serial poll takes sim time: a daemon whose window
+                    # closed meanwhile is down by design, not silent.
+                    if "height" not in daemon_data and not self._expected_up(agent):
+                        offline_by_design.append(agent_id)
+                        continue
+
                     # Collect data from wallet if available
                     wallet_data = self._collect_wallet_data(rpc_info)
 
@@ -776,6 +814,7 @@ class SimulationMonitorAgent(BaseAgent):
 
             # Store pending count for status reporting
             self._pending_agents_count = pending_count
+            self._offline_by_design_nodes = sorted(offline_by_design)
 
             self.logger.info(f"Successfully collected data from {len(node_data)} nodes")
             return node_data
@@ -783,6 +822,11 @@ class SimulationMonitorAgent(BaseAgent):
         except Exception as e:
             self.logger.error(f"Failed to collect node data: {e}")
             return {}
+
+    def _expected_up(self, agent: Dict[str, Any]) -> bool:
+        """Is this agent's daemon planned to be running now (sim time)?"""
+        return daemon_expected_up(agent.get("daemon_online_windows"),
+                                  time.time() - SHADOW_EPOCH)
 
     def _has_daemon(self, agent: Dict[str, Any]) -> bool:
         """True if the registry entry describes an agent that runs a monerod."""
@@ -1018,6 +1062,9 @@ class SimulationMonitorAgent(BaseAgent):
             "total_nodes": len(node_data),
             "responding_nodes": 0,
             "non_responding_nodes": [],
+            # Registered daemons planned to be down now (turnover gap, phase
+            # gap, ...); not polled, so not in total_nodes or non_responding.
+            "offline_by_design_nodes": list(getattr(self, "_offline_by_design_nodes", [])),
             "synced_nodes": 0,
             "active_miners": 0,
             "actively_mining": actively_mining_count,  # From log parsing
@@ -1369,13 +1416,17 @@ class SimulationMonitorAgent(BaseAgent):
                 # Write network status
                 f.write("NETWORK STATUS:\n")
                 pending = getattr(self, '_pending_agents_count', 0)
-                total_registered = network_metrics['total_nodes'] + pending
+                offline = network_metrics.get('offline_by_design_nodes', [])
+                total_registered = network_metrics['total_nodes'] + pending + len(offline)
                 responding = network_metrics.get('responding_nodes', network_metrics['total_nodes'])
                 f.write(f"- Online Nodes: {responding}/{total_registered}")
                 if pending > 0:
                     f.write(f" ({pending} pending startup)\n")
                 else:
                     f.write("\n")
+                if offline:
+                    shown = ', '.join(offline[:10]) + (', ...' if len(offline) > 10 else '')
+                    f.write(f"- Offline by design: {len(offline)} ({shown})\n")
                 silent = network_metrics.get('non_responding_nodes', [])
                 if silent:
                     f.write(f"- NOT RESPONDING: {len(silent)} ({', '.join(silent)})\n")
@@ -1766,6 +1817,7 @@ class SimulationMonitorAgent(BaseAgent):
         summary["total_nodes"] = last_metrics.get("total_nodes", 0)
         summary["responding_nodes"] = last_metrics.get("responding_nodes", summary["total_nodes"])
         summary["non_responding_nodes"] = last_metrics.get("non_responding_nodes", [])
+        summary["offline_by_design_nodes"] = last_metrics.get("offline_by_design_nodes", [])
         # Every figure here is as of the last completed poll, not of the
         # end of the run; say when that was (simulated time).
         summary["last_poll_sim_time"] = last.get("simulation_time")
