@@ -889,6 +889,11 @@ pub fn generate_agent_shadow_config(
         distribution_prefix_sharing,
     ) = extract_network_topology_config(config);
 
+    for warning in crate::config::config_warnings(config) {
+        log::warn!("{}", warning);
+        println!("Warning: {}", warning);
+    }
+
     // Check the network-mode settings (peer mode, topology template,
     // seed_nodes) against the declared agents. Everything it rejects is a hard
     // error: a mode that cannot be honoured must not silently become another.

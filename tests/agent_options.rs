@@ -248,3 +248,18 @@ fn wallet_rpc_cmd_is_not_exported() {
         assert!(!t.contains("WALLET_RPC_CMD"), "{name}: {t}");
     }
 }
+
+// ------------------------------------------------------------ B-1 (final review)
+
+#[test]
+fn timestamp_offset_with_senders_is_a_warning() {
+    use monerosim::config::config_warnings;
+    let offset = "  daemon_defaults:\n    sim-timestamp-offset: 2400\n";
+    let warned = |general: &str, agents: &str| config_warnings(&load(&doc(general, agents)).unwrap());
+    let w = warned(offset, &user(""));
+    assert!(w.len() == 1 && w[0].contains("sim-timestamp-offset") && w[0].contains("user-001"), "{w:?}");
+    assert!(warned(offset, RELAY).is_empty(), "no agent sends");
+    assert!(warned("", &user("")).is_empty(), "no offset");
+    let own = user("    daemon_options:\n      sim-timestamp-offset: 2400\n");
+    assert_eq!(warned("", &own).len(), 1, "set on one agent");
+}

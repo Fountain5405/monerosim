@@ -6,8 +6,11 @@
 //! would start after `stop_time`) live where that default is computed, in
 //! `agent/user_agents.rs`.
 
+use std::collections::BTreeMap;
+
 use crate::utils::duration::parse_duration_to_seconds;
 
+use super::agent_config::OptionValue;
 use super::phases::MIN_PHASE_GAP_SECONDS;
 use super::types::{Config, Network};
 
@@ -15,6 +18,42 @@ use super::types::{Config, Network};
 /// config leaves out. The miner distributor does not use these keys.
 const DEFAULT_MIN_TX_AMOUNT: f64 = 0.1;
 const DEFAULT_MAX_TX_AMOUNT: f64 = 1.0;
+
+/// Problems worth telling the user about that are not errors.
+pub fn config_warnings(config: &Config) -> Vec<String> {
+    const OFFSET: &str = "sim-timestamp-offset";
+    let has = |options: &Option<BTreeMap<String, OptionValue>>| {
+        options.as_ref().is_some_and(|o| o.contains_key(OFFSET))
+    };
+    let shifted = has(&config.general.daemon_defaults)
+        || config.agents.agents.values().any(|a| {
+            has(&a.daemon_options)
+                || (a.daemon_args.iter().flatten()).any(|arg| arg.contains(OFFSET))
+        });
+    let senders: Vec<&str> = config
+        .agents
+        .agents
+        .iter()
+        .filter(|(_, a)| match a.script.as_deref() {
+            Some(s) => s == "agents.regular_user" || s == "agents.miner_distributor",
+            None => a.has_wallet() && !a.is_miner(),
+        })
+        .map(|(id, _)| id.as_str())
+        .collect();
+    let mut warnings = Vec::new();
+    if shifted && !senders.is_empty() {
+        warnings.push(format!(
+            "{OFFSET} shifts block timestamps into the past, and {} agent(s) send transactions \
+             (first: {}). After a transfer times out, an agent looks for it in its wallet by \
+             time and will not find it once it is mined: the transfer is recorded as not sent, \
+             and the miner distributor may pay the same recipients twice. The offset is meant \
+             for generating chain snapshots, with miners only.",
+            senders.len(),
+            senders[0]
+        ));
+    }
+    warnings
+}
 
 /// Validate everything about `config` that does not need the topology or the
 /// installed binaries. Returns the first problem found.

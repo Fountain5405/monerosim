@@ -32,4 +32,4 @@ pub use types::{
     PrefixSharingConfig, RegionWeights, Topology, TurnoverConfig,
     LARGE_SIM_NATIVE_PREEMPTION_THRESHOLD,
 };
-pub use validate::validate_config;
+pub use validate::{config_warnings, validate_config};
