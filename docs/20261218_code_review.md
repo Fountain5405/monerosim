@@ -286,6 +286,22 @@ Fixed on the F1 builder's branch; the SHAs change when they are cherry-picked.
 | B5-7 | Timed-out transfer reconciliation matches by address set and time, not by amounts | P3 | open: no wrong match found |
 | B5-8 | The summary counted two alert conditions for a monitor cycle with no node expected up (all inside their start grace), so a healthy quickstart run showed alerts 3 against a baseline of 0 (smoke at 52fd8c52) | P3 | fixed ac3d2f7e |
 
+### Final review before the merge (batches 3-5, 35075069)
+
+An independent review of the fixes made after the batch 4 and batch 5 reviews, and of the three
+batches together. It found no P1 or P2, no conflict between batches, and nothing unfit for a
+public repo.
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| F-A1 | A signal just after Shadow's launch left a run that `--finish` refused; with `--ramdisk` the EXIT trap unmounted the ramdisk under a live Shadow | P3 | fixed 5bbbd4df |
+| F-A2 | A terminal's Ctrl-C at launch killed the subshell that reads Shadow's start time: no `.shadow_pid`, or one that reads dead | P3 | fixed 5bbbd4df |
+| F-A3 | The static `rm`/`mktemp` test missed seven bad patterns (none present in the scanned files) | P3 | fixed 156a9708; shell files under `studies/` are still not scanned |
+| F-A4 | `sweep_stale_runs.sh --delete` removed runs that were never archived | P3 | fixed a34ddad8 (`--include-unarchived` asks for them) |
+| F-B1 | With `sim-timestamp-offset`, a mined transfer that had timed out is not found by time: recorded as not sent, and the distributor may pay twice | P3 | open: the generator warns (4d8e99ec); no shipped config combines the offset with senders |
+| F-B2 | An absent or unreadable agent registry looked like "no node expected up" and raised no alert | P3 | fixed 703922b3 |
+| F-B3 | A wallet restarted before it stored a transfer shows it without destinations: recorded as not sent | P3 | fixed f633339d for a transfer already mined and not split; one still in the pool stays unseen |
+
 ### Found in the review of batches 1-3 (fixed in batch 4)
 
 Review of main @ f52384b8. IDs are the review's own.

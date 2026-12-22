@@ -99,6 +99,8 @@ Ctrl-C in the live monitor stops the monitor and `run_sim.sh`, and Shadow keeps 
 
 A run that has lost its `run_sim.sh` is still live. The sweep (`scripts/sweep_stale_runs.sh`), `scripts/compress_archives.sh`, `scripts/prune_archives.sh`, `scripts/check_sim.sh` and the wizard all leave it alone, and the next launch's preflight lists it among the live runs.
 
+Once its Shadow has exited too, a run that was never archived has its only daemon logs and `shared/` in `/tmp/monerosim-<run_id>/`. The sweep lists it as `unarch` and `--delete` leaves it alone. Archive it with `--finish`, or remove it with `scripts/sweep_stale_runs.sh --delete --include-unarchived`.
+
 ### The wizard's archive menus
 
 The archive menus in `start_here.sh` (analysis, prune, delete) read the archive base from `$MONEROSIM_ARCHIVE_BASE`, else `archived_runs/`. They show each run's state and size, and include runs that `--zfs-scratch` made as symlinks. A live run is shown but has no number, so it cannot be selected, and delete checks again just before it removes anything. Deleting a symlinked run removes the pool directory and then the link. Prune skips live runs and goes on to the next selection when it refuses one.
