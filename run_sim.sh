@@ -728,6 +728,13 @@ ramdisk_watchdog() {
     rmdir "$path" 2>/dev/null
 }
 
+# The functions the watchdog's own bash needs. setup_ramdisk stores them in
+# RAMDISK_WATCHDOG_SRC, so that starting the watchdog with INT/TERM held
+# (plan_and_launch_shadow) needs no command substitution a Ctrl-C would kill.
+ramdisk_watchdog_src() {
+    declare -f proc_starttime_into proc_starttime pid_file_is_live ramdisk_watchdog
+}
+
 # Detached watchdog: unmounts the ramdisk and rmdirs the mount point once the
 # run is over (see ramdisk_watchdog), regardless of why run_sim.sh ends.
 # Survives Ctrl-C of run_sim.sh because, like shadow, it is in its own
@@ -735,9 +742,10 @@ ramdisk_watchdog() {
 start_ramdisk_watchdog() {
     local shadow_pid="$1"
     local path="$2"
-    setsid bash -c "$(declare -f proc_starttime pid_file_is_live ramdisk_watchdog)
+    # 9<&-: it starts inside run_simulation's CPU-plan lock and must not hold it.
+    setsid bash -c "${RAMDISK_WATCHDOG_SRC:-$(ramdisk_watchdog_src)}
         ramdisk_watchdog \"\$@\"" ramdisk_watchdog \
-        "$shadow_pid" "${SHADOW_START:-0}" "$RUN_DIR" "$RUN_TMP_DIR" "$path" </dev/null >/dev/null 2>&1 &
+        "$shadow_pid" "${SHADOW_START:-0}" "$RUN_DIR" "$RUN_TMP_DIR" "$path" </dev/null >/dev/null 2>&1 9<&- &
     disown
     # Watchdog now owns cleanup; the pre-shadow trap path becomes a no-op.
     RAMDISK_MOUNTED=false
@@ -777,6 +785,7 @@ setup_ramdisk() {
     # into archiving a simulation that is still running.
     trap 'cleanup_ramdisk_pre_shadow' EXIT
 
+    RAMDISK_WATCHDOG_SRC=$(ramdisk_watchdog_src)
     mount_ramdisk "$RAMDISK_REQUEST"
     # Now $RAMDISK_PATH is set and RAMDISK_MOUNTED=true.
     log_ok "Daemon data dirs go to $RAMDISK_PATH (generator --daemon-data-dir)"
@@ -1705,10 +1714,14 @@ plan_and_launch_shadow() {
     # Start Shadow in its own process group (via setsid) so Ctrl+C won't reach it
     SHADOW_LOG="$ARCHIVE_DIR/shadow_run.log"
     log_info "Starting Shadow (data dir: $DATA_DIR)..."
-    # INT/TERM are held from the fork until the pid files exist. on_signal
-    # exits, and an exit in between left a running Shadow that no file names:
-    # the run read dead and --finish refused it. Held, not ignored: a handler
-    # is reset in the child, an ignored signal would be inherited by Shadow.
+    # INT/TERM are held from the fork until the run can be finished without
+    # this process: the pid files, --finish's options and the ramdisk
+    # watchdog. on_signal exits, and an exit in between left a running Shadow
+    # that no file names, that --finish refused, or whose ramdisk the EXIT
+    # trap unmounted. Held, not ignored: a handler is reset in the child, an
+    # ignored signal would be inherited by Shadow. No $(...) in this region:
+    # it resets the traps, so a terminal's Ctrl-C, which reaches the whole
+    # process group, kills it.
     local pending_signal=""
     trap 'pending_signal=130' INT
     trap 'pending_signal=143' TERM
@@ -1719,12 +1732,21 @@ plan_and_launch_shadow() {
     # lives, whatever happens to this run_sim.sh, and check_sim.sh, the scale
     # ladder and --finish find Shadow through it. setsid and taskset exec, so
     # $! is Shadow itself; the start time is that of the fork, unchanged.
-    SHADOW_START=$(proc_starttime "$SHADOW_PID")
+    proc_starttime_into SHADOW_START "$SHADOW_PID"
     write_pid_file "$RUN_DIR/.shadow_pid" "$SHADOW_PID" \
         || log_warn "Could not write $RUN_DIR/.shadow_pid"
     if [[ -n "$RUN_TMP_DIR" && -d "$RUN_TMP_DIR" ]]; then
         write_pid_file "$RUN_TMP_DIR/.shadow_pid" "$SHADOW_PID" \
             || log_warn "Could not write $RUN_TMP_DIR/.shadow_pid"
+    fi
+    printf -v START_TIME '%(%s)T' -1
+    printf -v START_TIME_FMT '%(%Y-%m-%d %H:%M:%S)T' "$START_TIME"
+    record_finish_options \
+        || log_warn "Could not record the run's options in run_env.sh (--finish will not work)"
+    # If we mounted a ramdisk, hand cleanup off to the detached watchdog
+    # so it survives Ctrl-C of run_sim.sh while shadow keeps running.
+    if [[ -n "${RAMDISK_PATH:-}" ]]; then
+        start_ramdisk_watchdog "$SHADOW_PID" "$RAMDISK_PATH"
     fi
     install_signal_traps
     [[ -z "$pending_signal" ]] || on_signal "$pending_signal"
@@ -1740,6 +1762,22 @@ plan_and_launch_shadow() {
         kill -0 "$SHADOW_PID" 2>/dev/null || break
         sleep 0.1
     done
+}
+
+# What --finish needs to end this run the way this process would have,
+# appended to run_env.sh. Called with INT/TERM held: builtins only.
+record_finish_options() {
+    {
+        echo "MONEROSIM_RUN_TMP_DIR=\"$RUN_TMP_DIR\""
+        echo "MONEROSIM_RUN_NAME=\"$RUN_NAME\""
+        echo "MONEROSIM_START_TIME=\"$START_TIME\""
+        echo "MONEROSIM_STOP_TIME_SECS=\"${STOP_TIME_SECS:-}\""
+        echo "MONEROSIM_NO_ARCHIVE=\"$NO_ARCHIVE\""
+        echo "MONEROSIM_NO_CLEAN=\"$NO_CLEAN\""
+        echo "MONEROSIM_RUN_ANALYZE=\"$RUN_ANALYZE\""
+        echo "MONEROSIM_BLOCKCHAIN_ARCHIVE_PCT=\"$BLOCKCHAIN_ARCHIVE_PCT\""
+        echo "MONEROSIM_RAMDISK_PATH=\"$RAMDISK_PATH\""
+    } >> "$SHADOW_OUTPUT/run_env.sh"
 }
 
 # One lock for every run_sim launch on the box (any user, any checkout).
@@ -1765,29 +1803,8 @@ run_simulation() {
         log_warn "Cannot open $CPU_PLAN_LOCK; planning CPUs without the launch lock"
         plan_and_launch_shadow
     fi
-    START_TIME=$(date +%s)
-    START_TIME_FMT=$(date '+%Y-%m-%d %H:%M:%S')
-    # What --finish needs to end this run the way this process would have.
-    {
-        echo "MONEROSIM_RUN_TMP_DIR=\"$RUN_TMP_DIR\""
-        echo "MONEROSIM_RUN_NAME=\"$RUN_NAME\""
-        echo "MONEROSIM_START_TIME=\"$START_TIME\""
-        echo "MONEROSIM_STOP_TIME_SECS=\"${STOP_TIME_SECS:-}\""
-        echo "MONEROSIM_NO_ARCHIVE=\"$NO_ARCHIVE\""
-        echo "MONEROSIM_NO_CLEAN=\"$NO_CLEAN\""
-        echo "MONEROSIM_RUN_ANALYZE=\"$RUN_ANALYZE\""
-        echo "MONEROSIM_BLOCKCHAIN_ARCHIVE_PCT=\"$BLOCKCHAIN_ARCHIVE_PCT\""
-        echo "MONEROSIM_RAMDISK_PATH=\"$RAMDISK_PATH\""
-    } >> "$SHADOW_OUTPUT/run_env.sh" || log_warn "Could not record the run's options in run_env.sh (--finish will not work)"
-
     log_ok "Shadow started (PID: $SHADOW_PID)"
     log_ok "Log: $SHADOW_LOG"
-
-    # If we mounted a ramdisk, hand cleanup off to the detached watchdog
-    # so it survives Ctrl-C of run_sim.sh while shadow keeps running.
-    if [[ -n "$RAMDISK_PATH" ]]; then
-        start_ramdisk_watchdog "$SHADOW_PID" "$RAMDISK_PATH"
-    fi
 
     # Start memory monitor in background
     start_memory_monitor "$SHADOW_PID" "$ARCHIVE_DIR/memory_samples.csv" "$SHADOW_LOG" \

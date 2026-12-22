@@ -30,18 +30,25 @@ run_dir_archive_base() {
     echo "${MONEROSIM_ARCHIVE_BASE:-$_run_dir_lib_root/archived_runs}"
 }
 
-# proc_starttime PID -> echo field 22 of /proc/PID/stat (process start time in
-# clock ticks since boot); nothing if PID or its stat file doesn't exist.
-# comm (field 2) is parenthesized and may itself contain ") ", so the safe
-# parse is to split on the LAST ") " in the line, per proc(5); starttime is
-# then the 20th field of what remains (fields 3..22 overall = 20 fields).
+# proc_starttime_into VAR PID -> set VAR to field 22 of /proc/PID/stat (process
+# start time in clock ticks since boot); empty if PID or its stat file doesn't
+# exist. comm (field 2) is parenthesized and may itself contain ") ", so the
+# safe parse is to split on the LAST ") " in the line, per proc(5); starttime
+# is then the 20th field of what remains (fields 3..22 overall = 20 fields).
+# It forks nothing: a command substitution resets its shell's traps, so a
+# Ctrl-C kills it even while the caller holds INT (plan_and_launch_shadow).
+proc_starttime_into() {
+    local _var="$1" _stat="" _fields
+    { IFS= read -r -d '' _stat < "/proc/$2/stat"; } 2>/dev/null || true   # 1 at end of file
+    read -r -a _fields <<< "${_stat##*) }" || true
+    printf -v "$_var" '%s' "${_fields[19]:-}"
+}
+
+# proc_starttime PID -> echo that start time; nothing if there is none.
 proc_starttime() {
-    local pid="$1" stat_line rest
-    stat_line=$(cat "/proc/$pid/stat" 2>/dev/null) || return 0
-    rest="${stat_line##*) }"
-    # shellcheck disable=SC2086
-    set -- $rest
-    [[ $# -ge 20 ]] && echo "${20}"
+    local _start
+    proc_starttime_into _start "$1"
+    [[ -z "$_start" ]] || echo "$_start"
 }
 
 # write_owner_pid FILE -> write "<pid> <starttime>" for the calling shell
@@ -57,7 +64,7 @@ write_owner_pid() {
 # later process that reuses the pid.
 write_pid_file() {
     local start
-    start=$(proc_starttime "$2")
+    proc_starttime_into start "$2"
     echo "$2 ${start:-0}" > "$1"
 }
 

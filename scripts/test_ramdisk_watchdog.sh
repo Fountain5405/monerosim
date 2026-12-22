@@ -102,7 +102,11 @@ printf '#!/bin/bash\necho "$*" >> "%s/unmounted"\n' "$CASE" > "$CASE/bin/sudo"; 
 setsid sleep 600 & SH=$!; setsid sleep 600 & OW=$!; PIDS+=("$SH" "$OW")
 write_pid_file "$CASE/run/.owner_pid" "$OW"
 RUN_DIR="$CASE/run"; RUN_TMP_DIR="$CASE/ns"; SHADOW_START=$(proc_starttime "$SH"); RAMDISK_MOUNTED=true
+eval "$(awk '/^ramdisk_watchdog_src\(\) \{/{f=1} f{print} f&&/^\}/{exit}' "$RUN_SIM")"
+exec 9> "$CASE/lock"; flock -x 9      # run_sim.sh starts it with the CPU-plan lock on fd 9
 PATH="$CASE/bin:$PATH" start_ramdisk_watchdog "$SH" "$CASE/ramdisk"
+exec 9>&-
+check "the watchdog does not keep the launch lock" flock -w 3 -x "$CASE/lock" true
 check "launcher hands the ramdisk to the watchdog" [ "$RAMDISK_MOUNTED" = false ]
 stop "$SH"; command sleep 2
 check "Shadow gone, owner alive: not unmounted" [ ! -e "$CASE/unmounted" ]
