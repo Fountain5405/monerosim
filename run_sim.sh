@@ -1314,7 +1314,7 @@ check_disk_space() {
         # Dead-owner /tmp dirs are never auto-deleted (see the launch
         # report), so they are the other place space goes.
         local stale_lines
-        stale_lines=$(bash "$SCRIPT_DIR/scripts/sweep_stale_runs.sh" 2>/dev/null | grep -E "^(stale|kept) " || true)
+        stale_lines=$(bash "$SCRIPT_DIR/scripts/sweep_stale_runs.sh" 2>/dev/null | grep -E "^(stale|unarch|kept) " || true)
         if [[ -n "$stale_lines" ]]; then
             echo "  Reclaimable /tmp run dirs (scripts/sweep_stale_runs.sh):"
             echo "$stale_lines" | sed 's/^/    /'

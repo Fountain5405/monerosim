@@ -147,7 +147,7 @@ scratch_check_space() {
     echo "  Grow the pool, then launch again:"
     echo "    $cmd"
     local stale
-    stale=$(bash "$SCRIPT_DIR/scripts/sweep_stale_runs.sh" "$RUN_TMP_ROOT" 2>/dev/null | grep -E "^(stale|kept) " || true)
+    stale=$(bash "$SCRIPT_DIR/scripts/sweep_stale_runs.sh" "$RUN_TMP_ROOT" 2>/dev/null | grep -E "^(stale|unarch|kept) " || true)
     [[ -z "$stale" ]] || { echo "  Reclaimable run dirs (scripts/sweep_stale_runs.sh $RUN_TMP_ROOT):"; echo "$stale" | sed 's/^/    /'; }
     exit 1
 }

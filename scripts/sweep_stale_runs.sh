@@ -15,13 +15,17 @@
 # sim run by hand against that config) is treated like a kept dir.
 #
 # Skipped always: dirs with a live owner (concurrent run) or a live Shadow
-# (.shadow_pid: a run whose run_sim.sh died under it), dirs marked .keep,
-# dirs with neither breadcrumb (not created by us), and dirs we don't own.
+# (.shadow_pid: a run whose run_sim.sh died under it), runs that started
+# Shadow and were never archived (.shadow_pid still there: this is the only
+# copy of their daemon logs and shared/), dirs marked .keep, dirs with
+# neither breadcrumb (not created by us), and dirs we don't own.
 #
-# Usage: scripts/sweep_stale_runs.sh [--delete] [--include-kept] [ROOT]
+# Usage: scripts/sweep_stale_runs.sh [--delete] [--include-kept] [--include-unarchived] [ROOT]
 #   ROOT   directory holding the monerosim-* run dirs (default /tmp)
 #   --include-kept   also treat .keep dirs (and generator namespaces holding
 #                    daemon data) as candidates; with --delete, removes them
+#   --include-unarchived   the same for runs that were never archived.
+#                    `./run_sim.sh --finish <run_dir>` archives one instead
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,12 +34,14 @@ source "$SCRIPT_DIR/run_dir_lib.sh"
 
 DELETE=false
 INCLUDE_KEPT=false
+INCLUDE_UNARCHIVED=false
 ROOT=/tmp
 for arg in "$@"; do
     case "$arg" in
         --delete) DELETE=true ;;
         --include-kept) INCLUDE_KEPT=true ;;
-        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --include-unarchived) INCLUDE_UNARCHIVED=true ;;
+        -h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) echo "unknown option: $arg" >&2; exit 2 ;;
         *) ROOT="$arg" ;;
     esac
@@ -79,7 +85,13 @@ for d in "$ROOT"/monerosim-*/; do
             continue
         fi
         why="owner pid $opid gone"
-        [[ -f "$d/.shadow_pid" ]] && why+="; Shadow gone too, never archived: ./run_sim.sh --finish <run_dir> archives it"
+        if [[ -f "$d/.shadow_pid" ]]; then
+            why+="; Shadow gone too, never archived: ./run_sim.sh --finish <run_dir> archives it"
+            if [[ "$INCLUDE_UNARCHIVED" != true ]]; then
+                echo "unarch $d  (${size:-?}; $why; pass --include-unarchived to sweep it)"
+                continue
+            fi
+        fi
     fi
     candidates=$((candidates + 1))
     if [[ "$DELETE" == true ]]; then

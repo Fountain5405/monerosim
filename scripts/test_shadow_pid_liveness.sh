@@ -71,11 +71,13 @@ check "run_state (Python) = incomplete"      [ "$(py_state "$RUN")" = incomplete
 check "run_dir_shadow_pid finds nothing"     bash -c "source '$SCRIPT_DIR/run_dir_lib.sh'; ! run_dir_shadow_pid '$RUN'"
 check "disk reservation no longer lists it"  [ -z "$(live_runs)" ]
 out=$(bash "$SCRIPT_DIR/sweep_stale_runs.sh" "$T/tmp")
-grep -q "^stale .*monerosim-$ID" <<<"$out" && pass "sweep lists it stale" || fail "sweep: $out"
+grep -q "^unarch .*monerosim-$ID" <<<"$out" && pass "sweep lists it never archived" || fail "sweep: $out"
 bash "$SCRIPT_DIR/compress_archives.sh" "$RUN" > /dev/null 2>&1
 check "compress_archives gzips it now" [ -f "$RUN/daemon_logs/miner-001/bitmonero.log.gz" ]
 bash "$SCRIPT_DIR/sweep_stale_runs.sh" --delete "$T/tmp" > /dev/null
-check "sweep --delete removes the namespace" [ ! -d "$NS" ]
+check "sweep --delete leaves the only copy" [ -d "$NS" ]
+bash "$SCRIPT_DIR/sweep_stale_runs.sh" --delete --include-unarchived "$T/tmp" > /dev/null
+check "sweep --delete --include-unarchived removes the namespace" [ ! -d "$NS" ]
 
 echo "== run_sim.sh's launch writes .shadow_pid (stand-in Shadow binary)"
 # The real plan_and_launch_shadow with SHADOW_BIN = a script named "shadow"
