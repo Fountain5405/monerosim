@@ -134,7 +134,10 @@ def reconcile_transfers(wallet, destinations: List[Dict[str, Any]], since: float
     unknown), else the matching transfers, ``[]`` meaning nothing was sent. A transfer
     matches when it is an unrecorded outgoing or pending transfer, no older
     than ``since - slack`` (confirmed entries carry the block timestamp), whose
-    destinations all lie among the attempted addresses. A split transfer shows
+    destinations all lie among the attempted addresses. A wallet that was
+    restarted before it stored the transfer rebuilds the entry from the chain,
+    without destinations: if nothing else matches, such an entry for exactly the
+    attempted total is taken as the attempt. A split transfer shows
     up as several such transfers; they match together, and
     ``covered_addresses`` says which attempted addresses they pay in full.
     """
@@ -145,7 +148,7 @@ def reconcile_transfers(wallet, destinations: List[Dict[str, Any]], since: float
             raise WalletNotLoaded(str(e)) from e
         return None
     wanted = _totals(destinations)
-    found, seen = [], set()
+    found, seen, no_destinations = [], set(), []
     for t in list(res.get("out", [])) + list(res.get("pending", [])):
         txid = t.get("txid")
         if not txid or txid in recorded_hashes or txid in seen:
@@ -153,9 +156,16 @@ def reconcile_transfers(wallet, destinations: List[Dict[str, Any]], since: float
         if t.get("timestamp", 0) < since - slack:
             continue
         dests = t.get("destinations") or []
-        if dests and all(d.get("address") in wanted for d in dests):
+        if not dests:
+            no_destinations.append(t)
+        elif all(d.get("address") in wanted for d in dests):
             seen.add(txid)
             found.append(t)
+    if not found:
+        total = sum(wanted.values())
+        for t in no_destinations:
+            if t.get("amount") == total:   # what the recipients got, fee and change excluded
+                return [{**t, "destinations": destinations}]
     return found
 
 

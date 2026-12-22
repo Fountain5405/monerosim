@@ -91,6 +91,30 @@ def test_reconcile_ignores_other_destinations_and_stale_transfers():
     assert reconcile_transfers(wallet, DESTS, time.time(), set()) == []
 
 
+def _no_dests(txid, amount, ts=None):
+    """An entry the wallet rebuilt from the chain: amount known, no destinations."""
+    return {"txid": txid, "timestamp": ts or time.time(), "amount": amount}
+
+
+def test_reconcile_matches_a_transfer_whose_destinations_the_wallet_lost():
+    wallet = _Wallet({"out": [_no_dests("lost", 15)], "pending": []})
+    found = reconcile_transfers(wallet, DESTS, time.time() - 1, set())
+    assert [t["txid"] for t in found] == ["lost"]
+    assert covered_addresses(found, DESTS) == {A1, A2}
+    assert reconcile_transfers(wallet, DESTS, time.time() - 1, {"lost"}) == []
+
+
+def test_reconcile_without_destinations_needs_the_exact_total_and_time():
+    wallet = _Wallet({"out": [_no_dests("other", 14), _no_dests("old", 15, ts=time.time() - 10000)]})
+    assert reconcile_transfers(wallet, DESTS, time.time(), set()) == []
+
+
+def test_reconcile_prefers_a_transfer_with_known_destinations():
+    wallet = _Wallet({"out": [_no_dests("rebuilt", 15)], "pending": [_tx("known", [(A1, 10), (A2, 5)])]})
+    found = reconcile_transfers(wallet, DESTS, time.time() - 1, set())
+    assert [t["txid"] for t in found] == ["known"]
+
+
 def test_reconcile_groups_split_parts():
     wallet = _Wallet({"out": [], "pending": [_tx("p1", [(A1, 10)]), _tx("p2", [(A2, 5)])]})
     found = reconcile_transfers(wallet, DESTS, time.time() - 1, set())
