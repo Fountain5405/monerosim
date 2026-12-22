@@ -194,3 +194,36 @@ def test_run_of_only_zero_node_cycles_averages_zero(agent):
                                      "network_metrics": metrics(0, 0, 0, active_miners=0), "node_data": {}})
     s = agent._generate_summary()
     assert (s["avg_sync_percentage"], s["alert_count"]) == (0, 0)
+
+
+# ---- a cycle whose nodes could not be collected is an alert, not "nothing up" --
+def test_failed_collection_counts_one_alert_and_no_average(agent):
+    failed = {**metrics(0, 0, 0, active_miners=0), "collection_failed": True}
+    assert count_alert_conditions(failed) == 1
+    for i, m in enumerate([failed, metrics(15, 15, 3)]):
+        agent._record_history_cycle({"timestamp": float(i), "cycle": i + 1, "simulation_time": "t",
+                                     "network_metrics": m, "node_data": {}})
+    s = agent._generate_summary()
+    assert (s["alert_count"], s["avg_sync_percentage"]) == (1, 100)
+
+
+@pytest.mark.parametrize("registry", [{"agents": {}}, {"agents": []}, RuntimeError("boom")])
+def test_unreadable_or_empty_registry_marks_the_collection_failed(agent, registry):
+    class Discovery:
+        def get_agent_registry(self, force_refresh=False):
+            if isinstance(registry, Exception):
+                raise registry
+            return registry
+    agent.discovery = Discovery()
+    assert agent._collect_node_data() == {}
+    assert agent._collection_failed is True
+
+
+def test_all_nodes_offline_by_design_is_not_a_failed_collection(agent):
+    class Discovery:
+        def get_agent_registry(self, force_refresh=False):
+            return {"agents": [{"id": "a", "daemon_online_windows": [[1e12, None]]}]}
+    agent.discovery = Discovery()
+    agent.daemon_log_files = {"a": "x"}
+    assert agent._collect_node_data() == {}
+    assert agent._collection_failed is False

@@ -69,7 +69,10 @@ def count_alert_conditions(metrics: Dict[str, Any]) -> int:
     """How many of the summary's four alert conditions one poll's metrics meet
     (a simplified count, not the alerts check_alerts raises). A poll with no
     node expected up (total_nodes 0: all offline by design, e.g. inside the
-    start grace before the first daemon) has nothing to judge and counts 0."""
+    start grace before the first daemon) has nothing to judge and counts 0;
+    a poll that could not find out which nodes there are counts 1."""
+    if metrics.get("collection_failed"):
+        return 1
     if metrics.get("total_nodes", 0) == 0:
         return 0
     return ((metrics.get("sync_percentage", 0) < 90)
@@ -771,6 +774,9 @@ class SimulationMonitorAgent(BaseAgent):
             Dictionary containing data from all nodes
         """
         node_data = {}
+        # Set once the registry has been read: an empty result then means "no
+        # node expected up", not "could not collect" (count_alert_conditions).
+        self._collection_failed = True
 
         try:
             # Get all agents from the registry
@@ -779,6 +785,12 @@ class SimulationMonitorAgent(BaseAgent):
 
             if isinstance(agents, dict):
                 agents = list(agents.values())
+
+            # The generator lists every agent, this monitor included, so an
+            # empty list is a registry that was absent or unreadable.
+            if not agents:
+                self.logger.error("Agent registry is empty or unreadable: no nodes polled this cycle")
+                return {}
 
             # Filter to only agents that have daemon log files (i.e., monerod has started)
             online_agents = []
@@ -846,6 +858,7 @@ class SimulationMonitorAgent(BaseAgent):
             # Store pending count for status reporting
             self._pending_agents_count = pending_count
             self._offline_by_design_nodes = sorted(offline_by_design)
+            self._collection_failed = False
 
             self.logger.info(f"Successfully collected data from {len(node_data)} nodes")
             return node_data
@@ -1096,6 +1109,8 @@ class SimulationMonitorAgent(BaseAgent):
             # Registered daemons planned to be down now (turnover gap, phase
             # gap, ...); not polled, so not in total_nodes or non_responding.
             "offline_by_design_nodes": list(getattr(self, "_offline_by_design_nodes", [])),
+            # The nodes could not be listed this cycle: total_nodes 0 is not a reading.
+            "collection_failed": getattr(self, "_collection_failed", False),
             "synced_nodes": 0,
             "active_miners": 0,
             "actively_mining": actively_mining_count,  # From log parsing
