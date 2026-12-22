@@ -204,7 +204,7 @@ re-derived (RUN-17). A real `--ramdisk` mount is still untested.
 | TD-8 | 99 tests under analysis/ never collected; two files break collection | P2 | fixed fb9bdcb0 (in batch 2) |
 | TD-9 | Nine hermetic shell tests are in no check command | P2 | fixed 83d09c64, 52fd8c52 (31 scripts; the eleven slow ones run with `-m slow`) |
 | TD-10 | Documented features with no test, reachability firewall first | P2 | item 1 (reachability, `--reachable`) fixed a909e9ff; items 2-9 open |
-| AGT-12 | Study agents in core use the unseeded global RNG | P3 | fixed b2f91284 |
+| AGT-12 | Study agents in core use the unseeded global RNG | P3 | fixed b2f91284. Correction (2026-12-22): the review's "differ per process start regardless of `simulation_seed`" (and b2f91284's message) holds only outside Shadow. Inside it, Python seeds its global generator from `getrandom`, which Shadow serves from a per-host generator seeded by `simulation_seed`, so the draws did not change on every start. The real flaw: they depended on every random read made earlier on the same simulated host, so an unrelated change could reshuffle them |
 | AGT-13 | monero_rpc accepts malformed replies as zeros | P3 | fixed b920380f |
 | AGT-14 | Dead and drifted agent code | P3 | fixed 8fd0dbf5, 1960d290, 4c0a4dc6, 649c4b01, c6dbe8b4, bb307a3b |
 | TD-12 | Tests tied to machine state; slow study tests not marked slow | P3 | fixed 060bfc09 (fixtures, injected uid); the slow study tests are TD-19 |
