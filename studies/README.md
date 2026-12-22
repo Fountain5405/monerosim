@@ -13,6 +13,7 @@ main, it also has `HANDOFF.md` and `SWITCHOVER.md`. A closed study has only a
 | Share-or-Perish (SoP) | `sop/` | active; paused for the reorganization | `selfishmining` | MRL #146, a selfish-mining countermeasure |
 | Antiproxy | `antiproxy/` | active; stopped 2026-11-01 until switch-over | `antiproxy`, and the owner's `lever65` on one lab box | spy and proxy nodes in Monero's P2P layer, and defences |
 | Eclipse | `eclipse/` | closed | none (was the owner's `lever65`) | eclipse-attack replication (2026-09) and its `--bootfast` reproduction (2026-10) |
+| Tx relay v2 | `tx_relay_v2/` | closed | none (was the owner's `lever65`) | network-wide upgrade to Monero PR #9933's tx relay v2 (2026-01 to 2026-02) |
 
 A study's folder may hold `agents/`, `scripts/`, `patches/`, `configs/`,
 `analysis/`, `data/`, `docs/`, `drivers/` and tests, as it needs. Python code
