@@ -45,7 +45,8 @@ do nothing (GEN-7, AGT-3).
 
 ## Owner decisions (2026-12-19)
 
-- `general.fresh_blockchain`: removed. A config that still sets it gets an error saying so.
+- `general.fresh_blockchain`: removed. A config that still sets it gets an error saying so
+  (a warning since 2026-12-23; see "Final review before the merge").
 - `python_venv`: made to work, so an agent that needs its own Python environment can have one.
   `general.python_venv` covers every Python process the generator launches; an agent's own
   `python_venv` overrides it (the per-agent key was the main session's call).
@@ -232,7 +233,7 @@ Batch 5 is on branch `review/batch5` and not yet merged to main. Checks on the b
 - The runs are in the pinned worktrees ../runs/b5_smoke (52fd8c52) and ../runs/b5_final (8c5fac32).
 
 Changes an existing config or run archive would notice are flagged BREAKING in CHANGELOG.md:
-`initial_fund_amount` and `general.log_level` are errors, agents log at INFO, `round_robin` picks differently,
+`initial_fund_amount` and `general.log_level` are errors (warnings since 2026-12-23), agents log at INFO, `round_robin` picks differently,
 three study agents are seeded, the monitor's summary fields changed, `final_report.json` has no history,
 and "Agents healthy" is a new success criterion.
 
@@ -301,6 +302,12 @@ public repo.
 | F-B1 | With `sim-timestamp-offset`, a mined transfer that had timed out is not found by time: recorded as not sent, and the distributor may pay twice | P3 | open: the generator warns (4d8e99ec); no shipped config combines the offset with senders |
 | F-B2 | An absent or unreadable agent registry looked like "no node expected up" and raised no alert | P3 | fixed 703922b3 |
 | F-B3 | A wallet restarted before it stored a transfer shows it without destinations: recorded as not sent | P3 | fixed f633339d for a transfer already mined and not split; one still in the pool stays unseen |
+
+Changed on 2026-12-23, at the owner's request: five keys that older configs carry and that never
+had an effect are a warning, not an error (`general.fresh_blockchain`, `general.log_level`, and at
+agent level `initial_fund_amount`, `tx_send_probability`, `md_funding_cycle_interval`). v0.4.0's
+`generate_config.py` wrote the last two at agent level (in every config it did not expand from a
+scenario file), so GEN-5 rejected all of those. Other unknown keys stay errors.
 
 ### Found in the review of batches 1-3 (fixed in batch 4)
 

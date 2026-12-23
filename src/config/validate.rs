@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use crate::utils::duration::parse_duration_to_seconds;
 
-use super::agent_config::OptionValue;
+use super::agent_config::{OptionValue, IGNORED_AGENT_KEYS};
 use super::phases::MIN_PHASE_GAP_SECONDS;
 use super::types::{Config, Network};
 
@@ -40,7 +40,7 @@ pub fn config_warnings(config: &Config) -> Vec<String> {
         })
         .map(|(id, _)| id.as_str())
         .collect();
-    let mut warnings = Vec::new();
+    let mut warnings = ignored_key_warnings(config);
     if shifted && !senders.is_empty() {
         warnings.push(format!(
             "{OFFSET} shifts block timestamps into the past, and {} agent(s) send transactions \
@@ -50,6 +50,52 @@ pub fn config_warnings(config: &Config) -> Vec<String> {
              for generating chain snapshots, with miners only.",
             senders.len(),
             senders[0]
+        ));
+    }
+    warnings
+}
+
+/// One warning for each key the config sets that never had an effect.
+fn ignored_key_warnings(config: &Config) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if config.general.sets_fresh_blockchain {
+        warnings.push(
+            "general.fresh_blockchain is ignored: it never did anything. Every run starts from \
+             an empty chain unless general.mining.chain_snapshot is set (see \
+             docs/CHAIN_SNAPSHOT.md). Delete the key."
+                .to_string(),
+        );
+    }
+    if config.general.sets_log_level {
+        warnings.push(
+            "general.log_level is ignored: it never had an effect. Use general.agent_log_level \
+             for the Python agents, general.daemon_defaults.log-level (or an agent's \
+             daemon_options) for monerod, general.wallet_defaults.log-level for \
+             monero-wallet-rpc, and general.shadow_log_level for Shadow. Delete the key."
+                .to_string(),
+        );
+    }
+    for key in IGNORED_AGENT_KEYS {
+        let agents = &config.agents.agents;
+        let mut ids = (agents.iter()).filter(|(_, a)| a.ignored_keys.contains(&key));
+        let Some((first, _)) = ids.next() else {
+            continue;
+        };
+        let count = 1 + ids.count();
+        let misplaced = |default: &str| {
+            format!(
+                "an agent reads it only under `attributes:`, so this value never took effect \
+                 (without one there, the default is {default}). Delete the key to keep that, or \
+                 move it under `attributes:`, as a quoted string, to use it."
+            )
+        };
+        let why = match key {
+            "tx_send_probability" => misplaced("0.75"),
+            "md_funding_cycle_interval" => misplaced("300 s"),
+            _ => "the miner distributor never used it. Delete the key.".to_string(),
+        };
+        warnings.push(format!(
+            "{key} is ignored on {count} agent(s) (first: {first}): {why}"
         ));
     }
     warnings

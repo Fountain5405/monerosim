@@ -562,6 +562,30 @@ pub struct GeneralConfig {
     /// `from_height` on. See docs/TAIL_EMISSION.md.
     #[serde(default)]
     pub emission: EmissionConfig,
+
+    /// Whether the config sets `fresh_blockchain`, a key that never did
+    /// anything. Accepted so older configs load; `config_warnings` reports it.
+    #[serde(
+        default,
+        rename = "fresh_blockchain",
+        skip_serializing,
+        deserialize_with = "key_is_set"
+    )]
+    pub sets_fresh_blockchain: bool,
+
+    /// The same for `log_level`, which nothing ever read.
+    #[serde(
+        default,
+        rename = "log_level",
+        skip_serializing,
+        deserialize_with = "key_is_set"
+    )]
+    pub sets_log_level: bool,
+}
+
+/// `true` for a key that is present, whatever its value.
+fn key_is_set<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    serde::de::IgnoredAny::deserialize(deserializer).map(|_| true)
 }
 
 /// Default reachable fraction: 1.0 = all nodes reachable (perfect network).
@@ -1017,6 +1041,8 @@ impl Default for GeneralConfig {
             experimental_cuprate_boot: false,
             mining: MiningConfig::default(),
             emission: EmissionConfig::default(),
+            sets_fresh_blockchain: false,
+            sets_log_level: false,
         }
     }
 }

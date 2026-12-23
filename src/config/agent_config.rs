@@ -126,6 +126,16 @@ pub enum OptionValue {
     Number(i64),
 }
 
+/// Agent-level keys that older configs carry and that never had an effect:
+/// `scripts/generate_config.py` up to v0.4.0 wrote the first two here, where
+/// nothing reads them. They are accepted and reported by `config_warnings`,
+/// not rejected as unknown.
+pub(super) const IGNORED_AGENT_KEYS: [&str; 3] = [
+    "tx_send_probability",
+    "md_funding_cycle_interval",
+    "initial_fund_amount",
+];
+
 /// Unified agent configuration for all agent types
 ///
 /// Uses flat format for daemon/wallet phases:
@@ -280,6 +290,10 @@ pub struct AgentConfig {
     /// to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turnover: Option<bool>,
+
+    /// Which of `IGNORED_AGENT_KEYS` the config set, for `config_warnings`.
+    #[serde(skip)]
+    pub ignored_keys: Vec<&'static str>,
 }
 
 impl AgentConfig {
@@ -469,7 +483,12 @@ impl<'de> Deserialize<'de> for AgentConfig {
     where
         D: Deserializer<'de>,
     {
-        let raw = AgentConfigRaw::deserialize(deserializer)?;
+        let mut raw = AgentConfigRaw::deserialize(deserializer)?;
+
+        let ignored_keys = IGNORED_AGENT_KEYS
+            .into_iter()
+            .filter(|key| raw.extra.remove(*key).is_some())
+            .collect();
 
         // `extra` holds every key that is not a named field. Only flat phase
         // keys (daemon_0, daemon_0_args, wallet_1_stop, ...) may be there.
@@ -525,6 +544,7 @@ impl<'de> Deserialize<'de> for AgentConfig {
             topology_node: raw.topology_node,
             turnover: raw.turnover,
             peers: raw.peers,
+            ignored_keys,
         })
     }
 }

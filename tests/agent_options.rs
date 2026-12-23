@@ -75,16 +75,36 @@ fn every_agent_kind() -> String {
 
 // ------------------------------------------------------------- AGT-3
 
+/// The agent-level key stays without effect: only `attributes:` reaches the
+/// script, and the generated wrappers are the same as without the dead keys.
 #[test]
-fn initial_fund_amount_is_removed_with_a_specific_error() {
-    let e = load_err(&doc(
-        "",
-        &format!("{RELAY}  miner-distributor:\n    script: agents.miner_distributor\n    initial_fund_amount: \"1.0\"\n"),
-    ));
-    assert!(e.contains("miner-distributor"), "{e}");
-    assert!(e.contains("initial_fund_amount"), "{e}");
-    assert!(e.contains("removed") && e.contains("never"), "{e}");
-    assert!(e.contains("Delete the key"), "{e}");
+fn dead_agent_keys_never_reach_a_wrapper() {
+    let distributor = |extra: &str| {
+        format!("  miner-distributor:\n    script: agents.miner_distributor\n    wait_time: 1800\n{extra}")
+    };
+    let clean = format!("{}{}", user("    transaction_interval: 60\n"), distributor(""));
+    let old = format!(
+        "{}{}",
+        user("    transaction_interval: 60\n    tx_send_probability: 0.6\n"),
+        distributor("    md_funding_cycle_interval: 10m\n    initial_fund_amount: \"1.0\"\n")
+    );
+    // Paths differ per call (temp dirs), so compare the agent arguments.
+    let attributes = |yaml: &str| -> BTreeMap<String, Vec<String>> {
+        wrappers(yaml)
+            .into_iter()
+            .map(|(name, text)| {
+                let found = text
+                    .split("--attributes ")
+                    .skip(1)
+                    .map(|a| a.split_whitespace().take(2).collect::<Vec<_>>().join(" "))
+                    .collect();
+                (name, found)
+            })
+            .collect()
+    };
+    let a = attributes(&doc("  log_level: debug\n  fresh_blockchain: true\n", &old));
+    assert!(a.values().any(|v| !v.is_empty()), "{a:?}");
+    assert_eq!(a, attributes(&doc("", &clean)));
 }
 
 #[test]
@@ -172,18 +192,6 @@ fn a_distributor_with_only_one_amount_key_loads_because_its_keys_do_nothing() {
          min_transaction_amount: \"0\"\n"
     );
     assert!(load_err(&doc("", &bad)).contains("> 0"));
-}
-
-#[test]
-fn general_log_level_is_removed_with_a_pointer_to_the_real_settings() {
-    let e = load_err(&doc("  log_level: debug\n", RELAY));
-    assert!(e.contains("general.log_level was removed"), "{e}");
-    assert!(e.contains("never had an effect"), "{e}");
-    assert!(e.contains("general.agent_log_level"), "{e}");
-    assert!(e.contains("daemon_defaults.log-level"), "{e}");
-    assert!(e.contains("wallet_defaults.log-level"), "{e}");
-    assert!(e.contains("general.shadow_log_level"), "{e}");
-    assert!(e.contains("Delete the key"), "{e}");
 }
 
 // ------------------------------------------------------------- AGT-8

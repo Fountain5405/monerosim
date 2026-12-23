@@ -265,6 +265,7 @@ fn build_seed_agent(seed_index: usize) -> AgentConfig {
         topology_node: None,
         turnover: None,
         peers: None,
+        ignored_keys: Vec::new(),
     }
 }
 

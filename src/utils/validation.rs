@@ -442,6 +442,7 @@ mod tests {
             topology_node: None,
             turnover: None,
             peers: None,
+            ignored_keys: Vec::new(),
         }
     }
 
