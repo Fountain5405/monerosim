@@ -16,6 +16,9 @@ cd "$REPO" || exit 1
 RUN_SIM="${RUN_SIM_SH:-$REPO/run_sim.sh}"
 # shellcheck source=run_dir_lib.sh
 source "$REPO/scripts/run_dir_lib.sh"
+# shellcheck source=cargo_lib.sh
+source "$REPO/scripts/cargo_lib.sh"
+SCRIPT_DIR="$REPO"
 T=$(mktemp -d "${TMPDIR:-/tmp}/prelaunch.XXXX") || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "${T:?}"' EXIT
 fails=0

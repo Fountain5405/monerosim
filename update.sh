@@ -29,6 +29,11 @@ source "$SCRIPT_DIR/scripts/patch_series.sh"
 # installs, the live-runs guard (also used by setup.sh)
 source "$SCRIPT_DIR/scripts/build_lib.sh"
 
+# The Rust setup.sh installed, when it is not on this shell's PATH (monerosim,
+# shadowformonero and cuprate are all built with it)
+source "$SCRIPT_DIR/scripts/cargo_lib.sh"
+use_setup_cargo "$SCRIPT_DIR/Cargo.toml"
+
 # Repository locations and their expected branches
 declare -A REPOS
 REPOS["monerosim"]="$SCRIPT_DIR:main"

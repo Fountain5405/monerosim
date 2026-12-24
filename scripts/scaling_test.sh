@@ -120,6 +120,7 @@ SHARED_DIR="$MONEROSIM_SHARED_DIR"
 
 # Colors for output
 source "$(dirname "${BASH_SOURCE[0]}")/colors.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/cargo_lib.sh"
 
 # Ensure we're in the project root
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -393,6 +394,7 @@ run_test() {
 main() {
     # Rebuild monerosim to ensure latest changes are included
     echo -e "${YELLOW}Rebuilding monerosim...${NC}"
+    use_setup_cargo Cargo.toml
     cargo build --release || {
         echo -e "${RED}Error: cargo build failed${NC}"
         exit 1

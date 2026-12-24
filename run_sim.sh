@@ -21,6 +21,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/scripts/log_lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/scripts/run_dir_lib.sh"
 # shellcheck source=scripts/scratch_lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/scripts/scratch_lib.sh"
+# shellcheck source=scripts/cargo_lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/scripts/cargo_lib.sh"
 
 # Script location
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -840,12 +842,7 @@ warn_log_rotation() {
 # in a temp file, since no run directory exists yet.
 prebuild_generator() {
     [[ "$DO_BUILD" == true ]] || return 0
-    # setup.sh sources ~/.cargo/env in its own shell; a parent shell that has not
-    # re-read .bashrc would otherwise hit `cargo: command not found`.
-    if ! command -v cargo &> /dev/null && [[ -f "$HOME/.cargo/env" ]]; then
-        # shellcheck source=/dev/null
-        source "$HOME/.cargo/env"
-    fi
+    use_setup_cargo "$SCRIPT_DIR/Cargo.toml"
     local log
     log=$(mktemp "${TMPDIR:-/tmp}/monerosim_build_XXXXXX.log") || {
         log_err "Cannot create a build log under ${TMPDIR:-/tmp}"; exit 1; }
@@ -1538,11 +1535,6 @@ build_and_generate() {
 
     # Build (a no-op after preflight_checks built it; this keeps build.log).
     if [[ "$DO_BUILD" == true ]]; then
-        # Ensure cargo is on PATH (see prebuild_generator).
-        if ! command -v cargo &> /dev/null && [[ -f "$HOME/.cargo/env" ]]; then
-            # shellcheck source=/dev/null
-            source "$HOME/.cargo/env"
-        fi
         log_info "Building monerosim (cargo build --release)..."
         if cargo build --release > "$ARCHIVE_DIR/build.log" 2>&1; then
             log_ok "Build successful"
