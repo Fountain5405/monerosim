@@ -309,6 +309,18 @@ agent level `initial_fund_amount`, `tx_send_probability`, `md_funding_cycle_inte
 `generate_config.py` wrote the last two at agent level (in every config it did not expand from a
 scenario file), so GEN-5 rejected all of those. Other unknown keys stay errors.
 
+### Review of the follow-up fixes (35075069..e245bfb9)
+
+An independent review of the fixes above, before tagging v0.5.0. No P1.
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| R-1 | `run_sim.sh` sent the generator's warnings to `monerosim.log` only: an ignored key or the F-B1 double-payment warning was never seen | P2 | fixed 41f53e4c |
+| R-2 | HUP was not held at launch: closing the terminal in that window could unmount the ramdisk under a live Shadow | P3 | fixed 82d67b6c |
+| R-3 | The F-B3 match misses a transfer that the wallet split into several transactions, so the distributor may fund those recipients twice | P3 | open: needs a timed-out split batch and a wallet restart before it was stored |
+| R-4 | The F-B1 warning did not look at `daemon_N_args` | P3 | fixed 41f53e4c |
+| R-5 | `test_rm_guard.sh` missed seven more unsafe forms (none in the tree) | P3 | fixed 97dfa208, but for a command held in a variable (`$RM`) |
+
 ### Found in the review of batches 1-3 (fixed in batch 4)
 
 Review of main @ f52384b8. IDs are the review's own.
