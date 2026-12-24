@@ -6,7 +6,7 @@
 # so a failed mktemp cannot leave it empty. "local T=$(mktemp)" is never
 # checked: the status is that of `local`. Every variable in the path counts,
 # not only the first: with SUB empty, "${T:?}/$SUB" removes T itself. The same
-# goes for `find <path> ... -delete`. studies/ belongs to the study agents and
+# goes for `find <path> ... -delete` and `-exec rm -r`. studies/ belongs to the study agents and
 # is not scanned. Before the scan, the rules are tried on known bad and good lines.
 #
 # Usage: ./scripts/test_rm_guard.sh [file...]   (default: scripts/*.sh and ./*.sh)
@@ -40,18 +40,19 @@ scan() { ALLOW_LIST="$(printf '%s\n' "${ALLOW[@]}")" perl -e '
             my $l = $buf . $line; $buf = "";
             next if $l =~ /^\s*#/;
             next if grep { my ($af, $at) = split /:/, $_, 2; $af eq $f && index($l, $at) >= 0 } @allow;
-            # The assignment itself must be followed by ||, or be an if condition.
-            while ($l =~ /(\b(?:local|declare|typeset|export|readonly)\s+(?:-\w+\s+)*)?\w+="?(\$\((?:[^()]|(?2))*\))"?(\s*\|\|)?/g) {
-                my ($decl, $sub, $or) = ($1, $2, $3);
-                next unless $sub =~ /^\$\(\s*mktemp\b/;
-                next if !$decl && ($or || $l =~ /^\s*(?:el)?if\b/);
+            # The assignment itself must be followed by || (and not by "|| true"),
+            # or be an if condition.
+            while ($l =~ /(\bif\s+!?\s*)?(\b(?:local|declare|typeset|export|readonly)\s+(?:-\w+\s+)*)?\w+="?(\$\((?:[^()]|(?3))*\)|`[^`]*`)"?(\s*\|\|(?!\s*(?:true\b|:)))?/g) {
+                my ($if, $decl, $sub, $or) = ($1, $2, $3, $4);
+                next unless $sub =~ /(?:^\$\(|^`|&&|;)\s*mktemp\b/;
+                next if !$decl && ($or || $if);
                 print "$f:$start: mktemp result is not checked: $l\n"; $bad++;
             }
             for my $cmd (split /;|&&|\|/, $l) {
-                next unless $cmd =~ /\bfind\s+(.*?)\s-.*-delete\b/;
+                next unless $cmd =~ /\bfind\s+(.*?)\s-.*(?:-delete\b|-exec(?:dir)?\s+rm\s+(?:-\S+\s+)*-(?:\w*[rR]|-recursive))/;
                 my $path = $1;
                 while ($path =~ /\$\{?(\w++)(?!:\?)/g) {
-                    print "$f:$start: find -delete under \$$1 without :? -- $l\n"; $bad++;
+                    print "$f:$start: find deletes under \$$1 without :? -- $l\n"; $bad++;
                 }
             }
             my $rest = $l;
@@ -59,7 +60,7 @@ scan() { ALLOW_LIST="$(printf '%s\n' "${ALLOW[@]}")" perl -e '
                 $rest = $1;
                 my ($args) = split /;|&&|\|/, $rest;     # this rm command only
                 $args //= "";
-                while ($args =~ /\$\{?(\w++)(?!:\?)/g) {
+                while ($args =~ /\$\{?(\w++|[@*])(?!:\?)/g) {
                     print "$f:$start: recursive remove of \$$1 without :? -- $l\n"; $bad++;
                 }
             }
@@ -83,6 +84,14 @@ rm -rf /tmp/x/"$U"
 rm --recursive --force "$U"/*
 rm -f --recursive "$U"
 find "$U"/ -mindepth 1 -delete
+find "$U" -mindepth 1 -exec rm -rf {} +
+find "$U" -mindepth 1 -execdir rm -r {} \;
+rm -rf "$@"
+rm -rf /tmp/x/$*
+T=`mktemp -d`
+if [[ -n x ]]; then T=$(mktemp -d); fi
+T=$(cd /tmp && mktemp -d)
+T=$(mktemp -d) || true
 BAD
 cat > "$T/good.sh" <<'GOOD'
 T=$(mktemp -d) || exit 1
@@ -93,6 +102,10 @@ rm -rf "${T:?}/${SUB:?}"
 rm -f "$U"
 find "${T:?}" -name x -delete
 find "$T" -name x | wc -l
+find "${T:?}" -name x -exec rm -rf {} +
+find "$T" -name x -exec grep -l foo {} +
+T=`mktemp -d` || exit 1
+T=$(cd /tmp && mktemp -d) || return 1
 GOOD
 bad_lines=$(wc -l < "$T/bad.sh"); flagged=$(scan "$T/bad.sh" | cut -d: -f2 | sort -u | wc -l)
 [[ "$flagged" -eq "$bad_lines" ]] || { echo "FAIL: the rules catch $flagged of $bad_lines bad lines:"; scan "$T/bad.sh"; exit 1; }
