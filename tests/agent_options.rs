@@ -270,4 +270,8 @@ fn timestamp_offset_with_senders_is_a_warning() {
     assert!(warned("", &user("")).is_empty(), "no offset");
     let own = user("    daemon_options:\n      sim-timestamp-offset: 2400\n");
     assert_eq!(warned("", &own).len(), 1, "set on one agent");
+    let phase = "  user-001:\n    daemon_0: monerod\n    daemon_0_start: 0s\n    \
+                 daemon_0_args: [\"--sim-timestamp-offset=2400\"]\n    wallet: monero-wallet-rpc\n    \
+                 script: agents.regular_user\n    start_time: 20m\n";
+    assert_eq!(warned("", phase).len(), 1, "set on one daemon phase");
 }

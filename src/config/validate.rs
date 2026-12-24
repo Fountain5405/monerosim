@@ -27,8 +27,12 @@ pub fn config_warnings(config: &Config) -> Vec<String> {
     };
     let shifted = has(&config.general.daemon_defaults)
         || config.agents.agents.values().any(|a| {
+            let phase_args = (a.daemon_phases.iter())
+                .flat_map(|phases| phases.values())
+                .filter_map(|phase| phase.args.as_ref());
             has(&a.daemon_options)
-                || (a.daemon_args.iter().flatten()).any(|arg| arg.contains(OFFSET))
+                || (a.daemon_args.iter().chain(phase_args).flatten())
+                    .any(|arg| arg.contains(OFFSET))
         });
     let senders: Vec<&str> = config
         .agents

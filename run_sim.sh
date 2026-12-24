@@ -665,6 +665,18 @@ cleanup_ramdisk_pre_shadow() {
     fi
 }
 
+# Print the generator's "Warning: " and "Note: " lines. Its output goes to
+# monerosim.log, where nobody would see that a config key is ignored.
+show_generator_notices() {
+    local line
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        case "$line" in
+            "Warning: "*) log_warn "${line#Warning: }" ;;
+            "Note: "*) log_info "$line" ;;
+        esac
+    done < "$1"
+}
+
 # INT/TERM handler: say what is still running, then EXIT (130 / 143). It must
 # never return: a handler that returns resumes the script where the signal
 # found it, and bash's `wait` returns >128 the moment a trapped signal
@@ -1595,6 +1607,7 @@ build_and_generate() {
     } >> "$ARCHIVE_DIR/source_state.txt"
     if "$MONEROSIM_BIN" --config "$CONFIG" --output "$SHADOW_OUTPUT" "${REACHABLE_ARGS[@]}" "${TURNOVER_ARGS[@]}" "${CLOCK_ARGS[@]}" "${OVERRIDE_ARGS[@]}" > "$ARCHIVE_DIR/monerosim.log" 2>&1; then
         log_ok "Shadow config generated"
+        show_generator_notices "$ARCHIVE_DIR/monerosim.log"
     else
         tail -20 "$ARCHIVE_DIR/monerosim.log"
         fail_before_launch "Config generation failed! See $ARCHIVE_DIR/monerosim.log"
