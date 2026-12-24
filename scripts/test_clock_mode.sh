@@ -91,6 +91,14 @@ check_clock_mode; rc=$?
 [[ $rc -eq 0 && "$CLOCK_MODE" == "bootfast" ]] && pass "implied bootfast, Shadow has it: kept" || fail "rc $rc mode '$CLOCK_MODE'"
 [[ "$OKS" == *bootfast* ]] && pass "logs the clock mode" || fail "no log_ok: '$OKS'"
 
+# The real help goes on for many lines after the option, and Shadow fails when
+# nobody reads them. A reader that stops at the match made that "lacks it".
+SHADOW_BIN="$T/shadow_long"
+printf '#!/bin/bash\ntrap "" PIPE\necho "  --unblocked-vdso-busy-threshold <n>"\nsleep 0.2\nfor i in {1..50}; do echo "  --option-$i" 2>/dev/null || exit 1; done\n' > "$SHADOW_BIN"
+chmod +x "$SHADOW_BIN"; defaults; CLOCK_MODE=bootfast; CLOCK_EXPLICIT=false
+check_clock_mode; rc=$?
+[[ $rc -eq 0 && "$CLOCK_MODE" == "bootfast" && -z "$WARNS" ]] && pass "implied bootfast, long help text: kept" || fail "long help: rc $rc mode '$CLOCK_MODE' warnings '$WARNS'"
+
 mk_shadow no; defaults; CLOCK_MODE=bootfast; CLOCK_EXPLICIT=false
 check_clock_mode; rc=$?
 [[ $rc -eq 0 ]] && pass "implied bootfast, old Shadow: continues" || fail "rc $rc"

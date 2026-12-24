@@ -896,7 +896,12 @@ load_config_summary() {
 check_clock_mode() {
     case "$CLOCK_MODE" in
         bootfast)
-            if "$SHADOW_BIN" --help 2>&1 | grep -q -- '--unblocked-vdso-busy-threshold'; then
+            # Not "--help | grep -q": grep leaves at the match, Shadow fails on
+            # the closed pipe, and pipefail reads that as "lacks it" (seen in
+            # 3 of 4 tries on a busy machine).
+            local shadow_help
+            shadow_help=$("$SHADOW_BIN" --help 2>&1) || true
+            if [[ "$shadow_help" == *--unblocked-vdso-busy-threshold* ]]; then
                 log_ok "Clock: --bootfast (1 us per clock read past the 10,000th in a row; the default)"
             elif [[ "$CLOCK_EXPLICIT" == true ]]; then
                 log_err "--bootfast needs shadowformonero >= v0.2.5; the installed Shadow lacks it"
