@@ -6,8 +6,8 @@
 # on_signal, shadow_is_running, wait_for_shadow, cleanup_ramdisk_pre_shadow)
 # and its real ramdisk trap line launches a stand-in Shadow the way run_sim.sh
 # does (setsid ... &), waits for it, then writes an "after Shadow" marker,
-# which stands for archive_results. The driver receives TERM or INT:
-#   - it must exit 143 / 130, run its EXIT trap, name --finish, and NOT write
+# which stands for archive_results. The driver receives TERM, INT or HUP:
+#   - it must exit 143 / 130 / 129, run its EXIT trap, name --finish, and NOT write
 #     the marker, while the stand-in lives on;
 #   - before launch, a signal must end the script (no launch after cleanup);
 #   - undisturbed, it writes the marker with the stand-in's exit status.
@@ -85,8 +85,8 @@ run_case() {
     if kill -0 "$drv" 2>/dev/null; then rc=still-running; else wait "$drv"; rc=$?; fi
 }
 
-for sig in TERM INT; do
-    want=143; [[ $sig == INT ]] && want=130
+for sig in TERM INT HUP; do
+    case $sig in INT) want=130 ;; HUP) want=129 ;; *) want=143 ;; esac
     echo "== $sig while waiting for Shadow"
     run_case "wait_$sig" run "$sig" "sleep 600"
     standin=$(cat "$D/standin_pid")
@@ -128,10 +128,11 @@ echo "== wait_for_shadow holds while the pid lives, even if wait returns early"
 # readers are wrapped to send the signal on their first call, that is after the
 # fork and before the pid files exist. "INT group" is a terminal's Ctrl-C: the
 # signal goes to the whole process group, so a command substitution in the held
-# region would die of it (its traps are reset) and lose the pid file.
-for case in "TERM self" "INT self" "INT group"; do
+# region would die of it (its traps are reset) and lose the pid file. "HUP
+# group" is a closed terminal or SSH session.
+for case in "TERM self" "INT self" "INT group" "HUP self" "HUP group"; do
     read -r sig target <<< "$case"
-    want=143; [[ $sig == INT ]] && want=130
+    case $sig in INT) want=130 ;; HUP) want=129 ;; *) want=143 ;; esac
     echo "== $sig ($target) between the launch and the pid-file writes"
     D="$T/window_${sig}_$target"; mkdir -p "$D/run" "$D/ns" "$D/out" "$D/ramdisk"
     printf '#!/bin/bash\necho $$ > "%s/standin_pid"\nexec sleep 600\n' "$D" > "$D/shadow"; chmod +x "$D/shadow"

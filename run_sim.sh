@@ -677,24 +677,29 @@ show_generator_notices() {
     done < "$1"
 }
 
-# INT/TERM handler: say what is still running, then EXIT (130 / 143). It must
+# INT/TERM/HUP handler: say what is still running, then EXIT (130 / 143 / 129).
+# HUP is a closed terminal; under nohup it stays ignored. The handler must
 # never return: a handler that returns resumes the script where the signal
 # found it, and bash's `wait` returns >128 the moment a trapped signal
 # arrives, so the code after `wait "$SHADOW_PID"` would run with Shadow alive.
 # Cleanup belongs in the EXIT trap, which `exit` runs.
 on_signal() {
+    # "|| true": after a HUP the terminal is gone, and a failed echo must not
+    # end the handler (set -e) before its own exit.
     if shadow_is_running; then
-        echo ""
-        echo -e "${YELLOW}run_sim.sh stopped. Simulation still running (PID: $SHADOW_PID).${NC}"
-        echo "Resume monitoring: tail -f $SHADOW_LOG"
-        echo "Check status:      ./scripts/check_sim.sh $RUN_DIR"
-        echo "Archive when done: ./run_sim.sh --finish $RUN_DIR"
-        echo "                   (waits for Shadow to exit, then archives and prints the summary)"
-        echo "Kill simulation:   kill $SHADOW_PID"
-        if [[ -n "${RAMDISK_PATH:-}" ]]; then
-            echo "Ramdisk:           $RAMDISK_PATH stays mounted until --finish has archived the run."
-            echo "                   Later launches leave it alone."
-        fi
+        {
+            echo ""
+            echo -e "${YELLOW}run_sim.sh stopped. Simulation still running (PID: $SHADOW_PID).${NC}"
+            echo "Resume monitoring: tail -f $SHADOW_LOG"
+            echo "Check status:      ./scripts/check_sim.sh $RUN_DIR"
+            echo "Archive when done: ./run_sim.sh --finish $RUN_DIR"
+            echo "                   (waits for Shadow to exit, then archives and prints the summary)"
+            echo "Kill simulation:   kill $SHADOW_PID"
+            if [[ -n "${RAMDISK_PATH:-}" ]]; then
+                echo "Ramdisk:           $RAMDISK_PATH stays mounted until --finish has archived the run."
+                echo "                   Later launches leave it alone."
+            fi
+        } || true
     fi
     exit "$1"
 }
@@ -702,6 +707,7 @@ on_signal() {
 install_signal_traps() {
     trap 'on_signal 130' INT
     trap 'on_signal 143' TERM
+    trap 'on_signal 129' HUP
 }
 
 # True while this run's Shadow exists: SHADOW_PID with the start time recorded
@@ -791,8 +797,8 @@ setup_ramdisk() {
     # success and trap setup can't leak the mount. cleanup_ramdisk_pre_shadow
     # checks RAMDISK_MOUNTED, which is only set true after mount succeeds,
     # so it's a no-op until mount completes.
-    # EXIT only. On INT/TERM the handlers of install_signal_traps exit, which
-    # runs this. As an INT/TERM handler it would return, and the script would
+    # EXIT only. On INT/TERM/HUP the handlers of install_signal_traps exit, which
+    # runs this. As a signal handler it would return, and the script would
     # carry on: before launch onto the unmounted mountpoint, after launch
     # into archiving a simulation that is still running.
     trap 'cleanup_ramdisk_pre_shadow' EXIT
@@ -1727,7 +1733,7 @@ plan_and_launch_shadow() {
     # Start Shadow in its own process group (via setsid) so Ctrl+C won't reach it
     SHADOW_LOG="$ARCHIVE_DIR/shadow_run.log"
     log_info "Starting Shadow (data dir: $DATA_DIR)..."
-    # INT/TERM are held from the fork until the run can be finished without
+    # INT/TERM/HUP are held from the fork until the run can be finished without
     # this process: the pid files, --finish's options and the ramdisk
     # watchdog. on_signal exits, and an exit in between left a running Shadow
     # that no file names, that --finish refused, or whose ramdisk the EXIT
@@ -1738,6 +1744,7 @@ plan_and_launch_shadow() {
     local pending_signal=""
     trap 'pending_signal=130' INT
     trap 'pending_signal=143' TERM
+    trap 'pending_signal=129' HUP
     setsid "${launch[@]}" "$SHADOW_BIN" "${par_args[@]}" -d "$DATA_DIR" "$SHADOW_OUTPUT/shadow_agents.yaml" > "$SHADOW_LOG" 2>&1 9<&- &
     SHADOW_PID=$!
     # .shadow_pid ("<pid> <starttime>", like .owner_pid) in the run dir and
@@ -2014,9 +2021,9 @@ live_progress_monitor() {
     echo -e "${DIM}Press Ctrl+C to stop monitor (simulation continues in background)${NC}"
     echo ""
 
-    # INT/TERM: stop the monitor and exit, leaving Shadow running. on_signal
+    # INT/TERM/HUP: stop the monitor and exit, leaving Shadow running. on_signal
     # prints how to follow the run and how to archive it (--finish), then
-    # exits 130 / 143: the run is not finished, so not 0.
+    # exits 130 / 143 / 129: the run is not finished, so not 0.
     # The refresh sleep runs in the background and is waited for, so a signal
     # is handled at once rather than when a foreground sleep ends (up to
     # MONITOR_INTERVAL s); the traps kill that sleep so it does not outlive us.
@@ -2027,6 +2034,9 @@ on_signal 130' INT
     trap 'kill "$sleep_pid" "$MONITOR_PID" 2>/dev/null || true
 rm -f "$prev_sizes_file"
 on_signal 143' TERM
+    trap 'kill "$sleep_pid" "$MONITOR_PID" 2>/dev/null || true
+rm -f "$prev_sizes_file"
+on_signal 129' HUP
 
     while kill -0 "$shadow_pid" 2>/dev/null; do
         # Clear previous display
