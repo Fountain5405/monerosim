@@ -321,6 +321,14 @@ An independent review of the fixes above, before tagging v0.5.0. No P1.
 | R-4 | The F-B1 warning did not look at `daemon_N_args` | P3 | fixed 41f53e4c |
 | R-5 | `test_rm_guard.sh` missed seven more unsafe forms (none in the tree) | P3 | fixed 97dfa208, but for a command held in a variable (`$RM`) |
 
+Found in the install tests of 2026-12-24 (a clean install of e245bfb9, and v0.4.0 upgraded to it with
+its own `update.sh --all --rebuild`, each in its own HOME without sudo). Both installs completed.
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| I-1 | On a busy machine `run_sim.sh` decided at random that Shadow lacks `--bootfast` and used the slow clock (since 2026-11-03; no archived run on this machine was affected) | P2 | fixed 0daa65fd |
+| I-2 | With an old system Rust, the first `./run_sim.sh` in the terminal `setup.sh` ran in failed to build (also in v0.4.0) | P2 | fixed df8118fb |
+
 ### Found in the review of batches 1-3 (fixed in batch 4)
 
 Review of main @ f52384b8. IDs are the review's own.
