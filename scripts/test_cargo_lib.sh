@@ -3,7 +3,7 @@
 # installed, also in the terminal setup.sh ran in, whose PATH does not have it.
 #
 # use_setup_cargo against a fake HOME and stand-in toolchains, then the real
-# prebuild_generator of run_sim.sh, and update.sh's call.
+# prebuild_generator of run_sim.sh and the real build step of scaling_test.sh.
 #
 # Usage: ./scripts/test_cargo_lib.sh
 set -uo pipefail
@@ -52,10 +52,18 @@ env -i PATH="$T/old:$T/base" HOME="$T/home" bash -c 'set -euo pipefail; source "
     log_info(){ :; }; log_ok(){ :; }; log_err(){ :; }; DO_BUILD=true; SCRIPT_DIR="$3"; cd "$3"; prebuild_generator' \
     _ "$REPO/scripts/cargo_lib.sh" "$(fn run_sim.sh prebuild_generator)" "$T/repo"
 check "run_sim.sh:prebuild_generator" "$(cat "$T/calls" 2>/dev/null)" "rustup build --release"
-check "update.sh chooses it before it builds anything" "$(grep -cE '^use_setup_cargo "\$SCRIPT_DIR/Cargo.toml"$' "$REPO/update.sh")" 1
-for f in run_sim.sh update.sh scripts/scaling_test.sh; do
-    check "$f sources cargo_lib.sh" "$(grep -cE '^source .*cargo_lib\.sh"' "$REPO/$f")" 1
-done
+check "run_sim.sh sources cargo_lib.sh" "$(grep -cE '^source .*cargo_lib\.sh"' "$REPO/run_sim.sh")" 1
+
+# The real script, up to its build: both cargos fail, which ends it there.
+# (update.sh is run for real by test_update_sh.sh.)
+toolchain "$T/home_fail/.cargo/bin" rustup-scaling 1.100.1
+toolchain "$T/old_fail" old-scaling 1.75.0
+echo 'exit 1' >> "$T/home_fail/.cargo/bin/cargo"
+echo 'exit 1' >> "$T/old_fail/cargo"
+: > "$T/calls"
+env -i PATH="$T/old_fail:$T/base" HOME="$T/home_fail" VIRTUAL_ENV=none \
+    bash "$REPO/scripts/scaling_test.sh" --agents 10 --duration 60 --timeout 60 > /dev/null 2>&1
+check "scaling_test.sh" "$(cat "$T/calls")" "rustup-scaling build --release"
 
 echo "== $fails failure(s)"
 exit $((fails > 0))

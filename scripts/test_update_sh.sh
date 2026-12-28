@@ -121,6 +121,20 @@ check "monero rebuild: exit 0, monerod and wallet-rpc installed" '[[ $rc -eq 0 &
 check "monero configure has the Trezor/HIDAPI flags too (RUN-15)" 'grep "^cmake " "$STUB_LOG" | head -1 | grep -q -- "-DUSE_DEVICE_TREZOR=OFF"'
 check "no half-written temp files in bin" '! ls "$BIN" | grep -q "\.new\."'
 
+echo "== in the terminal setup.sh ran in, the rebuild uses the Rust it installed"
+# An old Rust on PATH, a recent one only in ~/.cargo/bin, which logs as rustup-cargo.
+mkdir -p "$HOME/.cargo/bin" "$T/oldrust"
+printf '#!/bin/bash\necho "rustc 1.75.0 (stub)"\n' > "$T/oldrust/rustc"
+printf '#!/bin/bash\necho "rustc 1.90.0 (stub)"\n' > "$HOME/.cargo/bin/rustc"
+printf '#!/bin/bash\necho "rustup-cargo $*" >> "$STUB_LOG"\nSTUB_LOG=/dev/null exec "%s/stubs/cargo" "$@"\n' "$T" > "$HOME/.cargo/bin/cargo"
+chmod +x "$T/oldrust/rustc" "$HOME/.cargo/bin/rustc" "$HOME/.cargo/bin/cargo"
+reset_root; cp "$REPO/Cargo.toml" Cargo.toml; : > "$STUB_LOG"
+PATH="$T/oldrust:$PATH" run_update --all --no-pull --rebuild
+check "exit 0" '[[ $rc -eq 0 ]]'
+check "monerosim built with ~/.cargo/bin/cargo" 'grep -qx "rustup-cargo build --release" "$STUB_LOG"'
+check "nothing built with the old one" '! grep -q "^cargo " "$STUB_LOG"'
+git -C "$ROOT" checkout -q -- Cargo.toml; rm -rf "${T:?}/home/.cargo"
+
 echo "== RUN-8(a): live runs block a rebuild's install, --force overrides"
 printf '#!/bin/bash\necho OLD-BINARY\n' > "$BIN/monerod-sim"
 pid=$(fx_live_run "$ROOT" 20260101_000000_campaign); pids+=("$pid")
