@@ -661,7 +661,8 @@ mount_ramdisk() {
 # Once the watchdog is running it owns cleanup, so this is a no-op.
 cleanup_ramdisk_pre_shadow() {
     if [[ "$RAMDISK_MOUNTED" == true && -n "$RAMDISK_PATH" ]]; then
-        log_warn "Aborting before shadow launch — cleaning up ramdisk $RAMDISK_PATH"
+        # The terminal may be gone; a failed message must not stop the unmount.
+        log_warn "Aborting before shadow launch — cleaning up ramdisk $RAMDISK_PATH" || true
         sudo umount -l "$RAMDISK_PATH" 2>/dev/null || true
         rmdir "$RAMDISK_PATH" 2>/dev/null || true
     fi
@@ -769,7 +770,7 @@ start_ramdisk_watchdog() {
     disown
     # Watchdog now owns cleanup; the pre-shadow trap path becomes a no-op.
     RAMDISK_MOUNTED=false
-    log_ok "Ramdisk watchdog detached (unmounts once shadow PID $shadow_pid is gone and the run is archived)"
+    log_ok "Ramdisk watchdog detached (unmounts once shadow PID $shadow_pid is gone and the run is archived)" || true
 }
 
 # End of a `--finish` on a --ramdisk run: the watchdog left the mount for us

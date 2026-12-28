@@ -11,6 +11,9 @@
 #     the marker, while the stand-in lives on;
 #   - before launch, a signal must end the script (no launch after cleanup);
 #   - undisturbed, it writes the marker with the stand-in's exit status.
+# The same driver on a pseudo-terminal that is then closed, so that HUP arrives
+# and every later echo fails: exit 129, the stand-in alive after launch, and the
+# ramdisk removed before it.
 # Also: wait_for_shadow does not return while the pid is alive even when
 # `wait` itself comes back early.
 #
@@ -103,6 +106,53 @@ run_case prelaunch prelaunch TERM "sleep 600"
 check "driver exited 143 (rc=$rc)" [ "$rc" = 143 ]
 check "nothing ran after the cleanup" [ ! -e "$D/launched_after_signal" ]
 check "the ramdisk cleanup ran once" [ "$(wc -l < "$D/cleanup_calls" 2>/dev/null)" = 1 ]
+check "the ramdisk mountpoint was removed" [ ! -d "$D/ramdisk" ]
+
+# pty.py DRIVER_ARGS...: run "bash ARGS" with a new pseudo-terminal as its
+# controlling terminal, wait for D/ready, close the terminal, print the status.
+cat > "$T/pty.py" <<'PY'
+import fcntl, os, signal, subprocess, sys, termios, time
+d = sys.argv[2]
+master, slave = os.openpty()
+def child():
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+p = subprocess.Popen(["bash"] + sys.argv[1:], stdin=slave, stdout=slave, stderr=slave,
+                     start_new_session=True, preexec_fn=child)
+os.close(slave)
+for _ in range(100):
+    if os.path.exists(os.path.join(d, "ready")):
+        break
+    time.sleep(0.1)
+time.sleep(0.3)
+os.close(master)
+try:
+    rc = p.wait(10)
+    print(rc if rc >= 0 else "signal%d" % -rc)
+except subprocess.TimeoutExpired:
+    p.kill()
+    print("still-running")
+PY
+# close_case NAME MODE STANDIN_CMD: sets D, rc
+close_case() {
+    D="$T/$1"; mkdir -p "$D"
+    rc=$(python3 "$T/pty.py" "$T/driver.sh" "$D" "$2" "$3")
+    [[ -f "$D/standin_pid" ]] && PIDS+=("$(cat "$D/standin_pid")")
+}
+
+echo "== the terminal closes while waiting for Shadow"
+close_case closed_wait run "sleep 600"
+standin=$(cat "$D/standin_pid")
+check "driver exited 129 (rc=$rc)" [ "$rc" = 129 ]
+check "the code after Shadow did not run" [ ! -e "$D/after_shadow" ]
+check "the stand-in Shadow is still alive" kill -0 "$standin"
+kill "$standin" 2>/dev/null
+
+echo "== the terminal closes before launch (ramdisk mounted)"
+close_case closed_prelaunch prelaunch "sleep 600"
+check "driver exited 129 (rc=$rc)" [ "$rc" = 129 ]
+check "nothing ran after the cleanup" [ ! -e "$D/launched_after_signal" ]
 check "the ramdisk mountpoint was removed" [ ! -d "$D/ramdisk" ]
 
 echo "== no signal: Shadow's exit status reaches the code after it"
