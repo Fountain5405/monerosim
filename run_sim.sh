@@ -668,16 +668,28 @@ cleanup_ramdisk_pre_shadow() {
     fi
 }
 
-# Print the generator's "Warning: " and "Note: " lines. Its output goes to
-# monerosim.log, where nobody would see that a config key is ignored.
+# Print the generator's "Warning: " and "Note: " lines and its WARN log lines.
+# Its output goes to monerosim.log, where nobody would see that a config key is
+# ignored.
 show_generator_notices() {
-    local line
+    local line msg n=0
+    local -A shown=()   # keys carry an "x": an empty subscript is an error
+    local warn_line='^\[[^] ]+ WARN +[^]]*\] (.*)$'
     while IFS= read -r line || [[ -n "$line" ]]; do
         case "$line" in
-            "Warning: "*) log_warn "${line#Warning: }" ;;
+            "Warning: "*) msg="${line#Warning: }"; shown["x$msg"]=1; log_warn "$msg" ;;
             "Note: "*) log_info "$line" ;;
         esac
     done < "$1"
+    # A second pass: a WARN line can come before its "Warning: " twin.
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" =~ $warn_line ]] || continue
+        msg="${BASH_REMATCH[1]}"
+        [[ -z "${shown["x$msg"]:-}" ]] || continue
+        n=$((n + 1))
+        if (( n <= 10 )); then log_warn "$msg"; fi
+    done < "$1"
+    if (( n > 10 )); then log_warn "$((n - 10)) more warnings in $1 (grep WARN)"; fi
 }
 
 # INT/TERM/HUP handler: say what is still running, then EXIT (130 / 143 / 129).
