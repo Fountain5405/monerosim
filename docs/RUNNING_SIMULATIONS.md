@@ -87,7 +87,7 @@ A run's directory, `archived_runs/<run_id>/`, is in one of four states. `scripts
 
 ### Leaving a run: Ctrl-C and `--finish`
 
-Ctrl-C in the live monitor stops the monitor and `run_sim.sh`, and Shadow keeps running. `run_sim.sh` exits 130. SIGTERM does the same and exits 143. A dropped SSH session leaves a run in the same state. The message names the Shadow pid and `--finish`. Nothing is archived at that point.
+Ctrl-C in the live monitor stops the monitor and `run_sim.sh`, and Shadow keeps running. `run_sim.sh` exits 130. SIGTERM does the same and exits 143. A closed terminal or a dropped SSH session (HUP) does the same and exits 129. The message names the Shadow pid and `--finish`. Nothing is archived at that point.
 
 ```bash
 ./run_sim.sh --finish <run_dir>
@@ -260,7 +260,7 @@ These appear on every Monerosim run. They are not portability issues, not config
 
 If any of the following appear, the simulation likely has a real problem:
 
-- **Non-zero exit code from `run_sim.sh`** — Shadow itself crashed. Exit 130 or 143 is not a failure: you or a signal stopped `run_sim.sh` and Shadow is still running (see [Run lifecycle](#run-lifecycle)).
+- **Non-zero exit code from `run_sim.sh`** — Shadow itself crashed. Exit 129, 130 or 143 is not a failure: you or a signal stopped `run_sim.sh` and Shadow is still running (see [Run lifecycle](#run-lifecycle)).
 - **`STALLED` or `DISK` in `memory_alerts.log`**, or a banner on the monitor — the simulated clock froze, or a disk is nearly full. A full disk hangs Shadow; free space first.
 - **`[ERROR]` lines (not `[WARN]`) in `shadow_run.log`** — Shadow recorded an error condition. Read surrounding context.
 - **`Killed` or signal-related shutdowns of monerod processes mid-sim** — typically OOM, or a crash. Check `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` for the cause.
