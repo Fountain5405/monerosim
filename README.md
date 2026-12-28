@@ -344,7 +344,7 @@ each study's `STATUS.md` (see [studies/README.md](studies/README.md)).
 | CPU | 4 cores | 8+ cores |
 | RAM | 8 GB (bare minimum — runs the quickstart only, with memory pressure) | 16 GB for any real work (32 GB for 1000+ agents) — see [docs/PERFORMANCE_AND_SCALE.md](docs/PERFORMANCE_AND_SCALE.md) for the RAM-vs-agent-count table |
 | Storage | 30 GB free | 50+ GB |
-| Rust | 1.80+ | Latest stable |
+| Rust | 1.82+ | Latest stable |
 | Python | 3.10+ | 3.10+ |
 | cmake | 3.18.4+ | 3.2x (avoid 4.x) |
 | Linux kernel | 5.10+ | 5.15+ |

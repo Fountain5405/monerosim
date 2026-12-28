@@ -22,12 +22,14 @@ toolchain() {   # DIR NAME VERSION
 toolchain "$T/home/.cargo/bin" rustup 1.100.1
 toolchain "$T/old" old 1.75.0
 toolchain "$T/new" new 1.80.0
+toolchain "$T/v181" v181 1.81.0
+toolchain "$T/v182" v182 1.82.0
 mkdir -p "$T/nohome" "$T/repo/scripts" "$T/base"
 for c in bash sed mktemp rm tail env mkdir dirname; do ln -s "$(command -v "$c")" "$T/base/$c"; done
 printf '[package]\nname = "x"\nrust-version = "1.80"\n' > "$T/repo/Cargo.toml"
 
-# which PATH HOME: the cargo that would build
-which_cargo() { env -i PATH="$1" HOME="$2" bash -c 'set -euo pipefail; source "$1"; use_setup_cargo "$2"; command -v cargo || echo none' _ "$REPO/scripts/cargo_lib.sh" "$T/repo/Cargo.toml"; }
+# which PATH HOME [CARGO_TOML]: the cargo that would build
+which_cargo() { env -i PATH="$1" HOME="$2" bash -c 'set -euo pipefail; source "$1"; use_setup_cargo "$2"; command -v cargo || echo none' _ "$REPO/scripts/cargo_lib.sh" "${3:-$T/repo/Cargo.toml}"; }
 R="$T/home/.cargo/bin"
 echo "== use_setup_cargo"
 check "no cargo on PATH: the one setup.sh installed" "$(which_cargo "$T/base" "$T/home")" "$R/cargo"
@@ -36,6 +38,13 @@ check "on PATH behind an old one: put first" "$(which_cargo "$T/old:$T/base:$R" 
 check "a recent enough one of the user's own is kept" "$(which_cargo "$T/new:$T/base" "$T/home")" "$T/new/cargo"
 check "already first: kept" "$(which_cargo "$R:$T/base" "$T/home")" "$R/cargo"
 check "nothing from setup.sh: unchanged" "$(which_cargo "$T/old:$T/base" "$T/nohome")" "$T/old/cargo"
+
+echo "== the minimum of this checkout"
+toml_min=$(sed -n 's/^rust-version *= *"\([0-9]*\.[0-9]*\).*/\1/p' "$REPO/Cargo.toml")
+setup_min=$(sed -n 's/^MIN_RUST_VERSION="\([0-9]*\.[0-9]*\).*/\1/p' "$REPO/setup.sh")
+check "Cargo.toml and setup.sh name the same Rust" "$toml_min" "${setup_min:-no MIN_RUST_VERSION}"
+check "a system Rust 1.81 is too old" "$(which_cargo "$T/v181:$T/base" "$T/home" "$REPO/Cargo.toml")" "$R/cargo"
+check "a system Rust 1.82 is kept" "$(which_cargo "$T/v182:$T/base" "$T/home" "$REPO/Cargo.toml")" "$T/v182/cargo"
 
 fn() { awk -v fn="^$2\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$REPO/$1"; }
 echo "== the scripts that build"
