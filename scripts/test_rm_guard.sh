@@ -6,7 +6,9 @@
 # so a failed mktemp cannot leave it empty. "local T=$(mktemp)" is never
 # checked: the status is that of `local`. Every variable in the path counts,
 # not only the first: with SUB empty, "${T:?}/$SUB" removes T itself. The same
-# goes for `find <path> ... -delete` and `-exec rm -r`. studies/ belongs to the study agents and
+# goes for `find <path> ... -delete`, `-exec rm -r` and `| xargs rm -r`, and for
+# `cd <path>` followed on the same line by `rm -r *`: `cd ""` succeeds and stays.
+# Not seen: a handler that does not exit ("T=$(mktemp) || echo warn"). studies/ belongs to the study agents and
 # is not scanned. Before the scan, the rules are tried on known bad and good lines.
 #
 # Usage: ./scripts/test_rm_guard.sh [file...]   (default: scripts/*.sh and ./*.sh)
@@ -42,17 +44,39 @@ scan() { ALLOW_LIST="$(printf '%s\n' "${ALLOW[@]}")" perl -e '
             next if grep { my ($af, $at) = split /:/, $_, 2; $af eq $f && index($l, $at) >= 0 } @allow;
             # The assignment itself must be followed by || (and not by "|| true"),
             # or be an if condition.
-            while ($l =~ /(\bif\s+!?\s*)?(\b(?:local|declare|typeset|export|readonly)\s+(?:-\w+\s+)*)?\w+="?(\$\((?:[^()]|(?3))*\)|`[^`]*`)"?(\s*\|\|(?!\s*(?:true\b|:)))?/g) {
+            while ($l =~ /(\b(?:(?:el)?if|while|until)\s+!?\s*)?(\b(?:local|declare|typeset|export|readonly)\s+(?:-\w+\s+)*)?\w+="?(\$\((?:[^()]|(?3))*\)|`[^`]*`)"?(\s*\|\|(?!\s*(?:true\b|:)))?/g) {
                 my ($if, $decl, $sub, $or) = ($1, $2, $3, $4);
-                next unless $sub =~ /(?:^\$\(|^`|&&|;)\s*mktemp\b/;
+                next unless $sub =~ /(?:^\$\(|^`|&&|;)\s*(?:(?:\w+=\S*|command)\s+)*mktemp\b/;
                 next if !$decl && ($or || $if);
                 print "$f:$start: mktemp result is not checked: $l\n"; $bad++;
             }
+            # Matched in steps, each pass over the line once: a single pattern
+            # backtracks badly on long lines.
             for my $cmd (split /;|&&|\|/, $l) {
-                next unless $cmd =~ /\bfind\s+(.*?)\s-.*(?:-delete\b|-exec(?:dir)?\s+rm\s+(?:-\S+\s+)*-(?:\w*[rR]|-recursive))/;
-                my $path = $1;
+                next unless $cmd =~ /\bfind\s+(.*)/;
+                my $tail = $1;
+                next unless $tail =~ /\s(?:-delete\b|-exec(?:dir)?\s+(?:sudo\s+)?\S*\brm\s+(?:-\S+\s+)*-(?:\w*[rR]|-recursive))/;
+                my ($path) = $tail =~ /^(.*?)\s-/ or next;
                 while ($path =~ /\$\{?(\w++)(?!:\?)/g) {
                     print "$f:$start: find deletes under \$$1 without :? -- $l\n"; $bad++;
+                }
+            }
+            for my $cmd (split /;|&&/, $l) {                       # pipelines whole
+                next unless $cmd =~ /\bfind\s+(.*)/;
+                my ($head, $args) = split /\|\s*xargs\s/, $1, 2;
+                next unless defined $args && $args =~ /\brm\s+(?:-\S+\s+)*-(?:\w*[rR]|-recursive)/;
+                my ($path) = split /\s-|\|/, $head;
+                while (($path // "") =~ /\$\{?(\w++)(?!:\?)/g) {
+                    print "$f:$start: find deletes under \$$1 without :? -- $l\n"; $bad++;
+                }
+            }
+            my $last = -1;                     # where the last "rm -r *" starts
+            $last = $-[0] while $l =~ /\brm\s+(?:-[-a-zA-Z]+\s+)*(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\s+(?:[^;&|\s]+\s+)*(?:\.\/)?\.?\*/g;
+            while ($last >= 0 && $l =~ /\bcd\s+("[^"]*"|[^\s;&|]+)/g) {
+                last if pos($l) > $last;
+                my $dir = $1;
+                if ($dir =~ /\$\{?(\w++)(?!:\?)/) {
+                    print "$f:$start: recursive remove after cd to \$$1 without :? -- $l\n"; $bad++;
                 }
             }
             my $rest = $l;
@@ -92,6 +116,14 @@ T=`mktemp -d`
 if [[ -n x ]]; then T=$(mktemp -d); fi
 T=$(cd /tmp && mktemp -d)
 T=$(mktemp -d) || true
+find "$U" -exec /bin/rm -rf {} +
+find "$U" -exec sudo rm -rf {} +
+find "$U" -type f | xargs rm -rf
+find "$U" -print0 | xargs -0 rm -rf --
+T=$(TMPDIR=/x mktemp -d)
+T=$(command mktemp -d)
+cd "$U" && rm -rf ./*
+cd "$U"; rm -rf *
 BAD
 cat > "$T/good.sh" <<'GOOD'
 T=$(mktemp -d) || exit 1
@@ -106,6 +138,10 @@ find "${T:?}" -name x -exec rm -rf {} +
 find "$T" -name x -exec grep -l foo {} +
 T=`mktemp -d` || exit 1
 T=$(cd /tmp && mktemp -d) || return 1
+elif T=$(mktemp -d); then
+while ! T=$(mktemp -d); do
+cd "${U:?}" && rm -rf ./*
+find "${U:?}" -print0 | xargs -0 rm -rf --
 GOOD
 bad_lines=$(wc -l < "$T/bad.sh"); flagged=$(scan "$T/bad.sh" | cut -d: -f2 | sort -u | wc -l)
 [[ "$flagged" -eq "$bad_lines" ]] || { echo "FAIL: the rules catch $flagged of $bad_lines bad lines:"; scan "$T/bad.sh"; exit 1; }
