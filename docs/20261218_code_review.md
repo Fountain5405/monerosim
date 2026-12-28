@@ -329,6 +329,20 @@ its own `update.sh --all --rebuild`, each in its own HOME without sudo). Both in
 | I-1 | On a busy machine `run_sim.sh` decided at random that Shadow lacks `--bootfast` and used the slow clock (since 2026-11-03; no archived run on this machine was affected) | P2 | fixed 0daa65fd |
 | I-2 | With an old system Rust, the first `./run_sim.sh` in the terminal `setup.sh` ran in failed to build (also in v0.4.0) | P2 | fixed df8118fb |
 
+### Review of those fixes (e245bfb9..dd6415ed)
+
+A second independent review, 2026-12-28. No P1; nothing that worked before was broken.
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| S-1 | The I-2 fix kept a system Rust of 1.80 or 1.81: `Cargo.toml` said 1.80, but `setup.sh` and the locked dependencies need 1.82 | P2 | fixed 9270c47c, with a test that the two agree |
+| S-2 | A terminal closed before launch with `--ramdisk` left the mount, and the exit status was 1 (already so in e245bfb9) | P3 | fixed 9fdc07de |
+| S-3 | After R-1, about 25 of the generator's warnings still reached `monerosim.log` only | P3 | fixed f976312f (the first ten that were not already shown, then a count) |
+| S-4 | Three of the changes had no test that failed without them | P3 | fixed 9fdc07de, 4862adb6, 986ea29f |
+| S-5 | `test_rm_guard.sh` missed more unsafe forms (none in the tree) and flagged `elif T=$(mktemp)` | P3 | fixed 902493e0; still not seen: a command in a variable, a handler that does not exit |
+| S-6 | `RUNNING_SIMULATIONS.md` did not name exit 129 | P3 | fixed 146b014d |
+| S-7 | Found while testing: in a git worktree every `cargo build` recompiled monerosim (about 65 s, twice per run) | P3 | fixed 5dea3b9b |
+
 ### Found in the review of batches 1-3 (fixed in batch 4)
 
 Review of main @ f52384b8. IDs are the review's own.
