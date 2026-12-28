@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test_monitor_interrupt.sh - INT and TERM end run_sim.sh's live progress
+# test_monitor_interrupt.sh - INT, TERM and HUP end run_sim.sh's live progress
 # monitor within seconds, not at the end of its refresh sleep (up to
 # MONITOR_INTERVAL = 30 s), and the sleep does not outlive it.
 #
@@ -37,11 +37,11 @@ live_progress_monitor $standin "$T/shadow.log"
 echo "monitor returned"
 DRV
 
-for sig in INT TERM; do
+for sig in INT TERM HUP; do
     echo "== $sig during the refresh sleep"
     # A background job of a script starts with SIGINT ignored; reset it, as a
-    # foreground run_sim.sh has it. setsid: its own session.
-    python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp("setsid", ["setsid", "bash", sys.argv[1]])' \
+    # foreground run_sim.sh has it (HUP too, ignored under nohup). setsid: its own session.
+    python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGHUP, signal.SIG_DFL); os.execvp("setsid", ["setsid", "bash", sys.argv[1]])' \
         "$T/driver.sh" > "$T/out.$sig" 2>&1 &
     child=$!
     sleep 3                       # well inside the 30 s sleep
@@ -52,7 +52,7 @@ for sig in INT TERM; do
     took=$((SECONDS - t0))
     if kill -0 "$child" 2>/dev/null; then fail "$sig: still running after ${took}s"; kill "$child"; else pass "$sig: exited within ${took}s (limit 2)"; (( took <= 2 )) || fail "$sig took ${took}s"; fi
     wait "$child" 2>/dev/null; rc=$?
-    want=130; [[ $sig == TERM ]] && want=143
+    case $sig in INT) want=130 ;; TERM) want=143 ;; HUP) want=129 ;; esac
     [[ $rc -eq $want ]] && pass "$sig: exit status $rc" || fail "$sig: exit status $rc, want $want"
     grep -q "run_sim.sh stopped" "$T/out.$sig" && pass "$sig: on_signal ran (says how to resume)" || fail "$sig: no on_signal message"
     if [[ -n "$kids_before" ]]; then
