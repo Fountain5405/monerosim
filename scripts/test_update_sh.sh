@@ -133,7 +133,8 @@ PATH="$T/oldrust:$PATH" run_update --all --no-pull --rebuild
 check "exit 0" '[[ $rc -eq 0 ]]'
 check "monerosim built with ~/.cargo/bin/cargo" 'grep -qx "rustup-cargo build --release" "$STUB_LOG"'
 check "nothing built with the old one" '! grep -q "^cargo " "$STUB_LOG"'
-git -C "$ROOT" checkout -q -- Cargo.toml; rm -rf "${T:?}/home/.cargo"
+git -C "$ROOT" checkout -q -- Cargo.toml
+mv "$HOME/.cargo" "$T/cargo.used"      # the cases below have no rustup
 
 echo "== RUN-8(a): live runs block a rebuild's install, --force overrides"
 printf '#!/bin/bash\necho OLD-BINARY\n' > "$BIN/monerod-sim"
