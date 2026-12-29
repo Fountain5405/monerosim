@@ -343,6 +343,14 @@ A second independent review, 2026-12-28. No P1; nothing that worked before was b
 | S-6 | `RUNNING_SIMULATIONS.md` did not name exit 129 | P3 | fixed 146b014d |
 | S-7 | Found while testing: in a git worktree every `cargo build` recompiled monerosim (about 65 s, twice per run) | P3 | fixed 5dea3b9b |
 
+### Pre-release 1,000-node run (dc3e3baf)
+
+`test_configs/scale_ladder/1k_200u_800r.yaml`, 16 sim hours, 2026-12-28.
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| D-1 | The preflight disk estimate ignored transaction load and log level: 26.7 GB estimated, 180 GiB peak | P2 | fixed |
+
 ### Found in the review of batches 1-3 (fixed in batch 4)
 
 Review of main @ f52384b8. IDs are the review's own.

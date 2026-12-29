@@ -68,6 +68,12 @@ Do **not** use `tail -f` as it consumes unnecessary resources.
 
 `./run_sim.sh --preflight-only --config <file>` inspects the config and estimates disk use, then exits. It creates no run directory and starts no Shadow. The agent counts it prints come from `monerosim --summary`: miners are the agents that have `hashrate`, and the total is the number of entries in the `agents:` map. The generator must exist for that, so preflight builds it (a cargo no-op when current). `--preflight-only --no-build` skips the build and uses the binary as it is.
 
+The disk estimate comes from the config: how many transactions the users will
+make, the sim hours, each daemon's log level and `daemon_stdout`. The preflight
+prints the logs and chains separately. If a complete archived run has the same
+load and node counts, and its logs are not gzipped, its measured size is used
+instead. The line says which: `model` or `learned from previous run`.
+
 ### Binary provenance
 
 Each run writes `<run_dir>/binary_provenance.txt`, after generation. It lists the generator and Shadow with their versions, every executable named in the generated Shadow config (the daemon behind a `-quiet` wrapper, not the wrapper), the agents' `python3`, and the installed `monerod` and `monerod-sim`, each with its sha256, mtime and path, then the contents of each binary's `.provenance` file. A missing binary is a `WARNING:` line in the file and on stderr. With `--no-build`, a generator older than the newest tracked file under `src/` also gets a `WARNING:` line: that run generates with code that is not the checkout's.
@@ -221,7 +227,7 @@ Concurrent runs can share one pool. The live-runs check and the preflight reserv
 
 ### Preflight, monitor and growth
 
-The preflight estimates the run's disk use with logs counted at 1/8 of their raw size, learning the rates from the newest complete archived run whose logs are not gzipped. If the pool is too small, the runner exits 1 and prints the exact command to grow it, `sudo scripts/zfs_scratch.sh grow +<N>G --pool <POOL>`, where N is the shortfall plus 10% of the pool, rounded up. It does not ask "Continue anyway?"; `--zfs-scratch-ignore-space` overrides.
+The preflight estimates the run's disk use with logs counted at 1/8 of their raw size (chains in full), from the same model or matching archived run as above. If the pool is too small, the runner exits 1 and prints the exact command to grow it, `sudo scripts/zfs_scratch.sh grow +<N>G --pool <POOL>`, where N is the shortfall plus 10% of the pool, rounded up. It does not ask "Continue anyway?"; `--zfs-scratch-ignore-space` overrides.
 
 The live monitor shows a `Scratch:` line with free space, the fill rate over a rolling 30-minute window, and hours of headroom. When free space drops below the threshold, the runner tries to grow the pool by the larger of (remaining estimate minus free) and 10% of the pool, at most once per 10 minutes, in this order:
 

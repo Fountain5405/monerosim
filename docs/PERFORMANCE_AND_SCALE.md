@@ -453,6 +453,15 @@ detail for ~5× less disk. Budget roughly 130 GB (1k) / 180 GB (2k) /
 measured *peak* write rate, not the average — a full disk hangs Shadow
 silently rather than failing loudly.
 
+With relays at `monitor` (the shipped 1k config), the 1k rung needs more. The
+2026-12-28 run peaked at 180 GiB: 123 GiB of logs and 57 GiB of chains, the
+rest under 0.5 GiB. It made 19,233 transactions.
+
+The preflight estimates disk use from the config: transaction count, sim hours,
+log level of each daemon and whether console output is kept. It was fitted to
+five runs and comes out 1.2x to 1.5x above what they used. It learns from an
+archived run only if that run's config has the same load and node counts.
+
 That budget counts archived run directories, which keep 1% of the chains.
 During the run every daemon also holds its own LMDB, ~3.2 KB per transaction
 per node: roughly 60 / 215 / 385 GB in all at the 1k / 2k / 3k rungs' tx
