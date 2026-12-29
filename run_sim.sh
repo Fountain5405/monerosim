@@ -2294,6 +2294,20 @@ on_signal 129' HUP
 # ============================================================
 # Phase 5: Post-Simulation Archiving
 # ============================================================
+# Move a file or directory into a directory, completing what an interrupted
+# move left there. Between filesystems mv copies everything before it deletes
+# the source, so whichever side is incomplete, the source copied over the
+# destination makes that whole. A plain mv would refuse, at every --finish.
+move_into() {
+    local src="$1" dest
+    dest="$2/$(basename "$1")"
+    if [[ -d "$src" && -d "$dest" ]]; then
+        cp -aT "$src" "$dest" && rm -rf "${src:?}"
+    else
+        mv -T "$src" "$dest"
+    fi
+}
+
 archive_results() {
     log_step "Phase 5: Archiving Results"
 
@@ -2306,9 +2320,7 @@ archive_results() {
     if [[ "$DATA_DIR" != "$RUN_DIR/shadow.data" ]]; then
         if [[ -d "$DATA_DIR" ]]; then
             log_info "Moving $DATA_DIR into the run dir..."
-            # -T: fail on what an interrupted first try left there, instead of
-            # moving the data into it.
-            if mv -T "$DATA_DIR" "$RUN_DIR/shadow.data"; then
+            if move_into "$DATA_DIR" "$RUN_DIR"; then
                 rmdir "$(dirname "$DATA_DIR")" 2>/dev/null || true
                 DATA_DIR="$RUN_DIR/shadow.data"
                 # Keep the breadcrumb tracking where the data currently lives.
@@ -2434,7 +2446,7 @@ archive_shared_leftovers() {
         [[ -e "$entry" ]] || continue
         name=$(basename "$entry")
         [[ "$skip" == *" $name "* ]] && continue
-        if ! { mkdir -p "$dest" && mv "$entry" "$dest/"; }; then
+        if ! { mkdir -p "$dest" && move_into "$entry" "$dest"; }; then
             log_err "Could not archive $entry into $dest/"
             failed=$((failed + 1))
             continue
@@ -2838,7 +2850,7 @@ archive_transaction_registry() {
     local wallet_count=0 ringdb_count=0
     for d in "$SHARED_DIR"/*_wallet; do
         [[ -d "$d" ]] || continue
-        if ! { mkdir -p "$wallets_dir" && mv "$d" "$wallets_dir/"; }; then
+        if ! { mkdir -p "$wallets_dir" && move_into "$d" "$wallets_dir"; }; then
             log_err "Could not archive $d into $wallets_dir/"
             failed=$((failed + 1))
             continue
@@ -2847,7 +2859,7 @@ archive_transaction_registry() {
     done
     for d in "$SHARED_DIR"/*_ringdb; do
         [[ -d "$d" ]] || continue
-        if ! { mkdir -p "$ringdbs_dir" && mv "$d" "$ringdbs_dir/"; }; then
+        if ! { mkdir -p "$ringdbs_dir" && move_into "$d" "$ringdbs_dir"; }; then
             log_err "Could not archive $d into $ringdbs_dir/"
             failed=$((failed + 1))
             continue

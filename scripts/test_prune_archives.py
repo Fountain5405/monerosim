@@ -38,6 +38,15 @@ def test_dead_owner_is_pruned_normally(tmp_path):
     assert "WOULD DELETE" in r.stdout and "LIVE" not in r.stderr
 
 
+def test_run_whose_archive_failed_is_skipped(tmp_path):
+    a = _archive(tmp_path, owner=2**31 - 1)
+    (a / ".shadow_pid").write_text(f"{2**31 - 2} 1\n")     # run_sim.sh removes it once the run is archived
+    r = _run(["--dry-run", str(a)])
+    assert r.returncode != 0 and "--finish" in r.stderr and "WOULD DELETE" not in r.stdout
+    r = _run(["--dry-run", "--force", str(a)])
+    assert "WOULD DELETE" in r.stdout
+
+
 # Eclipse runs: every node's peer-list dump is the measurement, and the configs
 # carry no simulation-monitor, so there is never a summary.txt. Prune must
 # compress them instead of deleting, without asking for --force.

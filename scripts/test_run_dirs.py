@@ -1,5 +1,6 @@
 """Tests for scripts/run_dirs.py (run-directory resolution and state)."""
 import os
+import subprocess
 from datetime import datetime
 from pathlib import Path
 
@@ -275,3 +276,17 @@ def test_run_state_malformed_start_token_is_existence_only(tmp_path, proc):
     d = _mk_run(tmp_path, "20260904_120000_a", owner=4242)
     (d / ".owner_pid").write_text("4242 bogus\n")
     assert run_state(d, proc) == "live"
+
+
+def test_state_is_incomplete_while_a_dead_shadow_pid_is_there(tmp_path):
+    """run_sim.sh removes .shadow_pid once the run is archived. summary.txt is
+    written before that, so a failed or interrupted archive has both."""
+    proc = tmp_path / "proc"
+    proc.mkdir()
+    d = _mk_run(tmp_path, "20260904_120000_a", owner=99999999, complete=True)
+    (d / ".shadow_pid").write_text("99999998 1\n")
+    assert run_state(d, proc) == "incomplete"
+    lib = Path(__file__).resolve().parent / "run_dir_lib.sh"
+    out = subprocess.run(["bash", "-c", 'source "$1"; run_dir_state "$2"', "_", str(lib), str(d)],
+                         capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "incomplete"

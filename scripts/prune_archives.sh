@@ -160,6 +160,11 @@ prune_one() {
         return
     fi
 
+    if [[ -e "$archive/.shadow_pid" && "$FORCE" == "false" ]]; then
+        echo "Skipping $archive: not archived yet, ./run_sim.sh --finish $archive does that (use --force to prune anyway)" >&2
+        return 1
+    fi
+
     local summary="$archive/summary.txt"
     if [[ ! -f "$summary" ]] && [[ "$FORCE" == "false" ]]; then
         echo "Skipping $archive: no summary.txt (use --force to prune anyway)" >&2

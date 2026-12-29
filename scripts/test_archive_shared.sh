@@ -14,6 +14,7 @@ fails=0
 
 extract() { awk -v fn="^$1\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$RUN_SIM"; }
 eval "$(extract archive_results)"
+eval "$(extract move_into)"
 eval "$(extract archive_transaction_registry)"
 if grep -q '^archive_shared_leftovers()' "$RUN_SIM"; then eval "$(extract archive_shared_leftovers)"; fi
 if grep -q '^compress_probe_dumps()' "$RUN_SIM"; then eval "$(extract compress_probe_dumps)"; else compress_probe_dumps(){ :; }; fi

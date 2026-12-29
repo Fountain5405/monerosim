@@ -85,9 +85,9 @@ A run's directory, `archived_runs/<run_id>/`, is in one of four states. `scripts
 | State | Meaning |
 |-------|---------|
 | `live` | Its `run_sim.sh` or its Shadow is still running. |
-| `complete` | `summary.txt` exists. |
+| `complete` | It is archived: `summary.txt` exists, `.shadow_pid` does not. |
 | `failed` | It failed before Shadow started (the build, generation or a binary check). `.failed_before_launch` holds the reason. Nothing ran, and the run left no `/tmp/monerosim-<runid>/` directory. The run directory is kept for `build.log` and `monerosim.log`; delete it. |
-| `incomplete` | None of these: for example a run that was killed. |
+| `incomplete` | None of these: for example a run that was killed, or whose archiving failed. |
 
 `run_sim.sh` writes `.owner_pid` (its own pid) and, at launch, `.shadow_pid` (Shadow's pid), each as `<pid> <start time>`, so a reused pid is not mistaken for the run. A run is live while either process lives. `.shadow_pid` is removed once the run is archived, before any of its raw data is deleted: as long as it is there, `--finish` can archive the run. Run `scripts/check_sim.sh <run_dir>` to see Shadow's status in every launch shape.
 

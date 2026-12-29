@@ -422,6 +422,8 @@ def test_estimate_disk_mb_learns_only_from_complete_runs(tmp_path):
     # the learner must skip it and use the older complete run instead.
     _archive(tmp_path, "20260904_120000_complete", host_kb=2048)   # 2 MB over 2h -> 1 MB/h
     _archive(tmp_path, "20260904_130000_live", complete=False, host_kb=1)
+    # So must one whose archive failed: it has a summary.txt, and still its .shadow_pid.
+    (_archive(tmp_path, "20260904_140000_archive_failed", host_kb=1) / ".shadow_pid").write_text("1 1\n")
     est_mb, rates, source = estimate_disk_mb(str(tmp_path), 1, 0, 0, 1, 10.0)
     assert source == "learned from previous run"
     assert rates["miner"] == pytest.approx(1.0, rel=0.05)

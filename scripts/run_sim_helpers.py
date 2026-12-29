@@ -627,8 +627,9 @@ def estimate_disk_mb(archive_dir: str, num_miners: int, num_users: int,
         daemon_logs_dir = os.path.join(run_path, 'daemon_logs')
         blockchain_dir = os.path.join(run_path, 'blockchain')
         cfg_path = os.path.join(run_path, 'input_config.yaml')
-        if not os.path.isfile(os.path.join(run_path, 'summary.txt')):
-            continue  # live or crashed run: partial footprint would skew the rate
+        if (not os.path.isfile(os.path.join(run_path, 'summary.txt'))
+                or os.path.exists(os.path.join(run_path, '.shadow_pid'))):
+            continue  # live, crashed or not (fully) archived: a partial footprint would skew the rate
         if not os.path.isdir(hosts_dir) or not os.path.isfile(cfg_path):
             continue
         try:

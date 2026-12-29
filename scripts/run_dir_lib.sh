@@ -13,7 +13,8 @@
 # start-time token is present, still has that start time),
 # failed (.failed_before_launch present: the build, generation or a binary
 # check failed before Shadow started; nothing ran, the dir can be deleted),
-# complete (summary.txt present), incomplete (none of these).
+# complete (summary.txt present and .shadow_pid gone: run_sim.sh removes it
+# once the run is archived), incomplete (none of these).
 # Both pid files hold "<pid> <starttime>". A run whose run_sim.sh died while
 # its Shadow runs on is live; `./run_sim.sh --finish <run_dir>` archives it.
 
@@ -118,7 +119,7 @@ run_dir_state() {
         echo live
     elif [[ -f "$1/.failed_before_launch" ]]; then
         echo failed
-    elif [[ -f "$1/summary.txt" ]]; then
+    elif [[ -f "$1/summary.txt" && ! -e "$1/.shadow_pid" ]]; then
         echo complete
     else
         echo incomplete

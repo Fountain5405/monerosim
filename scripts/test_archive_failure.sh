@@ -17,7 +17,7 @@ trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "${T:?}"' EXIT
 fails=0
 
 extract() { awk -v fn="^$1\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$RUN_SIM"; }
-for fn in archive_results archive_blockchain_snapshots copy_blockchain_snapshot archive_daemon_logs \
+for fn in move_into archive_results archive_blockchain_snapshots copy_blockchain_snapshot archive_daemon_logs \
           archive_transaction_registry compress_probe_dumps archive_shared_leftovers; do
     body=$(extract "$fn")
     [[ -n "$body" ]] || { echo "FAIL cannot extract $fn from $RUN_SIM (pattern stopped matching)"; exit 1; }
@@ -74,14 +74,31 @@ chmod -R u+rwx "$T"
 got=$(find "$ARCHIVE_DIR" -type f ! -name shadow_agents.yaml | wc -l)
 [[ $got -eq 0 ]] && pass "archive holds no files" || fail "archive unexpectedly holds $got files"
 
-echo "== (a2) --data-dir: an earlier, interrupted move left part of shadow.data in the run dir"
+echo "== (a2) moves that were cut short between two filesystems: a second try completes them"
+# mv copies everything before it deletes the source, so either side can be the
+# partial one: "a" is half copied, "b" is already gone from the source.
+half() { mkdir -p "$1" "$2"; echo whole > "$1/a"; echo ha > "$2/a"; echo whole > "$2/b"; }
 setup
-DATA_DIR="$T/scratch/x/shadow.data"; mkdir -p "$DATA_DIR" "$RUN_DIR/shadow.data"; echo whole > "$DATA_DIR/a"; echo ha > "$RUN_DIR/shadow.data/a"
+DATA_DIR="$T/scratch/x/shadow.data"; half "$DATA_DIR" "$RUN_DIR/shadow.data"
+half "$SHARED_DIR/a_wallet" "$ARCHIVE_DIR/wallets/a_wallet"; half "$SHARED_DIR/a_ringdb" "$ARCHIVE_DIR/ringdbs/a_ringdb"
+half "$SHARED_DIR/raw_probe" "$ARCHIVE_DIR/shared/raw_probe"
+src=("$DATA_DIR" "$SHARED_DIR/a_wallet" "$SHARED_DIR/a_ringdb" "$SHARED_DIR/raw_probe")
+dst=("$RUN_DIR/shadow.data" "$ARCHIVE_DIR/wallets/a_wallet" "$ARCHIVE_DIR/ringdbs/a_ringdb" "$ARCHIVE_DIR/shared/raw_probe")
 archive_results >/dev/null 2>&1
-[[ "${ARCHIVE_FAILED:-false}" == true ]] && pass "counts as a failed step" || fail "not counted as a failed step"
-[[ ! -e "$RUN_DIR/shadow.data/shadow.data" ]] && pass "not moved into the partial copy" || fail "moved into the partial copy"
-[[ "$(cat "$DATA_DIR/a" 2>/dev/null)" == whole ]] && pass "source untouched" || fail "source gone"
-[[ ! -e "$T/cleanup_ran" ]] && pass "nothing deleted" || fail "clean-up ran"
+[[ "${ARCHIVE_FAILED:-false}" == false ]] && pass "no failed step" || fail "failed: $(grep -o 'ARCHIVING FAILED.*' <<<"$OUT")"
+for i in 0 1 2 3; do
+    n=${dst[i]##*/}
+    [[ "$(cat "${dst[i]}/a" "${dst[i]}/b" 2>/dev/null)" == whole$'\n'whole ]] && pass "$n: complete" || fail "$n: not complete"
+    [[ ! -e "${dst[i]}/$n" ]] && pass "$n: no copy inside the copy" || fail "$n: nested"
+    [[ ! -e "${src[i]}" ]] && pass "$n: source gone" || fail "$n: source still there"
+done
+
+setup; half "$SHARED_DIR/a_wallet" "$ARCHIVE_DIR/wallets/a_wallet"; chmod 500 "$ARCHIVE_DIR/wallets/a_wallet"; chmod 400 "$ARCHIVE_DIR/wallets/a_wallet/a"
+archive_results >/dev/null 2>&1
+[[ "${ARCHIVE_FAILED:-false}" == true ]] && pass "completing copy fails: a failed step" || fail "completing copy fails: not a failed step"
+# archive_shared_leftovers, a later step, takes what is still in shared/.
+[[ "$(cat "$ARCHIVE_DIR/shared/a_wallet/a" 2>/dev/null)" == whole ]] && pass "completing copy fails: the source is not lost" || fail "completing copy fails: source lost"
+[[ ! -e "$T/cleanup_ran" ]] && pass "completing copy fails: nothing deleted" || fail "completing copy fails: clean-up ran"
 
 echo "== (b) writable archive destination"
 setup

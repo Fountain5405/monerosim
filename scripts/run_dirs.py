@@ -18,8 +18,10 @@ A run's state comes from the breadcrumbs run_sim.sh leaves:
                     whose run_sim.sh died while Shadow runs on stays live
     .failed_before_launch -> "failed" when no pid is live: the build, generation
                     or a binary check failed before Shadow started; nothing ran
-    summary.txt  -> "complete" (run_sim.sh writes it last)
-    none of these -> "incomplete" (crashed, killed, or --no-archive)
+    summary.txt  -> "complete", unless .shadow_pid is still there: run_sim.sh
+                    removes that once the run is archived
+    none of these -> "incomplete" (crashed, killed, --no-archive, or an
+                    archive that failed or was cut short)
 
 scripts/run_dir_lib.sh is the bash twin of this module; keep them in sync.
 """
@@ -135,7 +137,7 @@ def run_state(run_dir: Path, proc_root: Path = Path("/proc")) -> str:
         return STATE_LIVE
     if (run_dir / FAILED_MARKER).is_file():
         return STATE_FAILED
-    if (run_dir / COMPLETE_MARKER).is_file():
+    if (run_dir / COMPLETE_MARKER).is_file() and not (run_dir / SHADOW_PID_FILE).exists():
         return STATE_COMPLETE
     return STATE_INCOMPLETE
 
