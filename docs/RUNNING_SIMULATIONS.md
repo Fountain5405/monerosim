@@ -36,7 +36,7 @@ The `--output` flag defaults to `shadow_output` if omitted.
 | `--config <path>` | Path to YAML configuration file (required) |
 | `--output <path>` | Output directory (default: `shadow_output`) |
 | `--daemon-stdout keep\|discard` | Keep or discard the daemons' console output. Overrides `general.daemon_stdout`. |
-| `--daemon-data-dir <dir>` | Put the daemons' data dirs at `<dir>/monero-<id>`. Overrides `general.daemon_data_dir` and `$MONEROSIM_DAEMON_DATA_DIR`. `run_sim.sh --ramdisk` passes its mount here. |
+| `--daemon-data-dir <dir>` | Put the daemons' data dirs at `<dir>/monero-<id>`. Overrides `general.daemon_data_dir` and `$MONEROSIM_DAEMON_DATA_DIR`. `run_sim.sh --ramdisk` passes its folder here. |
 | `--summary` | Load and validate the config, print one line of counts (agents, miners, users, relays, fallback seed hosts, parallelism, `stop_time`) and exit. Writes nothing. Overrides are not applied. |
 
 `run_sim.sh --daemon-stdout` and `--ramdisk` reach the generator as these flags. The config file is not rewritten, so the archived `input_config.yaml` is your file, and `source_state.txt` records the flags as `generator_args:`.
@@ -113,7 +113,13 @@ The archive menus in `start_here.sh` (analysis, prune, delete) read the archive 
 
 ### `--ramdisk`
 
-The tmpfs mount holds the daemons' data until the run is archived. A detached watchdog unmounts it once Shadow and the run's owner (`run_sim.sh`, or a later `--finish`) are both gone, unless the run is marked `.keep` (`--no-clean`, or a failed archive) or `.shadow_pid` is still in the run dir, which means the run was never archived. In those cases the mount stays, and `--finish` unmounts it after archiving. With `--no-clean`, `run_sim.sh` prints the `umount` command. `run_env.sh` records the mount as `MONEROSIM_RAMDISK_PATH`. Later launches leave such a mount alone and warn about it with the command to run (`--finish`, or `umount`); they unmount only an empty ramdisk or one whose run was archived. `run_sim.sh` records the owning run in `.monerosim_run` at the ramdisk root.
+`--ramdisk` keeps the daemons' data (chains and logs) in RAM until the run is archived. It uses a private folder, `/dev/shm/monerosim_ramdisk_<pid>.<random>`. `/dev/shm` is a RAM-backed folder that every Linux user can write to, so this needs no sudo.
+
+Before launch, `run_sim.sh` compares the preflight disk estimate with the free space in `/dev/shm` (a tenth is kept free) and with the available RAM (at most 70 %), and refuses to start if the run does not fit. `--ramdisk SIZE` uses SIZE instead of the estimate. **SIZE is not a limit**: nothing stops a run from using more, and other users and Shadow itself share `/dev/shm`. The `disk` alert below also watches it. Two `--ramdisk` runs started together each see the same free space. In a container `/dev/shm` is often 64 MB; `docker run --shm-size=...` sets it.
+
+A detached watchdog deletes the folder once Shadow and the run's owner (`run_sim.sh`, or a later `--finish`) are both gone, unless the run is marked `.keep` (`--no-clean`, or a failed archive) or `.shadow_pid` is still in the run dir, which means the run was never archived. In those cases the folder stays, and `--finish` deletes it after archiving. With `--no-clean`, `run_sim.sh` prints the command that deletes it. `run_env.sh` records the folder as `MONEROSIM_RAMDISK_PATH`. Later launches leave such a folder alone and warn about it with the command to run; they delete only an empty ramdisk or one whose run was archived. `run_sim.sh` records the owning run in `.monerosim_run` in the folder.
+
+A reboot empties `/dev/shm`. So does systemd when a user has fully logged out (`RemoveIPC=yes` in `logind.conf`, the default). A run started from a login shell keeps that login session open, also with `nohup` or after you disconnect, so its data stays. A run started outside its user's own login sessions, for example with `sudo -u`, does not have that protection.
 
 ### Alerts while a run is going
 
@@ -123,7 +129,7 @@ A sampler runs every 30 s, with or without the live monitor. It writes `<run_dir
 |-------|-----------|
 | `warn`, `critical` | Memory pressure. |
 | `stalled` | The simulated clock has shown the same second for 15 wall minutes (`MONEROSIM_STALL_MINUTES`). Not judged before the first progress line, or once sim time reaches `stop_time` (teardown can take many minutes). Runs with `progress: false` print no progress lines, so they are never judged. |
-| `disk` | Free space is under the floor on the filesystem of the data dir, or of the tmp root (`/tmp`, or the scratch pool). The floor is the larger of 2% of the filesystem and 20 GB (`MONEROSIM_DISK_ALERT_GB`), capped at 25% of the filesystem so a small tmpfs does not alarm from the first sample. A full disk hangs Shadow silently. |
+| `disk` | Free space is under the floor on the filesystem of the data dir, of the tmp root (`/tmp`, or the scratch pool), or of the ramdisk. The floor is the larger of 2% of the filesystem and 20 GB (`MONEROSIM_DISK_ALERT_GB`), capped at 25% of the filesystem so a small tmpfs does not alarm from the first sample. A full disk hangs Shadow silently. |
 
 `memory_status` has one `<level>|<message>` line for each active condition, most severe first, or `ok|` when there is none. A reader that wants one status takes line 1. `memory_alerts.log` gets a line when a condition starts or changes level, a repeat every 30 minutes while it lasts, and a `<LEVEL> CLEARED` line when it ends. A sampler that cannot run writes one `SAMPLER:` line, so a failed sampler does not look like a healthy run. `scripts/check_sim.sh` prints every active condition and the last three alerts.
 

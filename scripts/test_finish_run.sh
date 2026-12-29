@@ -155,32 +155,34 @@ refuses "missing daemon data dir" 1 "daemon data dir .* is missing" --finish "$R
 check "no summary.txt" [ ! -e "$RUN/summary.txt" ]
 check ".shadow_pid kept (the run is still unfinished)" [ -f "$RUN/.shadow_pid" ]
 
-echo "== --ramdisk run whose ramdisk is no longer mounted: refuses"
-# Stub mountpoint and sudo first in PATH: no mount, no sudo.
-mkdir -p "$T/bin" "$T/ram"
-printf '#!/bin/bash\n[[ -e "${@: -1}/.mounted" ]]\n' > "$T/bin/mountpoint"
-printf '#!/bin/bash\necho "$* (daemon_logs: $(ls "%s" 2>/dev/null | wc -l))" >> "%s/sudo.calls"\n' "$T/archive/20260101_000400_ram/daemon_logs" "$T" > "$T/bin/sudo"
-chmod +x "$T/bin/mountpoint" "$T/bin/sudo"
+echo "== --ramdisk run whose ramdisk is gone (a reboot empties it): refuses"
+# A stub sudo first in PATH: --finish must not need it.
+RAM="$T/monerosim_ramdisk_1.abc"
+mkdir -p "$T/bin"
+printf '#!/bin/bash\necho "$*" >> "%s/sudo.calls"\n' "$T" > "$T/bin/sudo"
+chmod +x "$T/bin/sudo"
 mk_run 20260101_000400_ram
 standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"
 kill "$STANDIN"; wait "$STANDIN" 2>/dev/null; STANDIN=""
 printf 'Finished simulation\n** Shadow completed successfully\n' > "$RUN/shadow_run.log"
-mv "$NS/monero-miner-001" "$T/ram/"
-sed -i "s|^MONEROSIM_DAEMON_DATA_DIR=.*|MONEROSIM_DAEMON_DATA_DIR=\"$T/ram\"|" "$RUN/shadow_output/run_env.sh"
-echo "MONEROSIM_RAMDISK_PATH=\"$T/ram\"" >> "$RUN/shadow_output/run_env.sh"
-sed -i "s|$NS/monero-miner-001|$T/ram/monero-miner-001|" "$RUN/shadow_output/shadow_agents.yaml" "$RUN/shadow_agents.yaml"
+mv "$NS/monero-miner-001" "$T/held"
+sed -i "s|^MONEROSIM_DAEMON_DATA_DIR=.*|MONEROSIM_DAEMON_DATA_DIR=\"$RAM\"|" "$RUN/shadow_output/run_env.sh"
+echo "MONEROSIM_RAMDISK_PATH=\"$RAM\"" >> "$RUN/shadow_output/run_env.sh"
+sed -i "s|$NS/monero-miner-001|$RAM/monero-miner-001|" "$RUN/shadow_output/shadow_agents.yaml" "$RUN/shadow_agents.yaml"
 OLDPATH=$PATH; PATH="$T/bin:$PATH"
-refuses "ramdisk not mounted" 1 "ramdisk .* is not mounted" --finish "$RUN"
+refuses "ramdisk gone" 1 "ramdisk .* is gone" --finish "$RUN"
+mkdir "$RAM"
+refuses "ramdisk there but empty" 1 "ramdisk .* is gone" --finish "$RUN"
 check "no summary.txt" [ ! -e "$RUN/summary.txt" ]
 
-echo "== --ramdisk run, ramdisk still mounted: archives, then unmounts"
-touch "$T/ram/.mounted"
+echo "== --ramdisk run, ramdisk still there: archives, then deletes it"
+mv "$T/held" "$RAM/monero-miner-001"
 out=$(timeout 120 bash "$RUN_SIM" --finish "$RUN" 2>&1); rc=$?
 PATH=$OLDPATH
 check "exits 0 (rc=$rc)" [ "$rc" -eq 0 ]
 check "daemon log archived" [ -n "$(find "$RUN/daemon_logs" -name 'bitmonero.log*' 2>/dev/null)" ]
-check "unmounted the ramdisk" grep -q "umount -l $T/ram " "$T/sudo.calls"
-check "only after the daemon logs were archived" grep -q "daemon_logs: [1-9]" "$T/sudo.calls"
+check "deleted the ramdisk" [ ! -e "$RAM" ]
+check "without sudo" [ ! -e "$T/sudo.calls" ]
 check "namespace removed" [ ! -e "$NS" ]
 [[ $fails -eq 0 ]] || tail -15 <<<"$out"
 

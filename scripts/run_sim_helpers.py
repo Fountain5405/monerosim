@@ -57,7 +57,7 @@ def _config_yaml():
 
 
 # ============================================================
-# Helpers: ramdisk math
+# Helpers: summary criteria
 # ============================================================
 
 NA_VALUES = ("n/a", "na", "not_applicable")
@@ -106,19 +106,6 @@ CRITERIA_LABELS = {
     # current monitor never emits this key.
     "blocks_propagated": "Blocks propagated",
 }
-
-def cmd_estimate_ramdisk_mb(args: argparse.Namespace) -> int:
-    """Estimate ramdisk size (MB) needed for monerod LMDBs over the sim duration.
-
-    Per-host: 100 MB base + 10 MB per simulated hour. Min 2 GB total.
-    Replaces the heredoc in `estimate_ramdisk_mb()` of run_sim.sh.
-    """
-    total = args.total_monerods
-    hours = args.sim_hours
-    per_host = 100 + (10 * hours)
-    est = max(2048, total * per_host)
-    print(int(est))
-    return 0
 
 
 # ============================================================
@@ -2035,18 +2022,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = p.add_subparsers(dest='cmd', required=True, metavar='<subcommand>')
 
-    # estimate-ramdisk-mb
-    p_ram = sub.add_parser(
-        'estimate-ramdisk-mb',
-        help='Print MB needed for monerod LMDB ramdisk (max(2048, total*per_host)).',
-    )
-    p_ram.add_argument('--total-monerods', type=int, required=True)
-    # Accept float because run_sim.sh passes Python true-division output
-    # (e.g. "6.0" from `21600 / 3600`); the original heredoc used it as a
-    # plain numeric in `per_host = 100 + (10 * hours)` and `total * per_host`.
-    p_ram.add_argument('--sim-hours', type=float, required=True)
-    p_ram.set_defaults(func=cmd_estimate_ramdisk_mb)
-
     # general-key
     p_gk = sub.add_parser(
         'general-key',
@@ -2091,7 +2066,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_disk.add_argument('--num-users', type=int, required=True)
     p_disk.add_argument('--num-relays', type=int, required=True)
     p_disk.add_argument('--num-hosts', type=int, required=True)
-    # See estimate-ramdisk-mb: sim-hours can be a float ("6.0").
+    # A float: run_sim.sh passes Python true-division output ("6.0").
     p_disk.add_argument('--sim-hours', type=float, required=True)
     p_disk.add_argument('--scratch', action='store_true',
                         help='Size for the compressed scratch pool (logs at 1/8).')

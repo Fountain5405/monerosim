@@ -35,8 +35,7 @@ extract() { awk -v fn="^$1\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$
     echo 'set -euo pipefail'
     echo "source '$SCRIPT_DIR/run_dir_lib.sh'"
     echo 'YELLOW=""; NC=""; log_warn(){ echo "WARN: $*"; }'
-    echo 'sudo(){ :; }   # never reached: RAMDISK_PATH is a plain directory'
-    for fn in install_signal_traps on_signal shadow_is_running wait_for_shadow cleanup_ramdisk_pre_shadow; do
+    for fn in install_signal_traps on_signal shadow_is_running wait_for_shadow remove_ramdisk cleanup_ramdisk_pre_shadow; do
         body=$(extract "$fn")
         [[ -n "$body" ]] || { echo "FAIL cannot extract $fn from $RUN_SIM" >&2; exit 1; }
         echo "$body"
@@ -47,7 +46,7 @@ extract() { awk -v fn="^$1\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$
     cat <<DRIVER
 D="\$1"; MODE="\$2"
 RUN_DIR="\$D"; SHADOW_LOG="\$D/shadow_run.log"
-RAMDISK_MOUNTED=true; RAMDISK_PATH="\$D/ramdisk"; mkdir -p "\$RAMDISK_PATH"
+RAMDISK_CREATED=true; RAMDISK_PATH="\$D/monerosim_ramdisk_1.abc"; mkdir -p "\$RAMDISK_PATH/monero-a"
 trap 'echo exit-trap-ran > "\$D/exit_trap"' EXIT      # replaced just below when the ramdisk trap is EXIT
 cleanup_ramdisk_pre_shadow_real=\$(declare -f cleanup_ramdisk_pre_shadow)
 eval "\${cleanup_ramdisk_pre_shadow_real/cleanup_ramdisk_pre_shadow/_cleanup}"
@@ -64,7 +63,7 @@ setsid \$3 > /dev/null 2>&1 &
 SHADOW_PID=\$!
 SHADOW_START=\$(proc_starttime "\$SHADOW_PID")
 echo "\$SHADOW_PID" > "\$D/standin_pid"
-RAMDISK_MOUNTED=false       # the watchdog owns the ramdisk from here on
+RAMDISK_CREATED=false       # the watchdog owns the ramdisk from here on
 echo ready > "\$D/ready"
 wait_for_shadow
 echo "after-shadow exit=\$SHADOW_EXIT" > "\$D/after_shadow"
@@ -101,12 +100,12 @@ for sig in TERM INT HUP; do
     kill "$standin" 2>/dev/null
 done
 
-echo "== TERM before launch (ramdisk mounted)"
+echo "== TERM before launch (with a ramdisk)"
 run_case prelaunch prelaunch TERM "sleep 600"
 check "driver exited 143 (rc=$rc)" [ "$rc" = 143 ]
 check "nothing ran after the cleanup" [ ! -e "$D/launched_after_signal" ]
 check "the ramdisk cleanup ran once" [ "$(wc -l < "$D/cleanup_calls" 2>/dev/null)" = 1 ]
-check "the ramdisk mountpoint was removed" [ ! -d "$D/ramdisk" ]
+check "the ramdisk was deleted" [ ! -d "$D/monerosim_ramdisk_1.abc" ]
 
 # pty.py DRIVER_ARGS...: run "bash ARGS" with a new pseudo-terminal as its
 # controlling terminal, wait for D/ready, close the terminal, print the status.
@@ -149,11 +148,11 @@ check "the code after Shadow did not run" [ ! -e "$D/after_shadow" ]
 check "the stand-in Shadow is still alive" kill -0 "$standin"
 kill "$standin" 2>/dev/null
 
-echo "== the terminal closes before launch (ramdisk mounted)"
+echo "== the terminal closes before launch (with a ramdisk)"
 close_case closed_prelaunch prelaunch "sleep 600"
 check "driver exited 129 (rc=$rc)" [ "$rc" = 129 ]
 check "nothing ran after the cleanup" [ ! -e "$D/launched_after_signal" ]
-check "the ramdisk mountpoint was removed" [ ! -d "$D/ramdisk" ]
+check "the ramdisk was deleted" [ ! -d "$D/monerosim_ramdisk_1.abc" ]
 
 echo "== no signal: Shadow's exit status reaches the code after it"
 printf '#!/bin/bash\nsleep 1\nexit 7\n' > "$T/exit7.sh"; chmod +x "$T/exit7.sh"
@@ -202,10 +201,10 @@ for fn in proc_starttime proc_starttime_into; do
     eval "\$fn() { send_once; _real_\$fn \"\\\$@\"; }"
 done
 # The hand-over to the watchdog, as start_ramdisk_watchdog does it.
-start_ramdisk_watchdog() { echo "\$1 \$2" > "$D/watchdog"; RAMDISK_MOUNTED=false; }
-RAMDISK_PATH="$D/ramdisk"; RAMDISK_MOUNTED=true; RUN_NAME=x; NO_ARCHIVE=false; NO_CLEAN=false
+start_ramdisk_watchdog() { echo "\$1 \$2" > "$D/watchdog"; RAMDISK_CREATED=false; }
+RAMDISK_PATH="$D/ramdisk"; RAMDISK_CREATED=true; RUN_NAME=x; NO_ARCHIVE=false; NO_CLEAN=false
 RUN_ANALYZE=false; BLOCKCHAIN_ARCHIVE_PCT=10; STOP_TIME_SECS=60
-trap 'echo "\$RAMDISK_MOUNTED" > "$D/mounted_at_exit"' EXIT
+trap 'echo "\$RAMDISK_CREATED" > "$D/mounted_at_exit"' EXIT
 RUN_DIR="$D/run"; RUN_TMP_DIR="$D/ns"; ARCHIVE_DIR="$D/run"; SHADOW_OUTPUT="$D/out"; DATA_DIR="$D/data"
 SHADOW_BIN="$D/shadow"; SCRIPT_DIR="$SCRIPT_DIR/.."; export MONEROSIM_SHADOW_CPU_PINNING=0
 : > "$D/out/shadow_agents.yaml"

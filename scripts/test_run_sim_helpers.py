@@ -76,21 +76,6 @@ def test_hms_to_seconds(capsys):
 
 
 # ---------------------------------------------------------------------------
-# estimate-ramdisk-mb: max(2048, total * (100 + 10*hours))
-# ---------------------------------------------------------------------------
-def test_estimate_ramdisk_mb_floor(capsys):
-    _, out = _run(capsys, ["estimate-ramdisk-mb", "--total-monerods", "10", "--sim-hours", "6.0"])
-    # 10 * (100 + 60) = 1600 -> below 2048 floor.
-    assert out.strip() == "2048"
-
-
-def test_estimate_ramdisk_mb_scales_above_floor(capsys):
-    _, out = _run(capsys, ["estimate-ramdisk-mb", "--total-monerods", "100", "--sim-hours", "6.0"])
-    # 100 * (100 + 60) = 16000.
-    assert out.strip() == "16000"
-
-
-# ---------------------------------------------------------------------------
 # chain-growth-stats: "max X mean Y median Z min W" with unit formatting.
 # ---------------------------------------------------------------------------
 def test_chain_growth_stats(capsys):
