@@ -174,11 +174,13 @@ newcase keeper
 exec 9> "$CASE/lock"; flock -x 9      # run_sim.sh starts it with the CPU-plan lock on fd 9
 start_ramdisk_keeper; KP=$!; PIDS+=("$KP")
 exec 9>&-
-for ((i = 0; i < 50; i++)); do [[ "$(ps -o args= -p "$KP")" == *monerosim_ramdisk_keeper* ]] && break; sleep 0.1; done     # until setsid and bash have started
+# From /proc: ps cuts its lines at 80 columns when it cannot tell the width (under pytest).
+cmdline() { tr '\0' ' ' < "/proc/$KP/cmdline" 2>/dev/null; }
+for ((i = 0; i < 50; i++)); do [[ "$(cmdline)" == *monerosim_ramdisk_keeper* ]] && break; sleep 0.1; done     # until setsid and bash have started
 check "does not keep the launch lock" flock -w 3 -x "$CASE/lock" true
 check "a session of its own: Ctrl-C and a closed terminal do not reach it" [ "$(ps -o sid= -p "$KP" | tr -d ' ')" = "$KP" ]
 check "still part of the login session (same cgroup)" [ "$(cat "/proc/$KP/cgroup")" = "$(cat "/proc/$$/cgroup")" ]
-check "can be recognised in ps" bash -c 'grep -q "monerosim_ramdisk_keeper $2" <<<"$(ps -o args= -p "$1")"' _ "$KP" "$RAMDISK_PATH"
+[[ "$(cmdline)" == *"monerosim_ramdisk_keeper $RAMDISK_PATH"* ]] && pass "its command line names it and the ramdisk" || fail "command line: $(cmdline)"
 rm -rf "${RUN_DIR:?}"; rm -rf "${RUN_TMP_DIR:?}"; sleep 6     # longer than its poll
 check "run dir and namespace gone: still there" kill -0 "$KP"
 check "run dir and namespace gone: deleted nothing" kept

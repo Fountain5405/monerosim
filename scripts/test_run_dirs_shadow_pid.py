@@ -52,8 +52,10 @@ def test_shadow_pid_reused_by_another_process_is_not_live(tmp_path, proc):
     assert live_pid(d, proc) is None
 
 
-def test_both_gone_falls_back_to_summary(tmp_path, proc):
+def test_both_gone_with_summary_is_complete_once_shadow_pid_is_removed(tmp_path, proc):
     d = _run(tmp_path, "20260101_000000_a", owner="600 4000", shadow="700 5000", complete=True)
+    assert run_state(d, proc) == "incomplete"     # the archive failed or was cut short
+    (d / ".shadow_pid").unlink()                    # run_sim.sh: the run is archived
     assert run_state(d, proc) == "complete"
 
 
