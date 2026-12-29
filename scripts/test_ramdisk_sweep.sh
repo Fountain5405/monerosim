@@ -79,6 +79,11 @@ check "message has the reason" msg "kept by --no-clean: run c4"
 check "message says how to delete it" msg "rm -rf ${D:?}"
 cleanup_case
 
+newcase c4b; touch "$D/monero-a/data.mdb"; record; echo "kept=run c4b could not be archived" >> "$D/.monerosim_run"; echo "999999 1" > "$RD/.shadow_pid"; sweep
+check "a failed archive: kept" kept
+check "a failed archive: --finish, not rm" msg "./run_sim.sh --finish $RD"
+cleanup_case
+
 echo "== 5. record, no .shadow_pid, no reason: looks archived, but holds data: kept"
 newcase c5; touch "$D/monero-a/data.mdb"; record; sweep
 check "kept" kept

@@ -91,6 +91,7 @@ Options:
                          Shadow ran on: wait for that Shadow to exit, then do
                          the normal end of a run (archive, summary, exit
                          status) with the options the run was started with.
+                         Also tries again after a failed archive.
                          Needs no --config. Refuses while the run's run_sim.sh
                          is alive, and for a run that is already archived or
                          never started Shadow.
@@ -145,10 +146,10 @@ Options:
                          Refuses to start if the run will not fit; SIZE (e.g. 8G)
                          replaces the disk estimate in that check. It is not a
                          limit: the run can use more. Deleted once the run is
-                         archived. If run_sim.sh stops first (Ctrl-C, TERM), it
-                         stays until ./run_sim.sh --finish <run_dir> archives the
-                         run; with --no-clean, or if archiving fails, it stays
-                         until you delete it. A reboot loses it.
+                         archived. If run_sim.sh stops first (Ctrl-C, TERM) or
+                         archiving fails, it stays until ./run_sim.sh --finish
+                         <run_dir> has archived the run; with --no-clean, until
+                         you delete it. A reboot loses it.
   --zfs-scratch [MOUNTPOINT]   Run on a file-backed ZFS scratch pool
                          (scripts/zfs_scratch.sh); MOUNTPOINT defaults to
                          $MONEROSIM_SCRATCH. Exits 1 if the pool is not
@@ -723,13 +724,16 @@ on_signal() {
             echo "Kill simulation:   kill $SHADOW_PID"
         } || true
     elif [[ -n "${SHADOW_PID:-}" && -f "${RUN_DIR:-}/.shadow_pid" ]]; then
-        # Shadow has exited, and end_of_run is not through.
+        # Shadow has exited, and the run is not archived (see mark_run_over).
         {
             echo ""
-            echo -e "${YELLOW}run_sim.sh stopped before it had finished the run (archive, clean up).${NC}"
-            echo "Finish it:         ./run_sim.sh --finish $RUN_DIR"
+            echo -e "${YELLOW}run_sim.sh stopped before the run was archived.${NC}"
+            echo "Archive it:        ./run_sim.sh --finish $RUN_DIR"
         } || true
     else
+        # Before the launch, or after the run's end: then only a ramdisk that
+        # stays is worth a word.
+        [[ -z "${SHADOW_PID:-}" ]] || report_kept_ramdisk || true
         exit "$1"
     fi
     if [[ -n "${RAMDISK_PATH:-}" ]]; then
@@ -766,26 +770,30 @@ start_ramdisk_keeper() {
     setsid bash -c 'cd /; while [[ -d "$1" ]]; do sleep 5; done' monerosim_ramdisk_keeper "$RAMDISK_PATH" \
         </dev/null >/dev/null 2>&1 9<&- &
     disown
-    # From here on the ramdisk holds a run's data: an abort must not delete it.
-    RAMDISK_CREATED=false
+}
+
+# Leave in the ramdisk why it is still there, for sweep_orphan_ramdisks.
+note_ramdisk() {
+    [[ -z "${RAMDISK_PATH:-}" ]] || echo "kept=$1" 2>/dev/null >> "$RAMDISK_PATH/.monerosim_run" || true
 }
 
 # The end of a run (also with --finish). cleanup_tmp_monero has deleted the
 # ramdisk if the run was archived. One that is still there was kept on purpose
-# or could not be archived, and may be the only copy: say so, and leave the
-# reason in it for later launches. Deletes nothing.
+# or could not be archived, and may be the only copy. Says so; deletes nothing.
 report_kept_ramdisk() {
     [[ -n "${RAMDISK_PATH:-}" && -d "$RAMDISK_PATH" ]] || return 0
-    local why="it could not be deleted"
+    local why="run ${RUN_ID:-} is over, deleting this failed or was interrupted"
+    local next="Copy out what you need, then delete it: rm -rf ${RAMDISK_PATH:?}"
     if [[ "${ARCHIVE_FAILED:-false}" == true ]]; then
         why="run ${RUN_ID:-} could not be archived"
+        next="Fix what failed, then archive the run (this also deletes the ramdisk): ./run_sim.sh --finish $RUN_DIR"
     elif [[ "$NO_CLEAN" == true ]]; then
         why="run ${RUN_ID:-} was kept by --no-clean"
     fi
-    echo "kept=$why" 2>/dev/null >> "$RAMDISK_PATH/.monerosim_run" || true
+    note_ramdisk "$why"
     log_warn "The ramdisk $RAMDISK_PATH stays: $why."
     log_warn "  It holds RAM, and a reboot loses it. Later launches leave it alone."
-    log_warn "  Copy out what you need, then delete it: rm -rf ${RAMDISK_PATH:?}"
+    log_warn "  $next"
 }
 
 # Top-level orchestrator: create the ramdisk. build_and_generate hands its path
@@ -1483,7 +1491,7 @@ build_and_generate() {
         opid=$(cat "${stale}.owner_pid" 2>/dev/null || true)
         opid="${opid%% *}"    # first token (pid) only, for display
         if grep -q '^kept after failed archive' "${stale}.keep" 2>/dev/null; then
-            log_warn "Leaving ${stale} (kept because archiving failed, see the run's log; copy the data out, then rm -rf it)"
+            log_warn "Leaving ${stale} (kept because archiving failed, see the run's log; once that is fixed: ./run_sim.sh --finish <run_dir>)"
         elif [[ -f "${stale}.keep" ]]; then
             log_warn "Leaving ${stale} (kept by --no-clean; rm -rf it when you're done)"
         elif [[ -z "$opid" && -f "${stale}.generated_by" ]]; then
@@ -1505,7 +1513,7 @@ build_and_generate() {
             log_warn "  Archive it with: ./run_sim.sh --finish <run_dir>   (run ${stale_id})"
         else
             stale_size=$(du -sh "$stale" 2>/dev/null | cut -f1 || true)
-            log_warn "Leaving ${stale} (${stale_size:-?}; owner pid $opid gone — failed before Shadow started)"
+            log_warn "Leaving ${stale} (${stale_size:-?}; owner pid $opid gone — failed before Shadow started, or its clean-up was interrupted)"
             log_warn "  Reclaim with: scripts/sweep_stale_runs.sh --delete   (lists first without --delete)"
         fi
     done
@@ -1751,6 +1759,7 @@ plan_and_launch_shadow() {
     trap 'pending_signal=129' HUP
     setsid "${launch[@]}" "$SHADOW_BIN" "${par_args[@]}" -d "$DATA_DIR" "$SHADOW_OUTPUT/shadow_agents.yaml" > "$SHADOW_LOG" 2>&1 9<&- &
     SHADOW_PID=$!
+    RAMDISK_CREATED=false       # it holds a run's data from here on: no exit may delete it
     # .shadow_pid ("<pid> <starttime>", like .owner_pid) in the run dir and
     # the /tmp namespace: the run stays live for every tool while Shadow
     # lives, whatever happens to this run_sim.sh, and check_sim.sh, the scale
@@ -2297,7 +2306,9 @@ archive_results() {
     if [[ "$DATA_DIR" != "$RUN_DIR/shadow.data" ]]; then
         if [[ -d "$DATA_DIR" ]]; then
             log_info "Moving $DATA_DIR into the run dir..."
-            if mv "$DATA_DIR" "$RUN_DIR/shadow.data"; then
+            # -T: fail on what an interrupted first try left there, instead of
+            # moving the data into it.
+            if mv -T "$DATA_DIR" "$RUN_DIR/shadow.data"; then
                 rmdir "$(dirname "$DATA_DIR")" 2>/dev/null || true
                 DATA_DIR="$RUN_DIR/shadow.data"
                 # Keep the breadcrumb tracking where the data currently lives.
@@ -2372,7 +2383,7 @@ archive_results() {
         ARCHIVE_FAILED=true
         log_err "ARCHIVING FAILED: ${failed_steps[*]}. Nothing was deleted."
         log_err "Run data is still in place: ${RUN_TMP_DIR:-<none>} and $DAEMON_DATA_BASE/monero-*/"
-        log_err "Free disk space or fix the archive path, then copy the data out by hand and rm -rf those directories."
+        log_err "Free disk space or fix the archive path, then archive the run with: ./run_sim.sh --finish $RUN_DIR"
         # A dead owner pid would make the next launch's sweep delete the kept dir.
         if [[ -n "$RUN_TMP_DIR" && -d "$RUN_TMP_DIR" ]]; then
             # The next launch's stale-run report tells this from --no-clean by the first words.
@@ -2612,6 +2623,14 @@ check_pinned_paths() {
     exit 1
 }
 
+# The run is over: --finish has nothing left to do here. As long as .shadow_pid
+# is there, --finish takes the run, so nothing of its raw data may have been
+# deleted: cleanup_tmp_monero calls this first. A failed archive leaves the file.
+mark_run_over() {
+    rm -f "$RUN_DIR/.shadow_pid"
+    [[ -z "$RUN_TMP_DIR" ]] || rm -f "$RUN_TMP_DIR/.shadow_pid"
+}
+
 cleanup_tmp_monero() {
     # Always-safe cleanup: removes this run's daemon data dirs regardless of
     # whether the archive step ran. Called from archive_daemon_logs() in the
@@ -2643,6 +2662,10 @@ cleanup_tmp_monero() {
     log_info "Cleaning up $DAEMON_DATA_BASE/monero-*/ leftovers..."
     local tmp_size
     tmp_size=$(du -shc "$DAEMON_DATA_BASE"/monero-* 2>/dev/null | tail -1 | cut -f1 || true)
+    # Before the first delete: --finish must not take what an interrupted
+    # clean-up leaves for a run that still has to be archived.
+    mark_run_over
+    note_ramdisk "run $RUN_ID is over, deleting this failed or was interrupted"
     rm -rf "${DAEMON_DATA_BASE:?}"/monero-* 2>/dev/null || true
     # A ramdisk is this run's alone and goes whole (Cuprate nodes also have a
     # cuprate-<id>/ there), if it is where the archive steps have just read.
@@ -3061,10 +3084,9 @@ end_of_run() {
     else
         archive_results
     fi
-    # The run is over: --finish has nothing left to do here. Before the summary,
-    # so that a Ctrl-C during it does not leave an archived run asking for one.
-    rm -f "$RUN_DIR/.shadow_pid"
-    [[ -z "$RUN_TMP_DIR" ]] || rm -f "$RUN_TMP_DIR/.shadow_pid"
+    # Before the summary, so that a Ctrl-C during it does not leave an archived
+    # run asking for --finish. After a failed archive --finish can try again.
+    [[ "${ARCHIVE_FAILED:-false}" == true ]] || mark_run_over
 
     # "|| true": the summary is only for show. One that trips over an odd report
     # must not cost the lines below, or decide the exit status.
@@ -3078,7 +3100,7 @@ end_of_run() {
     if [[ "${SIM_FAILED:-false}" == true ]]; then
         exit 1
     fi
-    # Archiving failed (full disk, unwritable --archive-dir): the data was left in /tmp.
+    # Archiving failed (full disk, unwritable --archive-dir): the data was left where it was.
     if [[ "${ARCHIVE_FAILED:-false}" == true ]]; then
         exit 1
     fi
@@ -3098,7 +3120,8 @@ finish_run() {
         log_err "--finish: this run's run_sim.sh is still alive (pid ${line%% *}); it will archive the run itself."
         exit 1
     fi
-    if [[ -f "$dir/summary.txt" ]]; then
+    # .shadow_pid too: summary.txt is written before the last archive steps.
+    if [[ -f "$dir/summary.txt" && ! -f "$dir/.shadow_pid" ]]; then
         log_err "--finish: $dir is already archived (summary.txt exists)."
         exit 1
     fi

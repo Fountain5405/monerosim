@@ -73,8 +73,9 @@ standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"
 write_owner_pid "$RUN/.owner_pid"       # this test shell plays a live run_sim.sh
 refuses "run_sim.sh still alive" 1 "still alive" --finish "$RUN"
 echo "999999 1" > "$RUN/.owner_pid"
-touch "$RUN/summary.txt"
+touch "$RUN/summary.txt"; mv "$RUN/.shadow_pid" "$T/spid"       # as an archived run looks
 refuses "already archived" 1 "already archived" --finish "$RUN"
+mv "$T/spid" "$RUN/.shadow_pid"
 rm "$RUN/summary.txt"; rm "$RUN/.shadow_pid"
 refuses "no .shadow_pid" 1 "no .shadow_pid" --finish "$RUN"
 standin2() { setsid sleep 600 & S2=$!; }; standin2
@@ -137,12 +138,16 @@ kill "$STANDIN"; wait "$STANDIN" 2>/dev/null; STANDIN=""
 printf 'Finished simulation\n** Shadow completed successfully\n' > "$RUN/shadow_run.log"
 mkdir -p "$NS/shared/transactions" "$RUN/monitoring" "$RUN/transaction_registry/transactions"
 echo '{"whole": true}' > "$NS/shared/monitoring/final_report.json"; echo '{"who' > "$RUN/monitoring/final_report.json"
+echo 'from the first try' > "$RUN/summary.txt"     # written before the last archive steps
 echo '{"tx": 1}' > "$NS/shared/transactions/w.jsonl"; echo '{"t' > "$RUN/transaction_registry/transactions/w.jsonl"
 out=$(timeout 120 bash "$RUN_SIM" --finish "$RUN" 2>&1); rc=$?
 check "exits 0 (rc=$rc)" [ "$rc" -eq 0 ]
 check "the half-copied report is replaced" grep -q whole "$RUN/monitoring/final_report.json"
 check "the half-copied ledger is replaced" grep -q '"tx": 1' "$RUN/transaction_registry/transactions/w.jsonl"
+check "the summary is written again" bash -c '[[ -s "$1" ]] && ! grep -q "from the first try" "$1"' _ "$RUN/summary.txt"
 check "no copy inside the copy" [ ! -e "$RUN/monitoring/monitoring" -a ! -e "$RUN/transaction_registry/transactions/transactions" ]
+
+refuses "now it is archived: --finish has nothing to do" 1 "already archived" --finish "$RUN"
 
 echo "== a --no-archive run: namespace kept and marked, a second --finish says why there is nothing to do"
 mk_run 20260101_000250_noarch
@@ -217,8 +222,14 @@ check "exits 1 (rc=$rc)" [ "$rc" -eq 1 ]
 check "says that archiving failed" grep -q "ARCHIVING FAILED" <<<"$out"
 check "the daemon log is still in the ramdisk" [ -s "$RAM/monero-miner-001/bitmonero.log" ]
 said() { grep -qF -- "$1" <<<"$out"; }
-check "says so, and how to delete it" said "rm -rf ${RAM:?}"
-check "the next launch can say why" grep -q "^kept=.*could not be archived" "$RAM/.monerosim_run"
+check "says to try again with --finish" said "./run_sim.sh --finish $RUN"
+check "the run stays open for that" [ -s "$RUN/.shadow_pid" ]
+rm "$RUN/daemon_logs"; rmdir "$NS/.keep"        # the disk has room again
+out=$(timeout 120 bash "$RUN_SIM" --finish "$RUN" 2>&1); rc=$?
+check "second --finish: exits 0 (rc=$rc)" [ "$rc" -eq 0 ]
+check "second --finish: daemon log archived" [ -s "$RUN/daemon_logs/monero-miner-001/bitmonero.log" ]
+check "second --finish: ramdisk and namespace deleted" [ ! -e "$RAM" -a ! -e "$NS" ]
+check "second --finish: the run is closed" [ ! -e "$RUN/.shadow_pid" ]
 
 echo "== $fails failure(s)"
 exit $fails

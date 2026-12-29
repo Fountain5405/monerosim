@@ -35,7 +35,7 @@ extract() { awk -v fn="^$1\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$
     echo 'set -euo pipefail'
     echo "source '$SCRIPT_DIR/run_dir_lib.sh'"
     echo 'YELLOW=""; NC=""; log_warn(){ echo "WARN: $*"; }'
-    for fn in install_signal_traps on_signal shadow_is_running wait_for_shadow remove_ramdisk cleanup_ramdisk_pre_shadow; do
+    for fn in install_signal_traps on_signal shadow_is_running wait_for_shadow remove_ramdisk cleanup_ramdisk_pre_shadow note_ramdisk report_kept_ramdisk; do
         body=$(extract "$fn")
         [[ -n "$body" ]] || { echo "FAIL cannot extract $fn from $RUN_SIM" >&2; exit 1; }
         echo "$body"
@@ -45,7 +45,7 @@ extract() { awk -v fn="^$1\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$
     [[ -n "$trapline" ]] || { echo "FAIL no trap line in setup_ramdisk" >&2; exit 1; }
     cat <<DRIVER
 D="\$1"; MODE="\$2"
-RUN_DIR="\$D"; SHADOW_LOG="\$D/shadow_run.log"
+RUN_DIR="\$D"; SHADOW_LOG="\$D/shadow_run.log"; RUN_ID=x; NO_CLEAN=true
 RAMDISK_CREATED=true; RAMDISK_PATH="\$D/monerosim_ramdisk_1.abc"; mkdir -p "\$RAMDISK_PATH/monero-a"
 trap 'echo exit-trap-ran > "\$D/exit_trap"' EXIT      # replaced just below when the ramdisk trap is EXIT
 cleanup_ramdisk_pre_shadow_real=\$(declare -f cleanup_ramdisk_pre_shadow)
@@ -112,6 +112,7 @@ echo "== TERM before launch (with a ramdisk)"
 run_case prelaunch prelaunch TERM "sleep 600"
 check "driver exited 143 (rc=$rc)" [ "$rc" = 143 ]
 check "nothing ran after the cleanup" [ ! -e "$D/launched_after_signal" ]
+check "does not speak of a run to finish" bash -c '! grep -q -- "--finish\|stays" "$1"' _ "$D/out"
 check "the ramdisk cleanup ran once" [ "$(wc -l < "$D/cleanup_calls" 2>/dev/null)" = 1 ]
 check "the ramdisk was deleted" [ ! -d "$D/monerosim_ramdisk_1.abc" ]
 
@@ -127,6 +128,8 @@ echo "== TERM once the run is archived"
 run_case ended ended TERM -
 check "driver exited 143 (rc=$rc)" [ "$rc" = 143 ]
 check "does not ask for --finish" bash -c '! grep -q -- "--finish" "$1"' _ "$D/out"
+check "says that the ramdisk is still there" grep -q "monerosim_ramdisk_1.abc stays: .*--no-clean" "$D/out"
+check "leaves the reason in it" grep -q "^kept=.*--no-clean" "$D/monerosim_ramdisk_1.abc/.monerosim_run"
 
 # pty.py DRIVER_ARGS...: run "bash ARGS" with a new pseudo-terminal as its
 # controlling terminal, wait for D/ready, close the terminal, print the status.
@@ -221,8 +224,7 @@ for fn in proc_starttime proc_starttime_into; do
     eval "_real_\$real"
     eval "\$fn() { send_once; _real_\$fn \"\\\$@\"; }"
 done
-# As the real one does it.
-start_ramdisk_keeper() { echo "\$RAMDISK_PATH" > "$D/keeper"; RAMDISK_CREATED=false; }
+start_ramdisk_keeper() { echo "\$RAMDISK_PATH" > "$D/keeper"; }
 RAMDISK_PATH="$D/ramdisk"; RAMDISK_CREATED=true; RUN_NAME=x; NO_ARCHIVE=false; NO_CLEAN=false
 RUN_ANALYZE=false; BLOCKCHAIN_ARCHIVE_PCT=10; STOP_TIME_SECS=60
 trap 'echo "\$RAMDISK_CREATED" > "$D/created_at_exit"' EXIT

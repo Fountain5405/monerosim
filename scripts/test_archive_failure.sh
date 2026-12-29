@@ -63,6 +63,7 @@ archive_results >/dev/null 2>&1
 [[ "${ARCHIVE_FAILED:-false}" == true ]] && pass "ARCHIVE_FAILED set for main()" || fail "ARCHIVE_FAILED not set"
 [[ "$OUT" == *"Nothing was deleted"* && "$OUT" == *"still in place: $RUN_TMP_DIR"* ]] \
     && pass "loud error says nothing deleted and names the dirs" || fail "loud error missing or incomplete"
+[[ "$OUT" == *"./run_sim.sh --finish $RUN_DIR"* ]] && pass "names --finish for a second try" || fail "does not name --finish"
 [[ -f "$RUN_TMP_DIR/.keep" ]] && pass ".keep written so the sweep spares the dir" || fail "no .keep"
 for f in "$DAEMON_DATA_BASE/monero-miner-001/bitmonero.log" "$DAEMON_DATA_BASE/monero-miner-001/fake/peerlist_dump.jsonl" \
          "$DAEMON_DATA_BASE/monero-miner-001/fake/lmdb/data.mdb" "$SHARED_DIR/agent_registry.json" \
@@ -72,6 +73,15 @@ done
 chmod -R u+rwx "$T"
 got=$(find "$ARCHIVE_DIR" -type f ! -name shadow_agents.yaml | wc -l)
 [[ $got -eq 0 ]] && pass "archive holds no files" || fail "archive unexpectedly holds $got files"
+
+echo "== (a2) --data-dir: an earlier, interrupted move left part of shadow.data in the run dir"
+setup
+DATA_DIR="$T/scratch/x/shadow.data"; mkdir -p "$DATA_DIR" "$RUN_DIR/shadow.data"; echo whole > "$DATA_DIR/a"; echo ha > "$RUN_DIR/shadow.data/a"
+archive_results >/dev/null 2>&1
+[[ "${ARCHIVE_FAILED:-false}" == true ]] && pass "counts as a failed step" || fail "not counted as a failed step"
+[[ ! -e "$RUN_DIR/shadow.data/shadow.data" ]] && pass "not moved into the partial copy" || fail "moved into the partial copy"
+[[ "$(cat "$DATA_DIR/a" 2>/dev/null)" == whole ]] && pass "source untouched" || fail "source gone"
+[[ ! -e "$T/cleanup_ran" ]] && pass "nothing deleted" || fail "clean-up ran"
 
 echo "== (b) writable archive destination"
 setup
