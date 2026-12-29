@@ -541,8 +541,9 @@ FUNDING_TXS_PER_USER = 2
 def disk_load(config_path: str, daemon_stdout: str | None = None) -> dict:
     """What a config will write: transactions, sim hours, daemons by log level.
 
-    Keys: txs, hours, log_full (`monitor`), log_quiet (level 0 or unset, which
-    is monerod's default), log_verbose (level >= 1), daemons, stdout_kept.
+    Keys: txs, hours, log_full (`monitor` or another category list), log_quiet
+    (level 0 or unset, which is monerod's default), log_verbose (level >= 1),
+    daemons, stdout_kept.
     Raises on an unreadable config.
     """
     with open(config_path) as f:
@@ -572,13 +573,13 @@ def disk_load(config_path: str, daemon_stdout: str | None = None) -> dict:
             'daemons': len(levels),
             'stdout_kept': (daemon_stdout or general.get('daemon_stdout')) == 'keep'}
     for level in levels:
-        number = re.match(r'\s*(\d+)', str(level))
-        if level == 'monitor':
-            load['log_full'] += 1
-        elif number and int(number.group(1)) >= 1:
-            load['log_verbose'] += 1
-        else:
+        text = '0' if level is None else str(level).strip()
+        if text == '0':
             load['log_quiet'] += 1
+        elif re.match(r'[1-9]', text):
+            load['log_verbose'] += 1
+        else:  # `monitor`, or a category list: sized like `monitor`
+            load['log_full'] += 1
     return load
 
 
@@ -649,8 +650,9 @@ def estimate_disk_mb(archive_dir: str, num_miners: int, num_users: int,
             h = parse_stop_time_hours((cfg.get('general', {}) or {}).get('stop_time', ''))
             if h <= 0:
                 continue
-            if load is not None and not _same_load(
-                    cfg_path, load, (num_miners, num_users, num_relays, num_hosts)):
+            # Hours first: _same_load parses the config again.
+            if load is not None and (h != load['hours'] or not _same_load(
+                    cfg_path, load, (num_miners, num_users, num_relays, num_hosts))):
                 continue
         except Exception:
             continue

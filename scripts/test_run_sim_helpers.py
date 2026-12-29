@@ -577,6 +577,18 @@ def test_disk_load_unset_log_level_is_level_0(tmp_path):
     assert disk_load(str(cfg))["log_quiet"] == 1
 
 
+@pytest.mark.parametrize("level, key", [
+    ("0", "log_quiet"), ('"0"', "log_quiet"),
+    ("1", "log_verbose"), ('"1,net.cn:DEBUG"', "log_verbose"),
+    # `monitor` written out, or level 0 plus categories: size it like `monitor`.
+    ('"*:WARNING,txpool:INFO,net.p2p.msg:INFO"', "log_full"),
+    ('"0,net.p2p.msg:INFO"', "log_full"),
+])
+def test_disk_load_log_level_forms(tmp_path, level, key):
+    cfg = _cfg(tmp_path / "c.yaml", log=level, users=0, relays=0)
+    assert disk_load(str(cfg))[key] == 1
+
+
 def test_disk_model_relays_at_level_0_are_much_smaller(tmp_path):
     loud = _cfg(tmp_path / "loud.yaml", relays=100)
     quiet = tmp_path / "quiet.yaml"

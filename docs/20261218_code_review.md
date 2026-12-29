@@ -349,7 +349,7 @@ A second independent review, 2026-12-28. No P1; nothing that worked before was b
 
 | ID | Finding | Sev | Status |
 |---|---|---|---|
-| D-1 | The preflight disk estimate ignored transaction load and log level: 26.7 GB estimated, 180 GiB peak | P2 | fixed |
+| D-1 | The preflight disk estimate ignored transaction load and log level: 26.7 GB estimated, 180 GiB peak | P2 | fixed 0b6a8f9d |
 
 ### Found in the review of batches 1-3 (fixed in batch 4)
 
