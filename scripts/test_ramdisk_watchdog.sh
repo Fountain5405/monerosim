@@ -121,13 +121,13 @@ check "deleted after the owner went" gone
 echo "== --ramdisk --no-clean: the namespace is marked .keep, the ramdisk is named"
 body=$(fn_body cleanup_tmp_monero); [[ -n "$body" ]] || { echo "FAIL cannot extract cleanup_tmp_monero"; exit 1; }
 eval "$body"
-MSGS=""; log_warn() { MSGS+="$*"$'\n'; }; log_info() { :; }
+MSGS=""; msg() { grep -qF -- "$1" <<<"$MSGS"; }; log_warn() { MSGS+="$*"$'\n'; }; log_info() { :; }
 CASE="$T/noclean"; mkdir -p "$CASE/ns/shared" "$CASE/ramdisk/monero-a"
 NO_CLEAN=true; RUN_ID=x; RUN_TMP_DIR="$CASE/ns"; DAEMON_DATA_BASE="$CASE/ramdisk"; RAMDISK_PATH="$CASE/ramdisk"
 cleanup_tmp_monero --full
 check "namespace marked .keep (the watchdog reads it)" grep -q "kept by --no-clean" "$CASE/ns/.keep"
 check "daemon data left alone" [ -d "$CASE/ramdisk/monero-a" ]
-check "message says how to delete it" grep -q "rm -rf $CASE/ramdisk" <<<"$MSGS"
+check "message says how to delete it" msg "rm -rf ${CASE:?}/ramdisk"
 check "message has no sudo" bash -c '! grep -q sudo <<<"$1"' _ "$MSGS"
 
 echo "== --ramdisk without --no-clean: the archived namespace is removed"
@@ -148,7 +148,7 @@ CASE="$T/finkeep"; mkdir -p "$CASE/ns"; mk_ram; echo "kept by --no-clean" > "$CA
 FINISH_DIR="$CASE/run"; RUN_TMP_DIR="$CASE/ns"; RAMDISK_PATH="$RAM"; MSGS=""
 finish_remove_ramdisk
 check ".keep: kept" kept
-check ".keep: says how to delete it" grep -q "rm -rf $RAM" <<<"$MSGS"
+check ".keep: says how to delete it" msg "rm -rf ${RAM:?}"
 CASE="$T/notfinish"; mkdir -p "$CASE/ns"; mk_ram
 FINISH_DIR=""; RUN_TMP_DIR="$CASE/ns"; RAMDISK_PATH="$RAM"
 finish_remove_ramdisk

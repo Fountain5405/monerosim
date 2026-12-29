@@ -574,9 +574,9 @@ sweep_orphan_ramdisks() {
             if [[ -n "$run_dir" && -e "$run_dir/.shadow_pid" ]]; then
                 log_warn "Leaving ramdisk $d: run $run_dir is not archived yet. Archive it (this also deletes the ramdisk): ./run_sim.sh --finish $run_dir"
             elif [[ -n "$run_tmp_dir" && -e "$run_tmp_dir/.keep" ]]; then
-                log_warn "Leaving ramdisk $d ($(head -n 1 "$run_tmp_dir/.keep")). Delete it when you are done: rm -rf $d"
+                log_warn "Leaving ramdisk $d ($(head -n 1 "$run_tmp_dir/.keep")). Delete it when you are done: rm -rf ${d:?}"
             else
-                log_warn "Leaving ramdisk $d: cannot tell whether its run was archived. If you do not need its data: rm -rf $d"
+                log_warn "Leaving ramdisk $d: cannot tell whether its run was archived. If you do not need its data: rm -rf ${d:?}"
             fi
             kept=$((kept + 1))
             continue
@@ -797,7 +797,7 @@ finish_remove_ramdisk() {
     [[ -d "$RAMDISK_PATH" ]] || return 0
     if [[ -n "$RUN_TMP_DIR" && -f "$RUN_TMP_DIR/.keep" ]]; then
         log_warn "Ramdisk $RAMDISK_PATH stays ($(head -n 1 "$RUN_TMP_DIR/.keep"))."
-        log_warn "  Delete it when you are done: rm -rf $RAMDISK_PATH"
+        log_warn "  Delete it when you are done: rm -rf ${RAMDISK_PATH:?}"
         return 0
     fi
     remove_ramdisk "$RAMDISK_PATH"
@@ -2659,7 +2659,7 @@ cleanup_tmp_monero() {
         fi
         if [[ -n "${RAMDISK_PATH:-}" ]]; then
             log_warn "The ramdisk $RAMDISK_PATH stays (it holds RAM until you delete it)."
-            log_warn "  Delete it when you are done: rm -rf $RAMDISK_PATH"
+            log_warn "  Delete it when you are done: rm -rf ${RAMDISK_PATH:?}"
             log_warn "  Later launches leave it alone."
         fi
         return

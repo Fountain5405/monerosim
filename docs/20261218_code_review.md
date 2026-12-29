@@ -186,7 +186,7 @@ changes); real `--ramdisk` mounts (they need sudo); a real `setup.sh --sim-binar
 build. On 2026-12-19 the build ran for real: the installed `monerod-sim` was
 byte-identical to the previous build, and its provenance differed only in the build
 time. refactor_gate then ran twice at 48d480f3, 19/19 both times, and its bands were
-re-derived (RUN-17). A real `--ramdisk` mount is still untested.
+re-derived (RUN-17). A real `--ramdisk` mount was never tested; see K-1.
 
 ### Batch 5: agents, tests, docs
 
@@ -350,6 +350,20 @@ A second independent review, 2026-12-28. No P1; nothing that worked before was b
 | ID | Finding | Sev | Status |
 |---|---|---|---|
 | D-1 | The preflight disk estimate ignored transaction load and log level: 26.7 GB estimated, 180 GiB peak | P2 | fixed 0b6a8f9d |
+
+### `--ramdisk` without sudo
+
+Found 2026-12-29, before the one check still open: a run with a real `--ramdisk` mount.
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| K-1 | `--ramdisk` needed sudo. Its unmount ran in the detached watchdog, which has no terminal for a password prompt, and hid the error: with such a sudo the ramdisk would stay mounted after every run (read from the code, not tried) | P2 | fixed d61f646b: a private folder in `/dev/shm`, no sudo |
+| K-2 | The ramdisk's size estimate left out the daemon logs, which are in it too | P3 | fixed d61f646b: uses the preflight disk estimate |
+
+Checked with real runs, all in `/dev/shm`: quickstart, 20/20 assertions, 269 MB peak
+against 390 MB estimated, folder gone after archiving; a run stopped before launch (folder
+deleted); `run_sim.sh` stopped after launch and Shadow then killed (folder kept, left alone
+by the next launch, deleted by `--finish` after archiving); `--ramdisk 600G` refused.
 
 ### Found in the review of batches 1-3 (fixed in batch 4)
 

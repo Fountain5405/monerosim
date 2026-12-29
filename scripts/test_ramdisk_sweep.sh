@@ -55,7 +55,7 @@ cleanup_case
 echo "== 2. a file inside, no record: kept"
 newcase c2; touch "$D/monero-a/data.mdb"; sweep
 check "kept" kept
-check "message says how to delete it" msg "rm -rf $D"
+check "message says how to delete it" msg "rm -rf ${D:?}"
 check "message says it cannot tell" msg "cannot tell"
 cleanup_case
 
@@ -70,7 +70,7 @@ echo "== 4. record, run tmp dir has .keep: kept, .keep line quoted"
 newcase c4; touch "$D/monero-a/data.mdb"; record; echo "kept by --no-clean: run c4" > "$TD/.keep"; sweep
 check "kept" kept
 check "message has .keep's first line" msg "kept by --no-clean: run c4"
-check "message says how to delete it" msg "rm -rf $D"
+check "message says how to delete it" msg "rm -rf ${D:?}"
 cleanup_case
 
 echo "== 5. record, archived (no .shadow_pid, no .keep): deleted"
