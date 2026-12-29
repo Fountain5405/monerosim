@@ -365,6 +365,38 @@ against 390 MB estimated, folder gone after archiving; a run stopped before laun
 deleted); `run_sim.sh` stopped after launch and Shadow then killed (folder kept, left alone
 by the next launch, deleted by `--finish` after archiving); `--ramdisk 600G` refused.
 
+### Final review before the tag (dd6415ed..6d220b64)
+
+An independent review of the 15 commits since the one before, then of the first two
+fixes (2026-12-29). It found nothing wrong with the disk estimate and the smaller fixes
+of that range beyond V-10 and V-11. The data-loss findings are all in the new `--ramdisk`.
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| V-1 | A ramdisk waiting for `--finish` was lost at the user's last logout. systemd-logind then deletes a user's `/dev/shm` files, and the watchdog, the last process holding the login open, exited in exactly that case | P1 | fixed ddfd2354: a keeper process lives as long as the ramdisk. It was seen in the login session's cgroup; a real full logout was not tried |
+| V-2 | The watchdog deleted the ramdisk when the run dir was renamed or unreadable | P2 | fixed ddfd2354: only the process that has archived a run deletes its ramdisk |
+| V-3 | After a failed archive only a `.keep` file protected the ramdisk. If it could not be written, the only copy was deleted | P2 | fixed ddfd2354 |
+| V-4 | `--finish` refused a run with a `summary.txt`, which is written before the last archive steps, right after `run_sim.sh` had named `--finish` | P2 | fixed 73ce2e38 |
+| V-5 | A failed archive could not be tried again; the advice was to copy the data out by hand | P3 | fixed 73ce2e38 |
+| V-6 | A signal while archiving, or during the summary, ended `run_sim.sh` without a word | P3 | fixed ddfd2354, 73ce2e38 |
+| V-7 | The launch sweep took a ramdisk for archived when the `.keep` file in `/tmp` was gone | P3 | fixed ddfd2354: it deletes only an empty one |
+| V-8 | A directory move between two filesystems that was cut short made every later archive attempt fail, or put one copy inside another | P3 | fixed ddfd2354, 69aa4385 |
+| V-9 | A run whose archive had failed counted as `complete` | P3 | fixed 69aa4385 |
+| V-10 | No test failed without the ownership guards; the disk model's test band was wider than the documented 1.2x to 1.5x | P3 | fixed ddfd2354 |
+| V-11 | The changelog did not say that `/dev/shm` is half of the RAM, so that a large run can now be refused; the docs did not say that log levels 2 to 4 are underestimated | P3 | fixed ddfd2354 |
+| V-12 | Found while fixing: a monitor report without success criteria ended `run_sim.sh` in the middle of the summary | P3 | fixed ddfd2354 |
+| V-13 | With `fallback_seeds: custom` the declared seeds count twice in the host total that the disk estimate and the CPU plan use | P3 | open: 6 hosts, a few MB in an estimate |
+
+Not accepted: that `--finish` leaves the old mount of a v0.4.0 `--ramdisk` run behind.
+v0.4.0 has no `--finish`, and `--finish` refuses such a run. The review could not check
+the Rust minimum offline: the locked dependencies do need 1.82.
+
+Each of 49 safeguards in `run_sim.sh` was removed in turn, and a test failed every time.
+Real runs: quickstart with and without `--ramdisk` (20/20 each); a Cuprate network with
+`--ramdisk`; `run_sim.sh` stopped before launch, mid-run (then Shadow killed and the run
+dir renamed), at the start of archiving and after `summary.txt`; a failed archive, tried
+again with `--finish`; `--no-clean`; a half-finished move between two filesystems.
+
 ### Found in the review of batches 1-3 (fixed in batch 4)
 
 Review of main @ f52384b8. IDs are the review's own.
