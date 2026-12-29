@@ -1306,6 +1306,7 @@ check_disk_space() {
         --num-relays "$num_relays" \
         --num-hosts "$num_hosts" \
         --sim-hours "$sim_hours" \
+        --config "$CONFIG" ${DAEMON_STDOUT_REQUEST:+--daemon-stdout "$DAEMON_STDOUT_REQUEST"} \
         2>"/tmp/monerosim_disk_est_info_$$.txt")
 
     # Read rate info
@@ -1317,12 +1318,19 @@ check_disk_space() {
     local source="default estimates"
     if [[ "$rate_info" == *"learned from previous run"* ]]; then
         source="learned from previous run"
+    elif [[ "$rate_info" == *"SOURCE:model"* ]]; then
+        source="model"
     fi
 
     local estimated_kb=$((estimated_mb * 1024))
 
     log_info "Estimated disk usage: $(format_kb "$estimated_kb") ($source)"
     log_info "  ${CFG_MINERS} miners, ${CFG_USERS} users, ${CFG_RELAYS} relays x ${sim_hours}h"
+    local model_re='"txs": ([0-9]+), "chain_mb": ([0-9]+).*"log_mb": ([0-9]+)'
+    if [[ "$rate_info" =~ $model_re ]]; then
+        local txs=${BASH_REMATCH[1]} chain_mb=${BASH_REMATCH[2]} log_mb=${BASH_REMATCH[3]}
+        log_info "  logs ~$(format_kb $((log_mb * 1024))), chains ~$(format_kb $((chain_mb * 1024))), for about $txs transactions"
+    fi
     log_info "Free disk space: $(format_kb "$free_kb") (on $data_parent)"
     (( other_remaining_kb > 0 )) && log_info "Effective free space: $(format_kb "$effective_free_kb") after reserving other live runs' growth"
     if [[ "$data_dev" != "$archive_dev" ]]; then

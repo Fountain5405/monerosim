@@ -22,6 +22,7 @@ from scripts.run_sim_helpers import (
     parse_stop_time_hours,
     config_counts,
     estimate_disk_mb,
+    disk_load,
 )
 
 
@@ -507,6 +508,165 @@ def test_estimate_disk_mb_cli_scratch_reports_ratio(tmp_path, capsys):
     assert "LOG_RATIO" not in capsys.readouterr().err
 
 
+# ---------------------------------------------------------------------------
+# The disk model: transaction load and log level.
+# ---------------------------------------------------------------------------
+_CONFIGS = Path(__file__).resolve().parent.parent / "test_configs"
+_GB = 1e9
+# Measured peak bytes: sum over nodes of logs + chains (decimal).
+_MEASURED = {
+    "scale_ladder/1k_200u_800r.yaml": 180 * 2**30,  # 2026-12-28: 123 logs + 57 chains
+    "scale_ladder/2k_400u_1600r.yaml": 311.3 * _GB,  # relays 0.1 MB, users 265, chains 100.2
+    "scale_ladder/3k_600u_2400r.yaml": 602.2 * _GB,  # users 390, miners 557, chains 120.4
+    "refactor_gate.yaml": 11.45 * _GB,  # relay 14, user 20.8, miner 21.5, chain 7
+    "quickstart.yaml": 0.284 * _GB,  # 22.5 per daemon, seeds 10.5, chain 1.2
+}
+
+
+def _estimate(archive, cfg, **kw):
+    c = config_counts(str(cfg), generator=None)
+    return estimate_disk_mb(
+        str(archive), c["miners"], c["users"], c["relays"], c["total"] + c["fb_seeds"],
+        c["sim_hours"], load=disk_load(str(cfg), **kw.pop("load_kw", {})), **kw)
+
+
+@pytest.mark.parametrize("name", sorted(_MEASURED))
+def test_disk_model_matches_measured_runs(tmp_path, name):
+    est, _, source = _estimate(tmp_path, _CONFIGS / name)
+    ratio = est * 2**20 / _MEASURED[name]
+    print(f"{name}: model/measured = {ratio:.2f}")
+    assert source == "model"
+    assert 0.9 <= ratio <= 1.7
+
+
+def _cfg(path, *, users=2, interval="300", log="monitor", stop="16h", relays=10, extra=""):
+    lines = [f"general:\n  stop_time: {stop}\n  fallback_seeds: \"off\"\n"
+             f"  daemon_defaults: {{log-level: {log}}}\n{extra}agents:\n"
+             "  miner-001: {daemon: monerod, hashrate: 100}\n"]
+    for i in range(users):
+        lines.append(f"  user-{i:03}: {{daemon: monerod, transaction_interval: {interval}, "
+                     "activity_start_time: 4h}\n")
+    for i in range(relays):
+        lines.append(f"  relay-{i:03}: {{daemon: monerod}}\n")
+    path.write_text("".join(lines))
+    return path
+
+
+def test_disk_load_counts(tmp_path):
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text(
+        "general:\n  stop_time: 2h\n  daemon_defaults: {log-level: monitor}\n"
+        "agents:\n"
+        "  miner-001: {daemon: monerod, hashrate: 1}\n"
+        "  user-001: {daemon: monerod, transaction_interval: 2m, activity_start_time: 1h}\n"
+        "  relay-001: {daemon: monerod, daemon_options: {log-level: 0}}\n"
+        "  relay-002: {daemon_0: monerod, daemon_options: {log-level: 1}}\n"
+        "  wallet-only: {daemon: {address: auto}}\n"
+        "  monitor: {script: agents.simulation_monitor}\n")
+    load = disk_load(str(cfg))
+    # 6 injected seeds run at the default level; 30 txs * 0.8 + 2 funding.
+    assert (load["log_full"], load["log_quiet"], load["log_verbose"]) == (8, 1, 1)
+    assert load["daemons"] == 10 and load["hours"] == 2 and load["stdout_kept"] is False
+    assert load["txs"] == pytest.approx(30 * 0.8 + 2)
+    assert disk_load(str(cfg), "keep")["stdout_kept"] is True
+
+
+def test_disk_load_unset_log_level_is_level_0(tmp_path):
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text("general: {stop_time: 1h, fallback_seeds: \"off\"}\nagents:\n  relay-001: {daemon: monerod}\n")
+    assert disk_load(str(cfg))["log_quiet"] == 1
+
+
+def test_disk_model_relays_at_level_0_are_much_smaller(tmp_path):
+    loud = _cfg(tmp_path / "loud.yaml", relays=100)
+    quiet = tmp_path / "quiet.yaml"
+    quiet.write_text(loud.read_text().replace(
+        "{daemon: monerod}", "{daemon: monerod, daemon_options: {log-level: 0}}"))
+    a, ra, _ = _estimate(tmp_path / "none", loud)
+    b, rb, _ = _estimate(tmp_path / "none", quiet)
+    assert rb["log_mb"] < 0.1 * ra["log_mb"] and b < 0.7 * a
+
+
+def test_disk_model_kept_stdout_is_bigger(tmp_path):
+    cfg = _cfg(tmp_path / "c.yaml")
+    _, plain, _ = _estimate(tmp_path / "none", cfg)
+    _, kept, _ = _estimate(tmp_path / "none", cfg, load_kw={"daemon_stdout": "keep"})
+    assert kept["log_mb"] == pytest.approx(1.6 * plain["log_mb"])
+
+
+def _archive_of(base, name, cfg, **kw):
+    run = _scratch_archive(base, name, **kw)
+    (run / "input_config.yaml").write_text(cfg.read_text())
+    return run
+
+
+def test_disk_model_learns_only_from_the_same_config(tmp_path):
+    base = tmp_path / "archive"
+    small = _cfg(tmp_path / "small.yaml", users=1, relays=0, stop="6h")
+    big = _cfg(tmp_path / "big.yaml", users=20, relays=10)
+    _archive_of(base, "20260901_000000_big", big)
+    _archive_of(base, "20260902_000000_small", small)  # newer
+    _, rates, source = _estimate(base, big)
+    assert source == "learned from previous run" and "miner" in rates
+    other = _cfg(tmp_path / "other.yaml", users=20, relays=10, interval="60")  # more txs
+    assert _estimate(base, other)[2] == "model"
+    quiet = _cfg(tmp_path / "quiet.yaml", users=20, relays=10, log="0")
+    assert _estimate(base, quiet)[2] == "model"
+
+
+def test_disk_model_skips_gzipped_archives(tmp_path):
+    base = tmp_path / "archive"
+    cfg = _cfg(tmp_path / "c.yaml")
+    _archive_of(base, "20260901_000000_gz", cfg, gz=True)
+    assert _estimate(base, cfg)[2] == "model"
+
+
+def test_disk_model_scratch_divides_logs_only(tmp_path):
+    cfg = _cfg(tmp_path / "c.yaml")
+    a, ra, _ = _estimate(tmp_path / "none", cfg)
+    b, rb, _ = _estimate(tmp_path / "none", cfg, scratch=True)
+    assert rb["log_mb"] == pytest.approx(ra["log_mb"] / 8)
+    assert rb["chain_mb"] == ra["chain_mb"] and rb["other_mb"] == ra["other_mb"]
+    assert a - b == pytest.approx(ra["log_mb"] - rb["log_mb"])
+
+
+@pytest.mark.parametrize("text", [
+    None,  # no such file
+    "general: [\n",
+    "",
+    "general: {stop_time: 2h}\nagents:\n  relay-001: {daemon: monerod}\n",
+    "general:\nagents:\n  user-001: {transaction_interval: soon, activity_start_time: }\n",
+])
+def test_disk_estimate_cli_never_fails_on_a_config(tmp_path, capsys, text):
+    from scripts.run_sim_helpers import main
+    cfg = tmp_path / "c.yaml"
+    if text is not None:
+        cfg.write_text(text)
+    assert main(["estimate-disk-mb", "--archive-dir", str(tmp_path), "--num-miners", "0",
+                 "--num-users", "0", "--num-relays", "1", "--num-hosts", "1",
+                 "--sim-hours", "2", "--config", str(cfg), "--daemon-stdout", "discard"]) == 0
+    assert 0 <= int(capsys.readouterr().out) < 1000
+
+
+def test_live_runs_uses_each_runs_own_load(tmp_path, capsys, monkeypatch):
+    import scripts.run_sim_helpers as helpers
+    base = tmp_path / "archived_runs"
+    cfgs = {"20260904_120000_a": _cfg(tmp_path / "a.yaml"),
+            "20260904_130000_b": _cfg(tmp_path / "b.yaml", log="0")}
+    for name, cfg in cfgs.items():
+        run = base / name
+        run.mkdir(parents=True)
+        (run / ".owner_pid").write_text("4242")
+        (run / "input_config.yaml").write_text(cfg.read_text())
+    monkeypatch.setattr(helpers.run_dirs, "pid_alive", lambda pid, proc_root=None, start=None: True)
+    _, out = _run(capsys, ["live-runs", "--archive-base", str(base), "--exclude-pid", "1",
+                           "--tmp-root", str(tmp_path / "tmp")])
+    got = [float(line.split("\t")[5]) for line in out.strip().splitlines()]
+    want = [_estimate(base, c)[0] * 1024 for c in cfgs.values()]
+    assert got == pytest.approx(want, abs=1.0)
+    assert got[0] > 3 * got[1]
+
+
 def test_live_runs_tsv(tmp_path, capsys, monkeypatch):
     import scripts.run_sim_helpers as helpers
     base = tmp_path / "archived_runs"
@@ -538,7 +698,9 @@ def test_live_runs_tsv(tmp_path, capsys, monkeypatch):
     assert a[1] == "4242" and int(a[2]) >= 0 and a[3] == "1" and a[7] == "archive" and a[8] == "2"
     used_kb, est_kb, rem_kb = float(a[4]), float(a[5]), float(a[6])
     assert used_kb >= 1024                                  # the 1 MB file
-    assert est_kb == pytest.approx(4.0 * 2 * 1.2 * 1024, abs=1.0)   # default miner rate, 2h, margin
+    want, _, _ = helpers.estimate_disk_mb(str(base), 1, 0, 0, 1, 2.0,
+                                          load=helpers.disk_load(str(run / "input_config.yaml")))
+    assert est_kb == pytest.approx(want * 1024, abs=1.0)
     assert rem_kb == pytest.approx(max(0.0, est_kb - used_kb), abs=1.0)
     assert o[3] == "0" and o[5] == "-" and o[6] == "-" and o[7] == "tmp" and o[8] == "-"
 
@@ -552,7 +714,7 @@ def _scratch_live_run(tmp_path, env_lines):
     (run / ".owner_pid").write_text("4242")
     (run / "shadow_output" / "run_env.sh").write_text(env_lines)
     (run / "input_config.yaml").write_text(
-        "general:\n  stop_time: 2h\n  parallelism: 2\n  fallback_seeds: \"off\"\nagents:\n  miner-001: {hashrate: 100}\n"
+        "general:\n  stop_time: 2h\n  parallelism: 2\n  fallback_seeds: \"off\"\nagents:\n  miner-001: {daemon: monerod, hashrate: 100}\n"
     )
     return base, proc
 
@@ -565,9 +727,10 @@ def test_live_runs_scratch_run_uses_the_log_ratio(tmp_path, capsys, monkeypatch)
     _, out = _run(capsys, ["live-runs", "--archive-base", str(base), "--exclude-pid", "1",
                            "--tmp-root", str(tmp_path / "tmp")])
     est_kb = out.strip().split("\t")[5]
-    want, _, _ = helpers.estimate_disk_mb(str(base), 1, 0, 0, 1, 2.0, scratch=True)
+    load = helpers.disk_load(str(base / "20260904_120000_a" / "input_config.yaml"))
+    want, _, _ = helpers.estimate_disk_mb(str(base), 1, 0, 0, 1, 2.0, scratch=True, load=load)
     assert est_kb == f"{want * 1024:.0f}"
-    plain, _, _ = helpers.estimate_disk_mb(str(base), 1, 0, 0, 1, 2.0)
+    plain, _, _ = helpers.estimate_disk_mb(str(base), 1, 0, 0, 1, 2.0, load=load)
     assert want < plain
 
 

@@ -525,9 +525,94 @@ def _has_gz(*dirs: str) -> bool:
     return any(fn.endswith('.gz') for d in dirs for _, _, fns in os.walk(d) for fn in fns)
 
 
+# Disk model, decimal MB per node. Fitted to the runs in the tests (1k/2k/3k
+# scale ladder, refactor_gate, quickstart).
+CHAIN_MB_BASE, CHAIN_MB_PER_TX = 1.0, 0.0032  # chains: 60 MB at 19k txs (1k), 120 MB at 40k (3k)
+LOG_MB_PER_TX = 0.0085  # monitor logs grow with txs: 130 MB at 19k (1k), 390 MB at 40k (3k)
+LOG_MB_PER_HOUR_MONITOR = 0.3  # refactor_gate: 14 MB per relay in 8 h with 1.9k txs
+LOG_MB_PER_HOUR_VERBOSE = 4.0  # quickstart at level 1: 22 MB per daemon in 6 h
+LOG_MB_QUIET = 0.1  # level-0 relays in the 2k and 3k runs
+STDOUT_LOG_SHARE = 0.6  # kept console output repeats this much of the log
+OTHER_MB_PER_HOST = 0.5  # Shadow's data dir and the shared dir, under 0.5 MB in the 1k run
+TX_DUTY_FACTOR = 0.8  # share of the users' intervals that produced a tx (1k: 19k)
+FUNDING_TXS_PER_USER = 2
+
+
+def disk_load(config_path: str, daemon_stdout: str | None = None) -> dict:
+    """What a config will write: transactions, sim hours, daemons by log level.
+
+    Keys: txs, hours, log_full (`monitor`), log_quiet (level 0 or unset, which
+    is monerod's default), log_verbose (level >= 1), daemons, stdout_kept.
+    Raises on an unreadable config.
+    """
+    with open(config_path) as f:
+        cfg = _config_yaml().load(f) or {}
+    general = cfg.get('general') or {}
+    agents = cfg.get('agents') or {}
+    hours = parse_stop_time_hours(general.get('stop_time'))
+    default_level = (general.get('daemon_defaults') or {}).get('log-level')
+    levels = []
+    txs = 0.0
+    for a in agents.values():
+        a = a or {}
+        interval = parse_stop_time_hours(a.get('transaction_interval')) * 3600
+        if interval > 0:
+            start = parse_stop_time_hours(a.get('activity_start_time')) * 3600
+            txs += TX_DUTY_FACTOR * max(0.0, hours * 3600 - start) / interval + FUNDING_TXS_PER_USER
+        # A string is a local daemon (a mapping is someone else's); daemon_N are phases.
+        if isinstance(a.get('daemon'), str) or any(re.fullmatch(r'daemon_\d+', k) for k in a):
+            levels.append((a.get('daemon_options') or {}).get('log-level', default_level))
+    # The generator adds the fallback seeds that `agents:` does not declare.
+    peer_mode = str((cfg.get('network') or {}).get('peer_mode') or '')
+    if str(general.get('fallback_seeds') or 'auto').lower() == 'auto' and peer_mode != 'Hardcoded':
+        declared = sum(1 for a in agents if a.startswith('monero-seed-'))
+        levels += [default_level] * max(0, 6 - declared)
+
+    load = {'txs': txs, 'hours': hours, 'log_full': 0, 'log_quiet': 0, 'log_verbose': 0,
+            'daemons': len(levels),
+            'stdout_kept': (daemon_stdout or general.get('daemon_stdout')) == 'keep'}
+    for level in levels:
+        number = re.match(r'\s*(\d+)', str(level))
+        if level == 'monitor':
+            load['log_full'] += 1
+        elif number and int(number.group(1)) >= 1:
+            load['log_verbose'] += 1
+        else:
+            load['log_quiet'] += 1
+    return load
+
+
+def _model_disk_mb(load: dict, num_hosts: int, scratch: bool) -> tuple[float, dict]:
+    """The disk model for a load; (MiB, totals in MiB), as the caller prints them."""
+    txs, hours = load['txs'], load['hours']
+    chain = load['daemons'] * (CHAIN_MB_BASE + CHAIN_MB_PER_TX * txs)
+    logs = (load['log_full'] * (LOG_MB_PER_HOUR_MONITOR * hours + LOG_MB_PER_TX * txs)
+            + load['log_verbose'] * (LOG_MB_PER_HOUR_VERBOSE * hours + LOG_MB_PER_TX * txs)
+            + load['log_quiet'] * LOG_MB_QUIET)
+    if load['stdout_kept']:
+        logs *= 1 + STDOUT_LOG_SHARE
+    if scratch:
+        logs /= SCRATCH_LOG_RATIO
+    mib = 1e6 / 2**20
+    rates = {'txs': round(txs), 'chain_mb': chain * mib, 'log_mb': logs * mib,
+             'other_mb': num_hosts * OTHER_MB_PER_HOST * mib}
+    return rates['chain_mb'] + rates['log_mb'] + rates['other_mb'], rates
+
+
+def _same_load(cfg_path: str, load: dict, counts: tuple) -> bool:
+    """True when the config at cfg_path has these node counts and this load."""
+    c = config_counts(cfg_path, generator=None)
+    if (c['miners'], c['users'], c['relays'], c['total'] + c['fb_seeds']) != counts:
+        return False
+    other = disk_load(cfg_path)
+    return (abs(other.pop('txs') - load['txs']) <= 0.1 * load['txs']
+            and other == {k: v for k, v in load.items() if k != 'txs'})
+
+
 def estimate_disk_mb(archive_dir: str, num_miners: int, num_users: int,
                      num_relays: int, num_hosts: int, sim_hours: float,
-                     scratch: bool = False) -> tuple[float, dict, str]:
+                     scratch: bool = False, *,
+                     load: dict | None = None) -> tuple[float, dict, str]:
     """Estimate disk usage (MB) for a run; returns (estimate_mb, rates, source).
 
     Learns per-host-type MB/hour rates from the most recent COMPLETE archive
@@ -538,6 +623,10 @@ def estimate_disk_mb(archive_dir: str, num_miners: int, num_users: int,
     scratch=True sizes for the compressed scratch pool: logs count at raw
     size / SCRATCH_LOG_RATIO, the chain by allocated blocks, and archives
     with gzipped logs are skipped (their sizes are not raw).
+
+    With `load` (see disk_load), rates are learned only from an archive of the
+    same load and node counts with raw logs; otherwise the disk model answers,
+    and `rates` holds its totals (txs, chain_mb, log_mb, other_mb).
     """
     defaults = {'miner': 4.0, 'user': 2.0, 'relay': 1.25, 'other': 0.5}
     learned: dict[str, float] = {}
@@ -560,9 +649,12 @@ def estimate_disk_mb(archive_dir: str, num_miners: int, num_users: int,
             h = parse_stop_time_hours((cfg.get('general', {}) or {}).get('stop_time', ''))
             if h <= 0:
                 continue
+            if load is not None and not _same_load(
+                    cfg_path, load, (num_miners, num_users, num_relays, num_hosts)):
+                continue
         except Exception:
             continue
-        if scratch and _has_gz(daemon_logs_dir, hosts_dir):
+        if (scratch or load is not None) and _has_gz(daemon_logs_dir, hosts_dir):
             continue
         by_type_log: dict[str, list[float]] = {}
         by_type_chain: dict[str, list[float]] = {}
@@ -600,6 +692,10 @@ def estimate_disk_mb(archive_dir: str, num_miners: int, num_users: int,
                 learned[t] = rate
         break  # most recent complete run only
 
+    if load is not None and not learned:
+        est, rates = _model_disk_mb(load, num_hosts, scratch)
+        return est, rates, 'model'
+
     rates = {**defaults, **learned}
     source = 'learned from previous run' if learned else 'default estimates'
     others = max(0, num_hosts - num_miners - num_users - num_relays)
@@ -612,10 +708,13 @@ def estimate_disk_mb(archive_dir: str, num_miners: int, num_users: int,
 
 def cmd_estimate_disk_mb(args: argparse.Namespace) -> int:
     """Print estimated MB to stdout; `RATES:<json>|SOURCE:<text>` to stderr."""
-    est, rates, source = estimate_disk_mb(
-        args.archive_dir, args.num_miners, args.num_users, args.num_relays,
-        args.num_hosts, args.sim_hours, scratch=args.scratch,
-    )
+    counts = (args.archive_dir, args.num_miners, args.num_users, args.num_relays,
+              args.num_hosts, args.sim_hours)
+    try:
+        load = disk_load(args.config, args.daemon_stdout) if args.config else None
+        est, rates, source = estimate_disk_mb(*counts, scratch=args.scratch, load=load)
+    except Exception:  # a preflight estimate must never stop a launch
+        est, rates, source = estimate_disk_mb(*counts, scratch=args.scratch)
     print(f'{est:.0f}')
     ratio = f'|LOG_RATIO:{SCRATCH_LOG_RATIO:g}' if args.scratch else ''
     print(f'RATES:{json.dumps(rates)}|SOURCE:{source}{ratio}', file=sys.stderr)
@@ -664,6 +763,7 @@ def cmd_live_runs(args: argparse.Namespace) -> int:
                     args.archive_base, c['miners'], c['users'], c['relays'], hosts,
                     max(1.0, c['sim_hours']),
                     scratch=bool(run_dirs.read_run_env(r.run_dir).get('MONEROSIM_SCRATCH')),
+                    load=disk_load(str(cfg_path)),
                 )
                 est_kb = est_mb * 1024
                 rem_kb = max(0.0, est_kb - used_kb)
@@ -1993,6 +2093,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_disk.add_argument('--sim-hours', type=float, required=True)
     p_disk.add_argument('--scratch', action='store_true',
                         help='Size for the compressed scratch pool (logs at 1/8).')
+    p_disk.add_argument('--config', help="Size from this config's transactions and log levels.")
+    p_disk.add_argument('--daemon-stdout', help='keep|discard, overriding the config.')
     p_disk.set_defaults(func=cmd_estimate_disk_mb)
 
     # live-runs
