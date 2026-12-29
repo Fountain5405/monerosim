@@ -521,7 +521,7 @@ def test_disk_model_matches_measured_runs(tmp_path, name):
     ratio = est * 2**20 / _MEASURED[name]
     print(f"{name}: model/measured = {ratio:.2f}")
     assert source == "model"
-    assert 0.9 <= ratio <= 1.7
+    assert 1.15 <= ratio <= 1.55  # "1.2x to 1.5x" in docs/PERFORMANCE_AND_SCALE.md
 
 
 def _cfg(path, *, users=2, interval="300", log="monitor", stop="16h", relays=10, extra=""):

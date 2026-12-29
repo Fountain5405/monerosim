@@ -130,6 +130,20 @@ grep -q "Exit code: *-1" <<<"$out" && pass "exit code recorded as -1" || fail "e
 check "daemon log archived" [ -n "$(find "$RUN/daemon_logs" -name 'bitmonero.log*' 2>/dev/null)" ]
 check "namespace removed" [ ! -e "$NS" ]
 
+echo "== an archive that was interrupted: --finish does all of it again"
+mk_run 20260101_000220_again
+standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"
+kill "$STANDIN"; wait "$STANDIN" 2>/dev/null; STANDIN=""
+printf 'Finished simulation\n** Shadow completed successfully\n' > "$RUN/shadow_run.log"
+mkdir -p "$NS/shared/transactions" "$RUN/monitoring" "$RUN/transaction_registry/transactions"
+echo '{"whole": true}' > "$NS/shared/monitoring/final_report.json"; echo '{"who' > "$RUN/monitoring/final_report.json"
+echo '{"tx": 1}' > "$NS/shared/transactions/w.jsonl"; echo '{"t' > "$RUN/transaction_registry/transactions/w.jsonl"
+out=$(timeout 120 bash "$RUN_SIM" --finish "$RUN" 2>&1); rc=$?
+check "exits 0 (rc=$rc)" [ "$rc" -eq 0 ]
+check "the half-copied report is replaced" grep -q whole "$RUN/monitoring/final_report.json"
+check "the half-copied ledger is replaced" grep -q '"tx": 1' "$RUN/transaction_registry/transactions/w.jsonl"
+check "no copy inside the copy" [ ! -e "$RUN/monitoring/monitoring" -a ! -e "$RUN/transaction_registry/transactions/transactions" ]
+
 echo "== a --no-archive run: namespace kept and marked, a second --finish says why there is nothing to do"
 mk_run 20260101_000250_noarch
 standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"; cp "$RUN/.shadow_pid" "$NS/.shadow_pid"
@@ -157,18 +171,22 @@ check ".shadow_pid kept (the run is still unfinished)" [ -f "$RUN/.shadow_pid" ]
 
 echo "== --ramdisk run whose ramdisk is gone (a reboot empties it): refuses"
 # A stub sudo first in PATH: --finish must not need it.
-RAM="$T/monerosim_ramdisk_1.abc"
 mkdir -p "$T/bin"
 printf '#!/bin/bash\necho "$*" >> "%s/sudo.calls"\n' "$T" > "$T/bin/sudo"
 chmod +x "$T/bin/sudo"
-mk_run 20260101_000400_ram
+# to_ramdisk N: move the run's daemon dir to a ramdisk folder RAM and record it, as --ramdisk does
+to_ramdisk() {
+    RAM="$T/monerosim_ramdisk_$1.abc"; mkdir "$RAM"
+    mv "$NS/monero-miner-001" "$RAM/monero-miner-001"
+    sed -i "s|^MONEROSIM_DAEMON_DATA_DIR=.*|MONEROSIM_DAEMON_DATA_DIR=\"$RAM\"|" "$RUN/shadow_output/run_env.sh"
+    echo "MONEROSIM_RAMDISK_PATH=\"$RAM\"" >> "$RUN/shadow_output/run_env.sh"
+    sed -i "s|$NS/monero-miner-001|$RAM/monero-miner-001|" "$RUN/shadow_output/shadow_agents.yaml" "$RUN/shadow_agents.yaml"
+}
+mk_run 20260101_000400_ram; to_ramdisk 1
 standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"
 kill "$STANDIN"; wait "$STANDIN" 2>/dev/null; STANDIN=""
 printf 'Finished simulation\n** Shadow completed successfully\n' > "$RUN/shadow_run.log"
-mv "$NS/monero-miner-001" "$T/held"
-sed -i "s|^MONEROSIM_DAEMON_DATA_DIR=.*|MONEROSIM_DAEMON_DATA_DIR=\"$RAM\"|" "$RUN/shadow_output/run_env.sh"
-echo "MONEROSIM_RAMDISK_PATH=\"$RAM\"" >> "$RUN/shadow_output/run_env.sh"
-sed -i "s|$NS/monero-miner-001|$RAM/monero-miner-001|" "$RUN/shadow_output/shadow_agents.yaml" "$RUN/shadow_agents.yaml"
+mv "$RAM/monero-miner-001" "$T/held"; rmdir "$RAM"
 OLDPATH=$PATH; PATH="$T/bin:$PATH"
 refuses "ramdisk gone" 1 "ramdisk .* is gone" --finish "$RUN"
 mkdir "$RAM"
@@ -177,6 +195,7 @@ check "no summary.txt" [ ! -e "$RUN/summary.txt" ]
 
 echo "== --ramdisk run, ramdisk still there: archives, then deletes it"
 mv "$T/held" "$RAM/monero-miner-001"
+mkdir "$RAM/cuprate-relay-001"; echo x > "$RAM/cuprate-relay-001/Cuprated.toml"     # a Cuprate node's config
 out=$(timeout 120 bash "$RUN_SIM" --finish "$RUN" 2>&1); rc=$?
 PATH=$OLDPATH
 check "exits 0 (rc=$rc)" [ "$rc" -eq 0 ]
@@ -185,6 +204,21 @@ check "deleted the ramdisk" [ ! -e "$RAM" ]
 check "without sudo" [ ! -e "$T/sudo.calls" ]
 check "namespace removed" [ ! -e "$NS" ]
 [[ $fails -eq 0 ]] || tail -15 <<<"$out"
+
+echo "== --ramdisk run whose archive fails, and that cannot even be marked: the ramdisk stays"
+mk_run 20260101_000500_ramfail; to_ramdisk 2
+standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"
+kill "$STANDIN"; wait "$STANDIN" 2>/dev/null; STANDIN=""
+printf 'Finished simulation\n** Shadow completed successfully\n' > "$RUN/shadow_run.log"
+: > "$RUN/daemon_logs"       # a file where the archive needs a folder
+mkdir "$NS/.keep"            # and no .keep marker can be written
+out=$(timeout 120 bash "$RUN_SIM" --finish "$RUN" 2>&1); rc=$?
+check "exits 1 (rc=$rc)" [ "$rc" -eq 1 ]
+check "says that archiving failed" grep -q "ARCHIVING FAILED" <<<"$out"
+check "the daemon log is still in the ramdisk" [ -s "$RAM/monero-miner-001/bitmonero.log" ]
+said() { grep -qF -- "$1" <<<"$out"; }
+check "says so, and how to delete it" said "rm -rf ${RAM:?}"
+check "the next launch can say why" grep -q "^kept=.*could not be archived" "$RAM/.monerosim_run"
 
 echo "== $fails failure(s)"
 exit $fails

@@ -461,7 +461,9 @@ rest under 0.5 GiB. It made 19,233 transactions.
 The preflight estimates disk use from the config: transaction count, sim hours,
 log level of each daemon and whether console output is kept. It was fitted to
 five runs and comes out 1.2x to 1.5x above what they used. It learns from an
-archived run only if that run's config has the same load and node counts.
+archived run only if that run's config has the same load and node counts. Log
+levels 2 to 4 write much more than level 1 but are sized like it, so for them
+the estimate is too low.
 
 That budget counts archived run directories, which keep 1% of the chains.
 During the run every daemon also holds its own LMDB, ~3.2 KB per transaction

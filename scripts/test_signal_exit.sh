@@ -59,11 +59,19 @@ if [[ "\$MODE" == prelaunch ]]; then
     echo launched > "\$D/launched_after_signal"
     exit 0
 fi
+if [[ "\$MODE" == archiving || "\$MODE" == ended ]]; then      # Shadow has exited; end_of_run is at work
+    true & SHADOW_PID=\$!; SHADOW_START=1; wait \$!
+    [[ "\$MODE" == ended ]] || echo "\$SHADOW_PID 1" > "\$D/.shadow_pid"     # end_of_run removes it once the run is archived
+    RAMDISK_CREATED=false
+    echo ready > "\$D/ready"
+    sleep 30 & wait \$! || true
+    exit 0
+fi
 setsid \$3 > /dev/null 2>&1 &
 SHADOW_PID=\$!
 SHADOW_START=\$(proc_starttime "\$SHADOW_PID")
 echo "\$SHADOW_PID" > "\$D/standin_pid"
-RAMDISK_CREATED=false       # the watchdog owns the ramdisk from here on
+RAMDISK_CREATED=false       # it holds a run's data from here on
 echo ready > "\$D/ready"
 wait_for_shadow
 echo "after-shadow exit=\$SHADOW_EXIT" > "\$D/after_shadow"
@@ -106,6 +114,19 @@ check "driver exited 143 (rc=$rc)" [ "$rc" = 143 ]
 check "nothing ran after the cleanup" [ ! -e "$D/launched_after_signal" ]
 check "the ramdisk cleanup ran once" [ "$(wc -l < "$D/cleanup_calls" 2>/dev/null)" = 1 ]
 check "the ramdisk was deleted" [ ! -d "$D/monerosim_ramdisk_1.abc" ]
+
+echo "== TERM while the run is being archived"
+run_case archiving archiving TERM -
+check "driver exited 143 (rc=$rc)" [ "$rc" = 143 ]
+check "says that the run is not archived, and names --finish" grep -q -- "--finish $D" "$D/out"
+check "does not call the simulation running" bash -c '! grep -q "still running" "$1"' _ "$D/out"
+check "names the ramdisk" grep -q "monerosim_ramdisk_1.abc stays" "$D/out"
+check "the ramdisk is still there" [ -d "$D/monerosim_ramdisk_1.abc" ]
+
+echo "== TERM once the run is archived"
+run_case ended ended TERM -
+check "driver exited 143 (rc=$rc)" [ "$rc" = 143 ]
+check "does not ask for --finish" bash -c '! grep -q -- "--finish" "$1"' _ "$D/out"
 
 # pty.py DRIVER_ARGS...: run "bash ARGS" with a new pseudo-terminal as its
 # controlling terminal, wait for D/ready, close the terminal, print the status.
@@ -200,11 +221,11 @@ for fn in proc_starttime proc_starttime_into; do
     eval "_real_\$real"
     eval "\$fn() { send_once; _real_\$fn \"\\\$@\"; }"
 done
-# The hand-over to the watchdog, as start_ramdisk_watchdog does it.
-start_ramdisk_watchdog() { echo "\$1 \$2" > "$D/watchdog"; RAMDISK_CREATED=false; }
+# As the real one does it.
+start_ramdisk_keeper() { echo "\$RAMDISK_PATH" > "$D/keeper"; RAMDISK_CREATED=false; }
 RAMDISK_PATH="$D/ramdisk"; RAMDISK_CREATED=true; RUN_NAME=x; NO_ARCHIVE=false; NO_CLEAN=false
 RUN_ANALYZE=false; BLOCKCHAIN_ARCHIVE_PCT=10; STOP_TIME_SECS=60
-trap 'echo "\$RAMDISK_CREATED" > "$D/mounted_at_exit"' EXIT
+trap 'echo "\$RAMDISK_CREATED" > "$D/created_at_exit"' EXIT
 RUN_DIR="$D/run"; RUN_TMP_DIR="$D/ns"; ARCHIVE_DIR="$D/run"; SHADOW_OUTPUT="$D/out"; DATA_DIR="$D/data"
 SHADOW_BIN="$D/shadow"; SCRIPT_DIR="$SCRIPT_DIR/.."; export MONEROSIM_SHADOW_CPU_PINNING=0
 : > "$D/out/shadow_agents.yaml"
@@ -225,8 +246,8 @@ DRIVER
     check "the stand-in Shadow is still alive" kill -0 "$standin"
     check ".shadow_pid in the run dir names it, start time included" [ "$(cat "$D/run/.shadow_pid" 2>/dev/null)" = "$standin $(proc_starttime "$standin")" ]
     check "run_env.sh has what --finish needs" grep -qE '^MONEROSIM_START_TIME="[0-9]+"$' "$D/out/run_env.sh"
-    check "the watchdog has the ramdisk" [ "$(cat "$D/watchdog" 2>/dev/null)" = "$standin $D/ramdisk" ]
-    check "the EXIT trap would not unmount it" [ "$(cat "$D/mounted_at_exit" 2>/dev/null)" = false ]
+    check "the ramdisk keeper was started" [ "$(cat "$D/keeper" 2>/dev/null)" = "$D/ramdisk" ]
+    check "the EXIT trap would not delete the ramdisk" [ "$(cat "$D/created_at_exit" 2>/dev/null)" = false ]
     check ".shadow_pid in the namespace too" [ -s "$D/ns/.shadow_pid" ]
     check "the message names the running Shadow and --finish" grep -q -- "still running (PID: $standin)" "$D/log"
     [[ -n "$standin" ]] && kill "$standin" 2>/dev/null

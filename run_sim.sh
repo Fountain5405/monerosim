@@ -59,7 +59,7 @@ DATA_DIR=""               # set in build_and_generate(): $RUN_DIR/shadow.data (S
 DAEMON_STDOUT_REQUEST=""  # "" = use the config, else keep|discard
 RAMDISK_REQUEST=""        # "" = off, "auto" = size from estimate, else explicit (e.g. "8G")
 RAMDISK_PATH=""           # set by create_ramdisk()
-RAMDISK_CREATED=false     # true from create_ramdisk() until the watchdog takes over
+RAMDISK_CREATED=false     # true from create_ramdisk() until Shadow is launched: an abort deletes it
 DISK_ESTIMATE_MB=""       # set by check_disk_space()
 PREFLIGHT_ONLY=false      # if true, exit after preflight without touching shadow.data or /tmp
 NO_ARCHIVE=false          # if true, skip the post-sim archive step (shadow.data, daemon logs,
@@ -147,7 +147,8 @@ Options:
                          limit: the run can use more. Deleted once the run is
                          archived. If run_sim.sh stops first (Ctrl-C, TERM), it
                          stays until ./run_sim.sh --finish <run_dir> archives the
-                         run; with --no-clean it stays until you delete it.
+                         run; with --no-clean, or if archiving fails, it stays
+                         until you delete it. A reboot loses it.
   --zfs-scratch [MOUNTPOINT]   Run on a file-backed ZFS scratch pool
                          (scripts/zfs_scratch.sh); MOUNTPOINT defaults to
                          $MONEROSIM_SCRATCH. Exits 1 if the pool is not
@@ -507,8 +508,14 @@ format_kb() {
 # ============================================================
 # --ramdisk puts the daemons' data dirs in a private folder in /dev/shm, the
 # RAM-backed (tmpfs) folder every Linux user can write to. A tmpfs of our own
-# would need root to mount, and again to unmount from the detached watchdog,
-# where sudo has no terminal to ask for a password on.
+# would need root to mount and unmount.
+#
+# It can hold the only copy of a run's data. The rule that keeps that safe:
+# once Shadow has been launched, a ramdisk with data in it is deleted in one
+# place, cleanup_tmp_monero, by the process that has just archived the run (or
+# was told --no-archive). Nothing works out from pid files or markers that a
+# run must have been archived: a file that is missing for another reason would
+# then cost the results. This way it costs RAM.
 RAMDISK_PARENT="/dev/shm"
 
 # Delete a ramdisk folder. Only ever a real folder of ours with the name
@@ -519,74 +526,72 @@ remove_ramdisk() {
     rm -rf -- "${path:?}" 2>/dev/null || true
 }
 
+# True if a ramdisk holds any file besides our record of its run. One that
+# cannot be searched counts as holding data.
+ramdisk_has_data() {
+    local file
+    file=$(find "$1" -type f ! -path "$1/.monerosim_run" -print -quit 2>/dev/null) || return 0
+    [[ -n "$file" ]]
+}
+
 # Record which run a ramdisk belongs to, in a dotfile at its root (the archive
-# and cleanup code only touch $DAEMON_DATA_BASE/monero-*). The next launch's
-# sweep_orphan_ramdisks reads it to tell an archived run's ramdisk from one that
-# still holds the only copy of a run's data. Needs RUN_DIR and RUN_TMP_DIR;
-# stored as absolute paths, since a later launch may run from anywhere.
+# and cleanup code only touch $DAEMON_DATA_BASE/monero-*), so that a later
+# launch can say what to do with it. report_kept_ramdisk adds why it was kept.
+# An absolute path, since a later launch may run from anywhere.
 write_ramdisk_record() {
     [[ -n "${RAMDISK_PATH:-}" ]] || return 0
-    printf 'run_dir=%s\nrun_tmp_dir=%s\n' "$(realpath -m "$RUN_DIR")" "$(realpath -m "$RUN_TMP_DIR")" \
-        2>/dev/null > "$RAMDISK_PATH/.monerosim_run" \
+    echo "run_dir=$(realpath -m "$RUN_DIR")" 2>/dev/null > "$RAMDISK_PATH/.monerosim_run" \
         || log_warn "Could not write $RAMDISK_PATH/.monerosim_run; a later launch will not know which run owns this ramdisk"
 }
 
-# Sweep ramdisks left by prior runs. A ramdisk of ours that no process has open
-# is deleted only when its data is safe to lose: it holds no files (a run
-# killed before it wrote anything), or its run was archived (the record names
-# a run dir without .shadow_pid, and the run is not marked .keep). Anything
-# else may hold the only copy of a run's daemon data, so it stays and a
-# warning says what to do. The ramdisk of a run still in flight is skipped silently.
+# Look at the ramdisks prior runs left. An empty one is deleted. One that holds
+# data stays, and a warning says what to do with it. One in use is skipped
+# silently.
 sweep_orphan_ramdisks() {
-    local found=0 kept=0 d rec run_dir run_tmp_dir mpid
+    local found=0 kept=0 d rec run_dir why mpid
     for d in "$RAMDISK_PARENT"/monerosim_ramdisk_*; do
         [[ -d "$d" && ! -L "$d" ]] || continue
-        # Another user's ramdisk: lsof below can't see their processes, so
-        # it would look orphaned even mid-run. Never touch what we don't own.
         if [[ ! -O "$d" ]]; then
             log_info "Leaving ramdisk $d (owned by another user)"
             continue
         fi
-        # Anyone using it?
-        [[ -z "$(lsof +D "$d" 2>/dev/null | tail -n +2)" ]] || continue
         rec="$d/.monerosim_run"
-        run_dir=""; run_tmp_dir=""
+        run_dir=""; why=""
         if [[ -f "$rec" ]]; then
             run_dir=$(sed -n 's/^run_dir=//p' "$rec" | head -n 1)
-            run_tmp_dir=$(sed -n 's/^run_tmp_dir=//p' "$rec" | head -n 1)
+            why=$(sed -n 's/^kept=//p' "$rec" | tail -n 1)
         fi
-        # A run still being set up (or running) has no open file and no
-        # .shadow_pid yet, but may hold data: its owner's .owner_pid is
-        # live, or, before the record exists, the run_sim.sh whose pid is
-        # in the name (monerosim_ramdisk_<pid>.<random>) is still running.
-        [[ -n "$run_dir" ]] && pid_file_is_live "$run_dir/.owner_pid" && continue
+        # In use: the run's run_sim.sh (or --finish) or its Shadow is alive,
+        # or, before the record exists, the run_sim.sh whose pid is in the
+        # name (monerosim_ramdisk_<pid>.<random>).
+        if [[ -n "$run_dir" ]]; then
+            pid_file_is_live "$run_dir/.owner_pid" && continue
+            pid_file_is_live "$run_dir/.shadow_pid" && continue
+        fi
         mpid=${d##*_}; mpid=${mpid%%.*}
         if [[ "$mpid" =~ ^[0-9]+$ && "$mpid" != "$$" ]] \
                 && grep -qa 'run_sim\.sh' "/proc/$mpid/cmdline" 2>/dev/null; then
             continue
         fi
-        if [[ -z "$(find "$d" -type f ! -path "$rec" -print -quit 2>/dev/null)" ]]; then
-            :   # no data: a run killed before it wrote anything
-        elif [[ -n "$run_dir" && -d "$run_dir" && ! -e "$run_dir/.shadow_pid" ]] \
-                && [[ -z "$run_tmp_dir" || ! -e "$run_tmp_dir/.keep" ]]; then
-            :   # archived
-        else
-            if [[ -n "$run_dir" && -e "$run_dir/.shadow_pid" ]]; then
-                log_warn "Leaving ramdisk $d: run $run_dir is not archived yet. Archive it (this also deletes the ramdisk): ./run_sim.sh --finish $run_dir"
-            elif [[ -n "$run_tmp_dir" && -e "$run_tmp_dir/.keep" ]]; then
-                log_warn "Leaving ramdisk $d ($(head -n 1 "$run_tmp_dir/.keep")). Delete it when you are done: rm -rf ${d:?}"
-            else
-                log_warn "Leaving ramdisk $d: cannot tell whether its run was archived. If you do not need its data: rm -rf ${d:?}"
-            fi
-            kept=$((kept + 1))
+        if ! ramdisk_has_data "$d"; then
+            log_info "Deleting empty ramdisk: $d"
+            remove_ramdisk "$d"
+            found=$((found + 1))
             continue
         fi
-        log_warn "Deleting stale ramdisk: $d"
-        remove_ramdisk "$d"
-        found=$((found + 1))
+        if [[ -n "$run_dir" && -e "$run_dir/.shadow_pid" ]]; then
+            log_warn "Leaving ramdisk $d: run $run_dir is not archived yet. Archive it (this also deletes the ramdisk): ./run_sim.sh --finish $run_dir"
+        elif [[ -n "$(lsof +D "$d" 2>/dev/null | tail -n +2)" ]]; then
+            continue    # a process has it open: no advice to delete it
+        elif [[ -n "$why" ]]; then
+            log_warn "Leaving ramdisk $d ($why). Delete it when you are done: rm -rf ${d:?}"
+        else
+            log_warn "Leaving ramdisk $d: cannot tell whether its run was archived. If you do not need its data: rm -rf ${d:?}"
+        fi
+        kept=$((kept + 1))
     done
     if [[ $found -gt 0 ]]; then
-        log_info "Deleted $found stale ramdisk(s)."
+        log_info "Deleted $found empty ramdisk(s)."
     fi
     if [[ $kept -gt 0 ]]; then
         log_info "Left $kept ramdisk(s) in place (see the warnings above)."
@@ -665,7 +670,7 @@ create_ramdisk() {
 }
 
 # Pre-shadow trap path: if we abort before shadow is launched, delete the ramdisk.
-# Once the watchdog is running it owns cleanup, so this is a no-op.
+# After the launch it holds a run's data, and this is a no-op.
 cleanup_ramdisk_pre_shadow() {
     if [[ "$RAMDISK_CREATED" == true && -n "$RAMDISK_PATH" ]]; then
         # The terminal may be gone; a failed message must not stop the delete.
@@ -716,10 +721,21 @@ on_signal() {
             echo "Archive when done: ./run_sim.sh --finish $RUN_DIR"
             echo "                   (waits for Shadow to exit, then archives and prints the summary)"
             echo "Kill simulation:   kill $SHADOW_PID"
-            if [[ -n "${RAMDISK_PATH:-}" ]]; then
-                echo "Ramdisk:           $RAMDISK_PATH stays until --finish has archived the run."
-                echo "                   Later launches leave it alone."
-            fi
+        } || true
+    elif [[ -n "${SHADOW_PID:-}" && -f "${RUN_DIR:-}/.shadow_pid" ]]; then
+        # Shadow has exited, and end_of_run is not through.
+        {
+            echo ""
+            echo -e "${YELLOW}run_sim.sh stopped before it had finished the run (archive, clean up).${NC}"
+            echo "Finish it:         ./run_sim.sh --finish $RUN_DIR"
+        } || true
+    else
+        exit "$1"
+    fi
+    if [[ -n "${RAMDISK_PATH:-}" ]]; then
+        {
+            echo "Ramdisk:           $RAMDISK_PATH stays until --finish has archived the run."
+            echo "                   Later launches leave it alone. A reboot loses it."
         } || true
     fi
     exit "$1"
@@ -738,69 +754,38 @@ shadow_is_running() {
         && [[ "$(proc_starttime "$SHADOW_PID")" == "${SHADOW_START:-}" ]]
 }
 
-# Body of the detached ramdisk watchdog (start_ramdisk_watchdog runs it in a
-# session of its own, so it outlives run_sim.sh). The ramdisk holds the
-# daemons' data dirs, which the end of the run archives, so "Shadow exited" is
-# not the moment to delete it: that raced archive_results. Wait until Shadow
-# (pid, start time checked) AND the run's owner are gone. The owner is
-# whatever .owner_pid in the run dir names: this run_sim.sh, or a later
-# `run_sim.sh --finish`. Then delete it, unless
-#   - the run's namespace is marked .keep (--no-clean, or a failed archive
-#     whose only copy is on the ramdisk), or
-#   - the run dir still has its .shadow_pid: end_of_run removes it, so the
-#     owner died before archiving finished and the ramdisk holds the only
-#     copy of the daemon data. `run_sim.sh --finish` archives it and then
-#     deletes the ramdisk (finish_remove_ramdisk).
-# A ramdisk left this way stays until then: a later launch's
-# sweep_orphan_ramdisks leaves it alone too (see write_ramdisk_record).
-# Args: shadow_pid shadow_start run_dir namespace_dir ramdisk_path
-ramdisk_watchdog() {
-    local shadow_pid="$1" shadow_start="$2" run_dir="$3" ns_dir="$4" path="$5"
-    while { [[ -d "/proc/$shadow_pid" ]] && [[ "$(proc_starttime "$shadow_pid")" == "$shadow_start" ]]; } \
-            || pid_file_is_live "$run_dir/.owner_pid"; do
-        sleep "${RAMDISK_WATCHDOG_POLL:-5}"
-    done
-    [[ -n "$ns_dir" && -f "$ns_dir/.keep" ]] && return 0
-    [[ -f "$run_dir/.shadow_pid" ]] && return 0
-    sleep 2  # let any final fsync settle
-    remove_ramdisk "$path"
-}
-
-# The functions the watchdog's own bash needs. setup_ramdisk stores them in
-# RAMDISK_WATCHDOG_SRC, so that starting the watchdog with INT/TERM held
-# (plan_and_launch_shadow) needs no command substitution a Ctrl-C would kill.
-ramdisk_watchdog_src() {
-    declare -f proc_starttime_into proc_starttime pid_file_is_live remove_ramdisk ramdisk_watchdog
-}
-
-# Detached watchdog: deletes the ramdisk once the run is over (see ramdisk_watchdog), regardless of why run_sim.sh ends.
-# Survives Ctrl-C of run_sim.sh because, like shadow, it is in its own
-# setsid session.
-start_ramdisk_watchdog() {
-    local shadow_pid="$1"
-    local path="$2"
+# Start a process that does nothing but exist for as long as the ramdisk does.
+# It keeps this login session open: systemd-logind deletes a user's files in
+# /dev/shm once their last session has ended (RemoveIPC, on by default), and a
+# session lasts as long as any process started from it. When run_sim.sh was
+# stopped and Shadow has exited, nothing else would be left to hold it while
+# the ramdisk waits for --finish. It never deletes anything.
+start_ramdisk_keeper() {
+    # setsid: out of reach of Ctrl-C and a closing terminal, like Shadow.
     # 9<&-: it starts inside run_simulation's CPU-plan lock and must not hold it.
-    setsid bash -c "${RAMDISK_WATCHDOG_SRC:-$(ramdisk_watchdog_src)}
-        ramdisk_watchdog \"\$@\"" ramdisk_watchdog \
-        "$shadow_pid" "${SHADOW_START:-0}" "$RUN_DIR" "$RUN_TMP_DIR" "$path" </dev/null >/dev/null 2>&1 9<&- &
+    setsid bash -c 'cd /; while [[ -d "$1" ]]; do sleep 5; done' monerosim_ramdisk_keeper "$RAMDISK_PATH" \
+        </dev/null >/dev/null 2>&1 9<&- &
     disown
-    # Watchdog now owns cleanup; the pre-shadow trap path becomes a no-op.
+    # From here on the ramdisk holds a run's data: an abort must not delete it.
     RAMDISK_CREATED=false
-    log_ok "Ramdisk watchdog detached (deletes the ramdisk once shadow PID $shadow_pid is gone and the run is archived)" || true
 }
 
-# End of a `--finish` on a --ramdisk run: the watchdog left the ramdisk for us
-# (see ramdisk_watchdog). Delete it now that the run is archived, unless the
-# namespace is marked .keep (--no-clean, or archiving failed).
-finish_remove_ramdisk() {
-    [[ -n "$FINISH_DIR" && -n "${RAMDISK_PATH:-}" ]] || return 0
-    [[ -d "$RAMDISK_PATH" ]] || return 0
-    if [[ -n "$RUN_TMP_DIR" && -f "$RUN_TMP_DIR/.keep" ]]; then
-        log_warn "Ramdisk $RAMDISK_PATH stays ($(head -n 1 "$RUN_TMP_DIR/.keep"))."
-        log_warn "  Delete it when you are done: rm -rf ${RAMDISK_PATH:?}"
-        return 0
+# The end of a run (also with --finish). cleanup_tmp_monero has deleted the
+# ramdisk if the run was archived. One that is still there was kept on purpose
+# or could not be archived, and may be the only copy: say so, and leave the
+# reason in it for later launches. Deletes nothing.
+report_kept_ramdisk() {
+    [[ -n "${RAMDISK_PATH:-}" && -d "$RAMDISK_PATH" ]] || return 0
+    local why="it could not be deleted"
+    if [[ "${ARCHIVE_FAILED:-false}" == true ]]; then
+        why="run ${RUN_ID:-} could not be archived"
+    elif [[ "$NO_CLEAN" == true ]]; then
+        why="run ${RUN_ID:-} was kept by --no-clean"
     fi
-    remove_ramdisk "$RAMDISK_PATH"
+    echo "kept=$why" 2>/dev/null >> "$RAMDISK_PATH/.monerosim_run" || true
+    log_warn "The ramdisk $RAMDISK_PATH stays: $why."
+    log_warn "  It holds RAM, and a reboot loses it. Later launches leave it alone."
+    log_warn "  Copy out what you need, then delete it: rm -rf ${RAMDISK_PATH:?}"
 }
 
 # Top-level orchestrator: create the ramdisk. build_and_generate hands its path
@@ -820,7 +805,6 @@ setup_ramdisk() {
     # into archiving a simulation that is still running.
     trap 'cleanup_ramdisk_pre_shadow' EXIT
 
-    RAMDISK_WATCHDOG_SRC=$(ramdisk_watchdog_src)
     create_ramdisk "$RAMDISK_REQUEST"
     log_ok "Daemon data dirs go to $RAMDISK_PATH (generator --daemon-data-dir)"
 }
@@ -1755,7 +1739,7 @@ plan_and_launch_shadow() {
     log_info "Starting Shadow (data dir: $DATA_DIR)..."
     # INT/TERM/HUP are held from the fork until the run can be finished without
     # this process: the pid files, --finish's options and the ramdisk
-    # watchdog. on_signal exits, and an exit in between left a running Shadow
+    # keeper. on_signal exits, and an exit in between left a running Shadow
     # that no file names, that --finish refused, or whose ramdisk the EXIT
     # trap removed. Held, not ignored: a handler is reset in the child, an
     # ignored signal would be inherited by Shadow. No $(...) in this region:
@@ -1783,11 +1767,7 @@ plan_and_launch_shadow() {
     printf -v START_TIME_FMT '%(%Y-%m-%d %H:%M:%S)T' "$START_TIME"
     record_finish_options \
         || log_warn "Could not record the run's options in run_env.sh (--finish will not work)"
-    # If we created a ramdisk, hand cleanup off to the detached watchdog
-    # so it survives Ctrl-C of run_sim.sh while shadow keeps running.
-    if [[ -n "${RAMDISK_PATH:-}" ]]; then
-        start_ramdisk_watchdog "$SHADOW_PID" "$RAMDISK_PATH"
-    fi
+    [[ -z "${RAMDISK_PATH:-}" ]] || start_ramdisk_keeper
     install_signal_traps
     [[ -z "$pending_signal" ]] || on_signal "$pending_signal"
 
@@ -2337,7 +2317,9 @@ archive_results() {
     # Copy monitoring data (generated by simulation-monitor agent)
     local monitor_dir="$SHARED_DIR/monitoring"
     if [[ -d "$monitor_dir" ]]; then
-        if cp -r "$monitor_dir" "$ARCHIVE_DIR/monitoring"; then
+        # -T: after an interrupted archive, --finish copies over the first
+        # copy, not into it.
+        if cp -rT "$monitor_dir" "$ARCHIVE_DIR/monitoring"; then
             log_ok "Monitoring data archived (final_report.json, history.jsonl)"
         else
             log_err "Could not copy $monitor_dir to $ARCHIVE_DIR/monitoring"
@@ -2651,16 +2633,10 @@ cleanup_tmp_monero() {
         # run and rm -rf's. Mark it kept so the next launch (any checkout)
         # leaves it alone. Written last, so a run that crashes never
         # hides behind the marker.
-        # Under --ramdisk the daemon dirs are on the ramdisk, and the same
-        # marker tells the ramdisk watchdog and --finish to leave it.
+        # Under --ramdisk the daemon dirs are elsewhere, the namespace is still ours.
         if [[ -n "$RUN_TMP_DIR" && -d "$RUN_TMP_DIR" ]] \
                 && [[ "$DAEMON_DATA_BASE" == "$RUN_TMP_DIR" || -n "${RAMDISK_PATH:-}" ]]; then
             echo "kept by --no-clean: run $RUN_ID, $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RUN_TMP_DIR/.keep"
-        fi
-        if [[ -n "${RAMDISK_PATH:-}" ]]; then
-            log_warn "The ramdisk $RAMDISK_PATH stays (it holds RAM until you delete it)."
-            log_warn "  Delete it when you are done: rm -rf ${RAMDISK_PATH:?}"
-            log_warn "  Later launches leave it alone."
         fi
         return
     fi
@@ -2668,6 +2644,11 @@ cleanup_tmp_monero() {
     local tmp_size
     tmp_size=$(du -shc "$DAEMON_DATA_BASE"/monero-* 2>/dev/null | tail -1 | cut -f1 || true)
     rm -rf "${DAEMON_DATA_BASE:?}"/monero-* 2>/dev/null || true
+    # A ramdisk is this run's alone and goes whole (Cuprate nodes also have a
+    # cuprate-<id>/ there), if it is where the archive steps have just read.
+    if [[ -n "${RAMDISK_PATH:-}" && "$DAEMON_DATA_BASE" == "$RAMDISK_PATH" ]]; then
+        remove_ramdisk "$RAMDISK_PATH"
+    fi
     # Namespaced run dir: with --full everything of value has been moved or
     # copied into the archive, so remove the whole per-run dir.
     # (--ramdisk: the daemon dirs were elsewhere, the namespace is still ours.)
@@ -2813,7 +2794,7 @@ archive_transaction_registry() {
     # lock. Copy the directory as-is, then materialize the legacy
     # transactions.json array for tools that still expect a single array.
     if [[ -d "$SHARED_DIR/transactions" ]]; then
-        if ! cp -r "$SHARED_DIR/transactions" "$tx_dir/transactions"; then
+        if ! cp -rT "$SHARED_DIR/transactions" "$tx_dir/transactions"; then     # -T: as for monitoring/
             log_err "Could not copy $SHARED_DIR/transactions to $tx_dir/transactions"
             failed=$((failed + 1))
         else
@@ -3080,12 +3061,15 @@ end_of_run() {
     else
         archive_results
     fi
-    print_summary
-
-    # The run is over: --finish has nothing left to do here.
+    # The run is over: --finish has nothing left to do here. Before the summary,
+    # so that a Ctrl-C during it does not leave an archived run asking for one.
     rm -f "$RUN_DIR/.shadow_pid"
     [[ -z "$RUN_TMP_DIR" ]] || rm -f "$RUN_TMP_DIR/.shadow_pid"
-    finish_remove_ramdisk
+
+    # "|| true": the summary is only for show. One that trips over an odd report
+    # must not cost the lines below, or decide the exit status.
+    print_summary || true
+    report_kept_ramdisk
 
     # Propagate simulation failure to the caller. run_sim.sh previously warned
     # about a non-zero Shadow exit and then fell off the end returning 0, so
@@ -3170,7 +3154,7 @@ finish_run() {
     # The daemons' logs and chain data are what there is to archive. Without
     # them a "finished" run would read complete and hold nothing.
     if [[ -n "$RAMDISK_PATH" ]] && ! compgen -G "$RAMDISK_PATH/monero-*" > /dev/null; then
-        log_err "--finish: the data in this run's ramdisk $RAMDISK_PATH is gone (a reboot empties it): no daemon logs or chain data are left."
+        log_err "--finish: the data in this run's ramdisk $RAMDISK_PATH is gone (a reboot empties it, and so can a full logout): no daemon logs or chain data are left."
         log_err "  Nothing was archived. What is left of the run: $dir and ${RUN_TMP_DIR:-<no /tmp namespace>}"
         exit 1
     fi

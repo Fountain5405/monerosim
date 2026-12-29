@@ -32,7 +32,7 @@ SLOW = {
     "test_update_sh.sh": 21,
     "test_setup_install.sh": 14,
     "test_scaling_sweep_cleanup.sh": 14,
-    "test_ramdisk_watchdog.sh": 9,
+    "test_ramdisk_end.sh": 9,
     "test_monitor_interrupt.sh": 9,
     "test_finish_run.sh": 9,
     "test_setup_unattended.sh": 8,

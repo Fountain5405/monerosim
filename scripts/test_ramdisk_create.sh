@@ -89,6 +89,13 @@ done
 check "a ramdisk with data: deleted" [ ! -e "$T/shm/monerosim_ramdisk_1.x" ]
 check "another name: kept" [ -d "$T/shm/other" ]
 check "a symlink: kept, and its target" [ -L "$T/shm/monerosim_ramdisk_2.x" -a -d "$T/target" ]
+# Nobody else's folder can be made here without root, so the question is turned
+# round: with -O asked of / (root's), every folder counts as someone else's.
+if [[ $EUID -ne 0 ]]; then
+    mkdir "$T/shm/monerosim_ramdisk_3.x"
+    ( eval "$(fn_body remove_ramdisk | sed 's|-O "$path"|-O /|')"; remove_ramdisk "$T/shm/monerosim_ramdisk_3.x" )
+    check "another user's ramdisk: kept" [ -d "$T/shm/monerosim_ramdisk_3.x" ]
+fi
 
 echo "== no sudo"
 check "sudo was never called" [ ! -e "$T/sudo.calls" ]
