@@ -307,6 +307,8 @@ while [[ $# -gt 0 ]]; do
             ;;
         --archive-blockchain)
             [[ $# -ge 2 ]] || { echo "Error: $1 needs a value" >&2; exit 2; }
+            [[ "$2" =~ ^(100|[0-9]{1,2}(\.[0-9]+)?)$ ]] \
+                || { echo "Error: $1 takes a percentage from 0 to 100, without a % sign, not '$2'" >&2; exit 2; }
             BLOCKCHAIN_ARCHIVE_PCT="$2"
             shift 2
             ;;
@@ -2494,6 +2496,14 @@ generate_summary_report() {
     fi
 }
 
+# COUNT lines of stdin, picked by SEED: the same ones every time, so that a
+# second archive pass (--finish) does not add others. sort -R takes 16 bytes of
+# seed for a list of any length. shuf takes more the longer the list is, and
+# picks nothing at all when they run out.
+pick_lines() {      # <count> <seed>
+    sort -R --random-source=<(md5sum <<<"$2") | awk -v n="$1" 'NR <= n'
+}
+
 archive_blockchain_snapshots() {
     log_info "Archiving blockchain snapshots..."
 
@@ -2518,15 +2528,22 @@ archive_blockchain_snapshots() {
     if [[ -n "$BLOCKCHAIN_ARCHIVE_PCT" ]]; then
         # Percentage mode: archive N% of all blockchains
         local pct=$BLOCKCHAIN_ARCHIVE_PCT
-        local count=$(python3 -c "import math; print(max(1, math.ceil($total * $pct / 100)))")
+        local count picked=0
+        count=$(python3 -c 'import math, sys
+n, pct = int(sys.argv[1]), float(sys.argv[2])
+print(max(1, math.ceil(n * pct / 100)))' "$total" "$pct")
         log_info "Archiving $count of $total blockchains (${pct}%)"
 
-        # Select evenly: take every Nth node to get a representative sample
-        # Process substitution, not a pipe, so $failed survives the loop.
+        # Process substitution, not a pipe, so the counts survive the loop.
         while read -r data_dir; do
             [[ -n "$data_dir" ]] || continue
+            picked=$((picked + 1))
             copy_blockchain_snapshot "$data_dir" || failed=$((failed + 1))
-        done < <(echo "$all_dirs" | shuf --random-source=<(echo "$STOP_TIME_SECS") 2>/dev/null | head -"$count" | sort)
+        done < <(pick_lines "$count" "$STOP_TIME_SECS" <<<"$all_dirs" | sort)
+        if [[ "$picked" != "$count" ]]; then
+            log_err "Blockchain snapshots: only $picked of $count nodes picked"
+            failed=$((failed + 1))
+        fi
     else
         # Default: 1 per type (miner, user, relay)
         local miner_dirs user_dirs relay_dirs
@@ -2538,10 +2555,10 @@ archive_blockchain_snapshots() {
             copy_blockchain_snapshot "$(echo "$miner_dirs" | head -1)" || failed=$((failed + 1))
         fi
         if [[ -n "$user_dirs" ]]; then
-            copy_blockchain_snapshot "$(echo "$user_dirs" | shuf 2>/dev/null | head -1)" || failed=$((failed + 1))
+            copy_blockchain_snapshot "$(pick_lines 1 "$RUN_ID" <<<"$user_dirs")" || failed=$((failed + 1))
         fi
         if [[ -n "$relay_dirs" ]]; then
-            copy_blockchain_snapshot "$(echo "$relay_dirs" | shuf 2>/dev/null | head -1)" || failed=$((failed + 1))
+            copy_blockchain_snapshot "$(pick_lines 1 "$RUN_ID" <<<"$relay_dirs")" || failed=$((failed + 1))
         fi
     fi
 
@@ -2551,7 +2568,10 @@ archive_blockchain_snapshots() {
 copy_blockchain_snapshot() {
     local data_dir="$1"
 
-    [[ -z "$data_dir" ]] && return
+    if [[ -z "$data_dir" ]]; then
+        log_err "Blockchain snapshots: no node picked"
+        return 1
+    fi
 
     local node_name
     node_name=$(basename "$data_dir")

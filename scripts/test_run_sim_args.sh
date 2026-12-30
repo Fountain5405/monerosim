@@ -37,6 +37,18 @@ for opt in --config --finish --name --reachable --turnover-session --turnover-do
     fi
 done
 
+echo "== --archive-blockchain takes a percentage"
+for v in 50% half 101 100.5 -5 ""; do
+    out=$(timeout 60 bash "$RUN_SIM" --no-build --archive-blockchain "$v" --config "$T/none.yaml" 2>&1); rc=$?
+    if [[ $rc -eq 2 ]] && grep -q -- "--archive-blockchain" <<<"$out"; then pass "'$v' is refused"
+    else fail "'$v': rc=$rc: $(tail -1 <<<"$out")"; fi
+done
+for v in 0 12.5 100; do
+    out=$(timeout 60 bash "$RUN_SIM" --no-build --archive-blockchain "$v" --config "$T/none.yaml" 2>&1); rc=$?
+    if [[ $rc -ne 0 ]] && ! grep -q -- "--archive-blockchain" <<<"$out"; then pass "'$v' is taken (and the missing config is what stops it)"
+    else fail "'$v': rc=$rc: $(tail -1 <<<"$out")"; fi
+done
+
 echo "== --config relative to the caller's directory"
 mkdir -p "$T/elsewhere/sub"
 cp "$REPO/test_configs/quickstart.yaml" "$T/elsewhere/sub/mine.yaml"
