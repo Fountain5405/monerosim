@@ -2524,9 +2524,10 @@ generate_summary_report() {
 # COUNT lines of stdin, picked by SEED: the same ones every time, so that a
 # second archive pass (--finish) does not add others. sort -R takes 16 bytes of
 # seed for a list of any length. shuf takes more the longer the list is, and
-# picks nothing at all when they run out.
+# picks nothing at all when they run out. LC_ALL=C: the order of sort -R depends
+# on the locale.
 pick_lines() {      # <count> <seed>
-    sort -R --random-source=<(md5sum <<<"$2") | awk -v n="$1" 'NR <= n'
+    LC_ALL=C sort -R --random-source=<(md5sum <<<"$2") | awk -v n="$1" 'NR <= n'
 }
 
 archive_blockchain_snapshots() {
@@ -2556,7 +2557,7 @@ archive_blockchain_snapshots() {
         local count picked=0
         count=$(python3 -c 'import math, sys
 n, pct = int(sys.argv[1]), float(sys.argv[2])
-print(max(1, math.ceil(n * pct / 100)))' "$total" "$pct")
+print(min(n, max(1, math.ceil(n * pct / 100))))' "$total" "$pct")
         log_info "Archiving $count of $total blockchains (${pct}%)"
 
         # Process substitution, not a pipe, so the counts survive the loop.
@@ -2584,6 +2585,9 @@ print(max(1, math.ceil(n * pct / 100)))' "$total" "$pct")
         fi
         if [[ -n "$relay_dirs" ]]; then
             copy_blockchain_snapshot "$(pick_lines 1 "$RUN_ID" <<<"$relay_dirs")" || failed=$((failed + 1))
+        fi
+        if [[ -z "$miner_dirs$user_dirs$relay_dirs" ]]; then    # other names: one of them all
+            copy_blockchain_snapshot "$(pick_lines 1 "$RUN_ID" <<<"$all_dirs")" || failed=$((failed + 1))
         fi
     fi
 
@@ -2801,13 +2805,14 @@ archive_daemon_logs() {
     # reads this layout directly. The Dandelion++ relay logs
     # (--sim-log-txrelay=txrelay.jsonl, studies/antiproxy/patches/monero-sim-txrelay-log.patch)
     # resolve the same way and are archived the same way.
-    # The find is rooted at the monero-* dirs, not at $DAEMON_DATA_BASE: that
+    # Only the monero-* dirs are searched, not all of $DAEMON_DATA_BASE: that
     # base is normally this run's own /tmp/monerosim-<run_id>/, but a config
     # may point daemon_data_dir at a shared /tmp, and we must never sweep up a
-    # concurrent run's dumps.
+    # concurrent run's dumps. A glob, not find: thousands of dirs do not fit on
+    # one command line.
     local dump_count=0 txrelay_count=0
     local dump_file dump_rel dump_node
-    while IFS= read -r dump_file; do
+    for dump_file in "$DAEMON_DATA_BASE"/monero-*/{,*/}{peerlist_dump,txrelay}.jsonl; do
         [[ -f "$dump_file" ]] || continue
         dump_rel=${dump_file#"$DAEMON_DATA_BASE"/}
         dump_node=${dump_rel%%/*}
@@ -2822,7 +2827,7 @@ archive_daemon_logs() {
         else
             dump_count=$((dump_count + 1))
         fi
-    done < <(find "$DAEMON_DATA_BASE"/monero-* -maxdepth 2 \( -name 'peerlist_dump.jsonl' -o -name 'txrelay.jsonl' \) -type f 2>/dev/null)
+    done
 
     if [[ $((count + cup_count)) -gt 0 ]]; then
         local total_size

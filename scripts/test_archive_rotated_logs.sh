@@ -52,6 +52,16 @@ left=$(ls "$DAEMON_DATA_BASE/monero-miner-001" | grep -c '^bitmonero.log' || tru
 [[ -f "$DAEMON_DATA_BASE/monero-miner-001/fake/lmdb/data.mdb" && ! -e "$d/data.mdb" ]] \
     && pass "database files are not archived as logs" || fail "database file handling changed"
 
+echo "== (a2) more daemon dirs than fit on one command line: the dumps are archived all the same"
+setup
+DAEMON_DATA_BASE="$T/tmp/$(printf 'x%.0s' {1..230})"
+mkdir -p "$DAEMON_DATA_BASE"/monero-relay-{1..700}/fake
+for i in 1 350 700; do echo "$i" > "$DAEMON_DATA_BASE/monero-relay-$i/fake/peerlist_dump.jsonl"; echo "$i" > "$DAEMON_DATA_BASE/monero-relay-$i/txrelay.jsonl"; done
+( ulimit -s 256; ! /bin/true "$DAEMON_DATA_BASE"/monero-* ) 2>/dev/null && pass "(the list is too long here)" || fail "the list fits: this case tests nothing"
+( ulimit -s 256; archive_daemon_logs ) >/dev/null 2>&1; rc=$?
+got=$(find "$ARCHIVE_DIR/daemon_logs" -name '*.jsonl' | wc -l)
+[[ $rc -eq 0 && $got -eq 6 ]] && pass "3 peer-list dumps and 3 relay logs archived" || fail "rc=$rc, $got of 6 archived"
+
 echo "== (b) a failed move of a rotated piece fails the step and keeps that piece"
 setup
 mkdir -p "$ARCHIVE_DIR/daemon_logs/monero-miner-001/bitmonero.log-20261219-051000/blocker"

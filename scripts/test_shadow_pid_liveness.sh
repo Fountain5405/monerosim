@@ -72,6 +72,7 @@ check "run_dir_shadow_pid finds nothing"     bash -c "source '$SCRIPT_DIR/run_di
 check "disk reservation no longer lists it"  [ -z "$(live_runs)" ]
 out=$(bash "$SCRIPT_DIR/sweep_stale_runs.sh" "$T/tmp")
 grep -q "^unarch .*monerosim-$ID" <<<"$out" && pass "sweep lists it never archived" || fail "sweep: $out"
+mkdir -p "$RUN/shadow_output"; echo "MONEROSIM_DAEMON_DATA_DIR=\"$NS\"" > "$RUN/shadow_output/run_env.sh"
 out=$(bash "$SCRIPT_DIR/compress_archives.sh" "$RUN" 2>&1)
 check "compress_archives leaves it for --finish" [ ! -e "$RUN/daemon_logs/miner-001/bitmonero.log.gz" ]
 grep -q -- "--finish" <<<"$out" && pass "compress_archives names --finish" || fail "compress_archives: $out"

@@ -49,10 +49,25 @@ def test_live_run_is_untouched(tmp_path):
     assert _log(a).exists() and not Path(str(_log(a)) + ".gz").exists()
 
 
+def _unarchived(a, *, daemon_data_dir):
+    (a / ".shadow_pid").write_text(f"{DEAD - 1} 1\n")
+    (a / "shadow_output").mkdir()
+    (a / "shadow_output" / "run_env.sh").write_text(f'MONEROSIM_DAEMON_DATA_DIR="{daemon_data_dir}"\n')
+
+
+def test_run_whose_daemon_data_is_gone_is_compressed(tmp_path):
+    # Killed, never archived, /tmp cleared since: --finish refuses it, so there is nothing to wait for.
+    a = _run_dir(tmp_path, "20261004_120000_killed", owner=DEAD)
+    _unarchived(a, daemon_data_dir=tmp_path / "gone")
+    r = _run([str(a)])
+    assert r.returncode == 0 and "--finish" not in r.stderr
+    assert not _log(a).exists() and Path(str(_log(a)) + ".gz").exists()
+
+
 def test_run_that_is_not_archived_is_untouched(tmp_path):
     # --finish still has to move the whole log over what is here.
     a = _run_dir(tmp_path, "20261004_120000_failed", owner=DEAD)
-    (a / ".shadow_pid").write_text(f"{DEAD - 1} 1\n")
+    _unarchived(a, daemon_data_dir=tmp_path)
     b = _run_dir(tmp_path, "20261004_130000_done", owner=DEAD)
     r = _run([str(a), str(b)])
     assert "--finish" in r.stderr

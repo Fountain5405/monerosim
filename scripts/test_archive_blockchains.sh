@@ -37,7 +37,7 @@ done > "$T/shadow_agents.yaml"
 # archive DIR PCT RUN_ID: one archive pass into DIR. Sets RC and PICKED, the nodes archived there.
 archive() {
     ARCHIVE_DIR="$T/$1"; BLOCKCHAIN_ARCHIVE_PCT="$2"; RUN_ID="$3"; STOP_TIME_SECS=28800; ERR=""
-    mkdir -p "$ARCHIVE_DIR"; cp "$T/shadow_agents.yaml" "$ARCHIVE_DIR/"
+    mkdir -p "$ARCHIVE_DIR"; cp "${AGENTS:-$T/shadow_agents.yaml}" "$ARCHIVE_DIR/shadow_agents.yaml"
     RC=0; archive_blockchain_snapshots 2>/dev/null || RC=$?
     PICKED=$(ls "$ARCHIVE_DIR/blockchain" 2>/dev/null)
 }
@@ -55,6 +55,9 @@ archive all 100 run1
 check "100%: all 60" picked 60
 archive tiny 0.1 run1
 check "0.1%: one, not none" picked 1
+archive over 150 run1       # not taken at launch any more, but an older run_sim.sh may have recorded it
+check "150%: all 60" picked 60
+check "150%: no failed step" [ "$RC" -eq 0 ]
 
 echo "== default: the first miner, one user, one relay"
 archive default "" run1; first=$PICKED
@@ -64,9 +67,26 @@ check "one user" picked 1 '^monero-user-'
 check "one relay" picked 1 '^monero-relay-'
 archive default "" run1
 check "second pass: the same three" [ "$PICKED" = "$first" ]
+# A --finish from cron or over a bare ssh has another locale than the terminal.
+utf=$(locale -a 2>/dev/null | grep -iE '^[a-z]{2}_[A-Z]{2}\.utf-?8$' | head -1)
+if [[ -n "$utf" ]]; then
+    LC_ALL=C archive locale "" run1; first=$PICKED
+    LC_ALL="$utf" archive locale "" run1
+    check "second pass, C and then $utf: the same three" [ "$PICKED" = "$first" ]
+else
+    echo "  SKIP no UTF-8 locale to compare with"
+fi
 seen=""
 for i in 2 3 4 5 6 7 8 9; do archive "default$i" "" "run$i"; seen+="$(grep relay <<<"$PICKED")"$'\n'; done
 check "other runs pick for themselves" [ "$(sort -u <<<"$seen" | grep -c .)" -gt 1 ]
+
+echo "== default, no node named miner-, user- or relay-"
+for n in alice bob carol; do
+    mkdir -p "$T/data/monero-$n/fake/lmdb"; echo "monero-$n" > "$T/data/monero-$n/fake/lmdb/data.mdb"
+    echo "    args: --data-dir=$T/data/monero-$n --log-level=1"
+done > "$T/other_names.yaml"
+AGENTS="$T/other_names.yaml" archive names "" run1
+check "one chain, not none" picked 1
 
 echo "== the pick fails"
 sort() { [[ "$1" == -R ]] && return 1; command sort "$@"; }

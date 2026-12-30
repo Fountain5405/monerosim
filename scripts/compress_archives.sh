@@ -16,8 +16,9 @@
 # Live runs (owner pid still alive, see run_dir_lib.sh) are skipped: a running
 # sim still appends to its logs. So are runs that are not archived yet
 # (.shadow_pid is still there): --finish moves the whole logs to where a failed
-# or interrupted archive left parts of them. Re-running is safe; .gz files are
-# left alone.
+# or interrupted archive left parts of them. It cannot once the daemon data is
+# gone (a cleared /tmp), so then the run is compressed. Re-running is safe; .gz
+# files are left alone.
 #
 # Usage: scripts/compress_archives.sh [-n|--dry-run] [--peerlist-dumps] [--jobs N] [RUN_DIR...]
 #   RUN_DIR           run dirs to compress (default: every run under the archive
@@ -85,7 +86,8 @@ for run in "${RUNS[@]}"; do
         fi
         continue
     fi
-    if [[ -e "$run/.shadow_pid" ]]; then
+    data_dir=$(sed -n 's/^MONEROSIM_DAEMON_DATA_DIR="\(.*\)"$/\1/p' "$run/shadow_output/run_env.sh" 2>/dev/null || true)
+    if [[ -e "$run/.shadow_pid" && -d "$data_dir" ]]; then
         echo "Skipping $run: not archived yet, ./run_sim.sh --finish $run does that" >&2
         continue
     fi
