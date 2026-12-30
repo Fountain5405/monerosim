@@ -397,6 +397,39 @@ Real runs: quickstart with and without `--ramdisk` (20/20 each); a Cuprate netwo
 dir renamed), at the start of archiving and after `summary.txt`; a failed archive, tried
 again with `--finish`; `--no-clean`; a half-finished move between two filesystems.
 
+### Third round, on those fixes (6d220b64..9859d02e)
+
+A new reviewer read the five commits from scratch, ran the tests and tried interrupted
+and failed archives on fake runs (2026-12-30). It found no way to lose data. V-14 is an
+older bug. It turned up while checking the fix that was proposed for V-17.
+
+| ID | Finding | Sev | Status |
+|---|---|---|---|
+| V-14 | `--archive-blockchain N` archived no chain at all on larger networks (from 13 nodes on for a short run, from 17 for 8 simulated hours) and said nothing. The clean-up then deleted the chains. In every release since v0.1.0 | P1 | fixed ae0b0c59 |
+| V-15 | After a failed archive step the sweep of `shared/` took what that step still had to move. The next `--finish` ended "complete", with wallets or the registry in `shared/` | P2 | fixed cec1d8ee |
+| V-16 | `prune_archives.sh` compressed an eclipse run that was not archived yet, `compress_archives.sh` any such run | P3 | fixed cec1d8ee |
+| V-17 | A second archive pass picked another user and relay, and added their chains | P3 | fixed ae0b0c59 |
+| V-18 | With a pinned `daemon_data_dir` the mark of a failed archive outlived a successful retry. Later launches then advised a `--finish` that refuses | P3 | fixed cec1d8ee |
+| V-19 | The launch report did not say which run's archive had failed, and `sweep_stale_runs.sh` called it "--no-clean" | P3 | fixed cec1d8ee |
+| V-20 | A gzip that was killed left part of its output beside the probe dump | P3 | fixed cec1d8ee |
+| V-21 | `--finish` with the `--data-dir` disk not mounted closed the run without its `shadow.data`. After an interrupted move `run_env.sh` kept naming the old place | P3 | fixed cec1d8ee |
+| V-22 | The ramdisk keeper held the locks of `run_sim.sh`'s caller for as long as the ramdisk existed | P3 | fixed cec1d8ee |
+| V-23 | The keeper ends if the ramdisk's folder disappears and comes back | P3 | open: nothing deletes a ramdisk that holds data |
+| V-24 | In the fix of V-14 and V-17: the pick depended on the locale, so a `--finish` from cron could add chains; a percentage above 100, recorded by an older `run_sim.sh`, failed every `--finish` | P3 | fixed 1659abd4 |
+| V-25 | In the fix of V-16: `compress_archives.sh` skipped a killed run for good, also once its daemon data was gone and `--finish` refused it | P3 | fixed 1659abd4 |
+| V-26 | With some 17,000 nodes and more, the peer-list dumps and tx-relay logs were not archived, without a message, and then deleted | P3 | fixed 1659abd4 |
+| V-27 | No chain was archived, without a message, when no node is named `miner-`, `user-` or `relay-` | P3 | fixed 1659abd4 |
+| V-28 | A picked node that has no chain database only gives a warning, so fewer chains may be kept than announced | P3 | open: the run's output says so |
+
+V-24 to V-28 are from the same reviewer's re-check of the fixes. For it the reviewer also
+read every place in the archive path where an error is discarded before a delete. Its last
+look, at 1659abd4, found nothing more.
+
+Each of 76 safeguards was removed in turn, and a test failed every time. Real runs:
+quickstart, 20/20 at f71e2b65 and at 1659abd4; a network of 30 daemons with `--ramdisk
+--archive-blockchain 50`, whose wallet step failed at the first try. `--finish` then put
+everything in its place and kept the same 15 chains.
+
 ### Found in the review of batches 1-3 (fixed in batch 4)
 
 Review of main @ f52384b8. IDs are the review's own.
