@@ -768,9 +768,13 @@ shadow_is_running() {
 # the ramdisk waits for --finish. It never deletes anything.
 start_ramdisk_keeper() {
     # setsid: out of reach of Ctrl-C and a closing terminal, like Shadow.
-    # 9<&-: it starts inside run_simulation's CPU-plan lock and must not hold it.
-    setsid bash -c 'cd /; while [[ -d "$1" ]]; do sleep 5; done' monerosim_ramdisk_keeper "$RAMDISK_PATH" \
-        </dev/null >/dev/null 2>&1 9<&- &
+    # The loop over /proc/self/fd closes every other file it inherits. The
+    # CPU-plan lock of run_simulation is one, a lock of the caller (flock -n FILE
+    # ./run_sim.sh ...) may be another: both would stay taken with the ramdisk.
+    setsid bash -c 'cd /
+        for fd in /proc/self/fd/*; do fd=${fd##*/}; (( fd < 3 )) || eval "exec $fd>&-"; done
+        while [[ -d "$1" ]]; do sleep 5; done' monerosim_ramdisk_keeper "$RAMDISK_PATH" \
+        </dev/null >/dev/null 2>&1 &
     disown
 }
 
@@ -1493,7 +1497,8 @@ build_and_generate() {
         opid=$(cat "${stale}.owner_pid" 2>/dev/null || true)
         opid="${opid%% *}"    # first token (pid) only, for display
         if grep -q '^kept after failed archive' "${stale}.keep" 2>/dev/null; then
-            log_warn "Leaving ${stale} (kept because archiving failed, see the run's log; once that is fixed: ./run_sim.sh --finish <run_dir>)"
+            log_warn "Leaving ${stale} (kept because archiving failed, see the run's log)"
+            log_warn "  Once that is fixed, archive it with: ./run_sim.sh --finish <run_dir>   (run ${stale_id})"
         elif [[ -f "${stale}.keep" ]]; then
             log_warn "Leaving ${stale} (kept by --no-clean; rm -rf it when you're done)"
         elif [[ -z "$opid" && -f "${stale}.generated_by" ]]; then
@@ -2300,11 +2305,12 @@ on_signal 129' HUP
 # move left there. Between filesystems mv copies everything before it deletes
 # the source, so whichever side is incomplete, the source copied over the
 # destination makes that whole. A plain mv would refuse, at every --finish.
+# -f: also over a read-only file.
 move_into() {
     local src="$1" dest
     dest="$2/$(basename "$1")"
     if [[ -d "$src" && -d "$dest" ]]; then
-        cp -aT "$src" "$dest" && rm -rf "${src:?}"
+        cp -afT "$src" "$dest" && rm -rf "${src:?}"
     else
         mv -T "$src" "$dest"
     fi
@@ -2320,20 +2326,33 @@ archive_results() {
     # 5a. Shadow data: already in the run dir unless --data-dir put it on a
     # scratch volume, in which case move it home (cross-fs move = copy).
     if [[ "$DATA_DIR" != "$RUN_DIR/shadow.data" ]]; then
+        local scratch_dir moved=true
+        scratch_dir=$(dirname "$DATA_DIR")
         if [[ -d "$DATA_DIR" ]]; then
             log_info "Moving $DATA_DIR into the run dir..."
-            if move_into "$DATA_DIR" "$RUN_DIR"; then
-                rmdir "$(dirname "$DATA_DIR")" 2>/dev/null || true
-                DATA_DIR="$RUN_DIR/shadow.data"
-                # Keep the breadcrumb tracking where the data currently lives.
-                sed -i "s|^MONEROSIM_SHADOW_DATA_DIR=.*|MONEROSIM_SHADOW_DATA_DIR=\"$(readlink -f "$DATA_DIR")\"|" "$SHADOW_OUTPUT/run_env.sh"
-                log_ok "shadow.data moved into run dir"
-            else
+            if ! move_into "$DATA_DIR" "$RUN_DIR"; then
+                moved=false
                 log_err "Could not move $DATA_DIR into $RUN_DIR/shadow.data"
                 failed_steps+=("shadow.data move")
             fi
-        else
-            log_warn "$DATA_DIR not found"
+        elif [[ ! -d "$RUN_DIR/shadow.data" ]]; then    # it is there if a first try got as far as this
+            moved=false
+            if [[ -d "$scratch_dir" ]]; then
+                log_warn "$DATA_DIR not found"
+            else
+                # run_sim.sh made this folder at launch, so it is the disk that is missing.
+                log_err "$scratch_dir not found: is its disk mounted?"
+                log_err "  If shadow.data is gone for good, create that folder: then the rest is archived without it."
+                failed_steps+=("shadow.data move")
+            fi
+        fi
+        if [[ "$moved" == true ]]; then
+            rmdir "$scratch_dir" 2>/dev/null || true
+            DATA_DIR="$RUN_DIR/shadow.data"
+            # Keep the breadcrumb tracking where the data currently lives.
+            sed -i "s|^MONEROSIM_SHADOW_DATA_DIR=.*|MONEROSIM_SHADOW_DATA_DIR=\"$(readlink -f "$DATA_DIR")\"|" "$SHADOW_OUTPUT/run_env.sh" \
+                || log_warn "Could not record the new place of shadow.data in $SHADOW_OUTPUT/run_env.sh"
+            log_ok "shadow.data moved into run dir"
         fi
     else
         log_ok "shadow.data already in run dir"
@@ -2389,7 +2408,12 @@ archive_results() {
     # Not a failed step: gzip leaves the plain dumps in shared/raw_probe/ and
     # archive_shared_leftovers below moves them (its failure IS counted).
     compress_probe_dumps          || log_warn "Probe dump compression failed; plain dumps are archived as they are"
-    archive_shared_leftovers      || { log_warn "Shared-dir sweep failed"; failed_steps+=("shared-dir sweep"); }
+    # Only if every step has worked. What a failed one had to move is still in
+    # shared/: the sweep would put it in the wrong place, out of reach of the
+    # next --finish.
+    if [[ ${#failed_steps[@]} -eq 0 ]]; then
+        archive_shared_leftovers  || { log_warn "Shared-dir sweep failed"; failed_steps+=("shared-dir sweep"); }
+    fi
 
     ARCHIVE_FAILED=false
     if [[ ${#failed_steps[@]} -gt 0 ]]; then
@@ -2418,11 +2442,12 @@ compress_probe_dumps() {
     # familiar raw_<id>.jsonl.gz names at full compression (~1 MB for a 27 MB
     # target dump; per-record gzip members were ~6 MB). Plain files are left
     # in place if gzip fails, and the sweep below archives them either way.
+    # -f: over the partial .gz of a first pass that was killed.
     local dir="$SHARED_DIR/raw_probe"
     compgen -G "$dir/*.jsonl" > /dev/null || return 0
     local n
     n=$(find "$dir" -maxdepth 1 -name '*.jsonl' | wc -l)
-    if find "$dir" -maxdepth 1 -name '*.jsonl' -print0 | xargs -0 -r -n 1 -P 8 gzip -9 --; then
+    if find "$dir" -maxdepth 1 -name '*.jsonl' -print0 | xargs -0 -r -n 1 -P 8 gzip -9 -f --; then
         log_ok "Probe dumps: $n raw_probe/*.jsonl compressed to .jsonl.gz"
     else
         log_warn "Probe dumps: gzip failed for some raw_probe/*.jsonl (left uncompressed)"
@@ -2673,6 +2698,9 @@ cleanup_tmp_monero() {
     # Skipped entirely with --no-clean so users can dig through raw data.
     local full=false
     [[ "${1:-}" == "--full" ]] && full=true
+    # Archived now: the mark a failed first try left in the namespace is out of
+    # date. (With a pinned daemon_data_dir the namespace itself stays.)
+    [[ -z "$RUN_TMP_DIR" ]] || rm -f "$RUN_TMP_DIR/.keep" || true
     if [[ "$NO_CLEAN" == true ]]; then
         local tmp_size
         tmp_size=$(du -shc "$DAEMON_DATA_BASE"/monero-* 2>/dev/null | tail -1 | cut -f1 || true)

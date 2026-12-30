@@ -151,6 +151,11 @@ prune_one() {
         return 1
     fi
 
+    if [[ -e "$archive/.shadow_pid" && "$FORCE" == "false" ]]; then
+        echo "Skipping $archive: not archived yet, ./run_sim.sh --finish $archive does that (use --force to prune anyway)" >&2
+        return 1
+    fi
+
     if is_eclipse_run "$archive"; then
         echo "Eclipse run $archive: keeping every node, compressing instead of deleting"
         local cargs=(--peerlist-dumps)
@@ -158,11 +163,6 @@ prune_one() {
         "$SCRIPT_DIR/compress_archives.sh" "${cargs[@]}" "$archive"
         echo ""
         return
-    fi
-
-    if [[ -e "$archive/.shadow_pid" && "$FORCE" == "false" ]]; then
-        echo "Skipping $archive: not archived yet, ./run_sim.sh --finish $archive does that (use --force to prune anyway)" >&2
-        return 1
     fi
 
     local summary="$archive/summary.txt"

@@ -72,8 +72,12 @@ check "run_dir_shadow_pid finds nothing"     bash -c "source '$SCRIPT_DIR/run_di
 check "disk reservation no longer lists it"  [ -z "$(live_runs)" ]
 out=$(bash "$SCRIPT_DIR/sweep_stale_runs.sh" "$T/tmp")
 grep -q "^unarch .*monerosim-$ID" <<<"$out" && pass "sweep lists it never archived" || fail "sweep: $out"
+out=$(bash "$SCRIPT_DIR/compress_archives.sh" "$RUN" 2>&1)
+check "compress_archives leaves it for --finish" [ ! -e "$RUN/daemon_logs/miner-001/bitmonero.log.gz" ]
+grep -q -- "--finish" <<<"$out" && pass "compress_archives names --finish" || fail "compress_archives: $out"
+rm "$RUN/.shadow_pid"       # as run_sim.sh does once the run is archived
 bash "$SCRIPT_DIR/compress_archives.sh" "$RUN" > /dev/null 2>&1
-check "compress_archives gzips it now" [ -f "$RUN/daemon_logs/miner-001/bitmonero.log.gz" ]
+check "compress_archives gzips it once it is archived" [ -f "$RUN/daemon_logs/miner-001/bitmonero.log.gz" ]
 bash "$SCRIPT_DIR/sweep_stale_runs.sh" --delete "$T/tmp" > /dev/null
 check "sweep --delete leaves the only copy" [ -d "$NS" ]
 bash "$SCRIPT_DIR/sweep_stale_runs.sh" --delete --include-unarchived "$T/tmp" > /dev/null

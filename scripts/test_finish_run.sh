@@ -231,5 +231,22 @@ check "second --finish: daemon log archived" [ -s "$RUN/daemon_logs/monero-miner
 check "second --finish: ramdisk and namespace deleted" [ ! -e "$RAM" -a ! -e "$NS" ]
 check "second --finish: the run is closed" [ ! -e "$RUN/.shadow_pid" ]
 
+echo "== pinned daemon_data_dir, archive fails once: afterwards nothing says so any more"
+mk_run 20260101_000600_pinned
+mkdir "$T/pinned"; mv "$NS/monero-miner-001" "$T/pinned/"
+sed -i "s|^MONEROSIM_DAEMON_DATA_DIR=.*|MONEROSIM_DAEMON_DATA_DIR=\"$T/pinned\"|" "$RUN/shadow_output/run_env.sh"
+sed -i "s|$NS/monero-miner-001|$T/pinned/monero-miner-001|" "$RUN/shadow_output/shadow_agents.yaml" "$RUN/shadow_agents.yaml"
+standin; write_pid_file "$RUN/.shadow_pid" "$STANDIN"
+kill "$STANDIN"; wait "$STANDIN" 2>/dev/null; STANDIN=""
+printf 'Finished simulation\n** Shadow completed successfully\n' > "$RUN/shadow_run.log"
+: > "$RUN/daemon_logs"
+timeout 120 bash "$RUN_SIM" --finish "$RUN" >/dev/null 2>&1; rc=$?
+check "first try: exits 1 (rc=$rc)" [ "$rc" -eq 1 ]
+check "first try: the namespace is marked" grep -q "^kept after failed archive" "$NS/.keep"
+rm "$RUN/daemon_logs"
+timeout 120 bash "$RUN_SIM" --finish "$RUN" >/dev/null 2>&1; rc=$?
+check "second try: exits 0 (rc=$rc)" [ "$rc" -eq 0 ]
+check "second try: the mark is gone" [ ! -e "$NS/.keep" ]
+
 echo "== $fails failure(s)"
 exit $fails

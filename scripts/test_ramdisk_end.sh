@@ -81,6 +81,14 @@ check "the reason is recorded for later launches" reason "--no-clean"
 check "the record still names the run" grep -qx "run_dir=$RUN_DIR" "$RAMDISK_PATH/.monerosim_run"
 check "namespace marked .keep" grep -q "kept by --no-clean" "$RUN_TMP_DIR/.keep"
 
+echo "== pinned daemon_data_dir, archived at the second try: the mark of the first one goes, the namespace stays"
+pinned() { newcase "$1"; RAMDISK_PATH=""; DAEMON_DATA_BASE="$CASE/pinned"; mkdir "$DAEMON_DATA_BASE"
+           echo "kept after failed archive (daemon logs): run $RUN_ID" > "$RUN_TMP_DIR/.keep"; }
+pinned retried; end_run cleanup
+check "archived" [ ! -e "$RUN_TMP_DIR/.keep" -a -d "$RUN_TMP_DIR/shared" ]
+pinned retried_noclean; NO_CLEAN=true; end_run cleanup
+check "archived with --no-clean" [ ! -e "$RUN_TMP_DIR/.keep" -a -d "$RUN_TMP_DIR/shared" ]
+
 echo "== the archive failed, with no namespace to put a .keep marker in: kept"
 newcase failed; ARCHIVE_FAILED=true; rm -rf "${RUN_TMP_DIR:?}"; end_run report
 check "kept" kept
@@ -172,12 +180,14 @@ check "a later launch can say why the ramdisk is there" reason "interrupted"
 echo "== the keeper"
 newcase keeper
 exec 9> "$CASE/lock"; flock -x 9      # run_sim.sh starts it with the CPU-plan lock on fd 9
+exec 8> "$CASE/caller.lock"; flock -x 8     # the caller's own, as with: flock -n FILE ./run_sim.sh ...
 start_ramdisk_keeper; KP=$!; PIDS+=("$KP")
-exec 9>&-
+exec 9>&- 8>&-
 # From /proc: ps cuts its lines at 80 columns when it cannot tell the width (under pytest).
 cmdline() { tr '\0' ' ' < "/proc/$KP/cmdline" 2>/dev/null; }
 for ((i = 0; i < 50; i++)); do [[ "$(cmdline)" == *monerosim_ramdisk_keeper* ]] && break; sleep 0.1; done     # until setsid and bash have started
 check "does not keep the launch lock" flock -w 3 -x "$CASE/lock" true
+check "does not keep a lock of the caller" flock -w 3 -x "$CASE/caller.lock" true
 check "a session of its own: Ctrl-C and a closed terminal do not reach it" [ "$(ps -o sid= -p "$KP" | tr -d ' ')" = "$KP" ]
 check "still part of the login session (same cgroup)" [ "$(cat "/proc/$KP/cgroup")" = "$(cat "/proc/$$/cgroup")" ]
 [[ "$(cmdline)" == *"monerosim_ramdisk_keeper $RAMDISK_PATH"* ]] && pass "its command line names it and the ramdisk" || fail "command line: $(cmdline)"

@@ -97,6 +97,14 @@ def test_live_eclipse_run_is_refused(tmp_path):
     assert (a / "daemon_logs" / "monero-relay-2001" / "bitmonero.log").exists()
 
 
+def test_eclipse_run_that_is_not_archived_is_skipped(tmp_path):
+    a = _eclipse_archive(tmp_path, owner=2**31 - 1)
+    (a / ".shadow_pid").write_text(f"{2**31 - 2} 1\n")
+    r = _run([str(a)])
+    assert r.returncode != 0 and "--finish" in r.stderr
+    assert (a / "daemon_logs" / "monero-relay-2001" / "bitmonero.log").exists()
+
+
 def test_other_runs_without_summary_still_need_force(tmp_path):
     a = _archive(tmp_path, owner=2**31 - 1)
     (a / "summary.txt").unlink()

@@ -17,7 +17,7 @@ trap 'chmod -R u+rwx "$T" 2>/dev/null; rm -rf "${T:?}"' EXIT
 fails=0
 
 extract() { awk -v fn="^$1\\(\\) \\{" '$0 ~ fn {f=1} f{print} f&&/^\}/{exit}' "$RUN_SIM"; }
-for fn in move_into archive_results archive_blockchain_snapshots copy_blockchain_snapshot archive_daemon_logs \
+for fn in pick_lines move_into archive_results archive_blockchain_snapshots copy_blockchain_snapshot archive_daemon_logs \
           archive_transaction_registry compress_probe_dumps archive_shared_leftovers; do
     body=$(extract "$fn")
     [[ -n "$body" ]] || { echo "FAIL cannot extract $fn from $RUN_SIM (pattern stopped matching)"; exit 1; }
@@ -77,7 +77,7 @@ got=$(find "$ARCHIVE_DIR" -type f ! -name shadow_agents.yaml | wc -l)
 echo "== (a2) moves that were cut short between two filesystems: a second try completes them"
 # mv copies everything before it deletes the source, so either side can be the
 # partial one: "a" is half copied, "b" is already gone from the source.
-half() { mkdir -p "$1" "$2"; echo whole > "$1/a"; echo ha > "$2/a"; echo whole > "$2/b"; }
+half() { mkdir -p "$1" "$2"; echo whole > "$1/a"; echo ha > "$2/a"; echo whole > "$2/b"; chmod 400 "$1/a" "$2/a"; }
 setup
 DATA_DIR="$T/scratch/x/shadow.data"; half "$DATA_DIR" "$RUN_DIR/shadow.data"
 half "$SHARED_DIR/a_wallet" "$ARCHIVE_DIR/wallets/a_wallet"; half "$SHARED_DIR/a_ringdb" "$ARCHIVE_DIR/ringdbs/a_ringdb"
@@ -93,12 +93,56 @@ for i in 0 1 2 3; do
     [[ ! -e "${src[i]}" ]] && pass "$n: source gone" || fail "$n: source still there"
 done
 
-setup; half "$SHARED_DIR/a_wallet" "$ARCHIVE_DIR/wallets/a_wallet"; chmod 500 "$ARCHIVE_DIR/wallets/a_wallet"; chmod 400 "$ARCHIVE_DIR/wallets/a_wallet/a"
+setup; half "$SHARED_DIR/a_wallet" "$ARCHIVE_DIR/wallets/a_wallet"; chmod 500 "$ARCHIVE_DIR/wallets/a_wallet"
 archive_results >/dev/null 2>&1
 [[ "${ARCHIVE_FAILED:-false}" == true ]] && pass "completing copy fails: a failed step" || fail "completing copy fails: not a failed step"
-# archive_shared_leftovers, a later step, takes what is still in shared/.
-[[ "$(cat "$ARCHIVE_DIR/shared/a_wallet/a" 2>/dev/null)" == whole ]] && pass "completing copy fails: the source is not lost" || fail "completing copy fails: source lost"
+[[ "$(cat "$SHARED_DIR/a_wallet/a" 2>/dev/null)" == whole ]] && pass "completing copy fails: the source is not lost" || fail "completing copy fails: source lost"
 [[ ! -e "$T/cleanup_ran" ]] && pass "completing copy fails: nothing deleted" || fail "completing copy fails: clean-up ran"
+
+echo "== (a3) a step fails: what it had to move stays put, and the second try puts it where it belongs"
+setup
+: > "$ARCHIVE_DIR/wallets"; : > "$ARCHIVE_DIR/transaction_registry"      # files where the archive needs folders
+archive_results >/dev/null 2>&1
+[[ "${ARCHIVE_FAILED:-false}" == true ]] && pass "first try: failed" || fail "first try: not failed"
+expect_file "$SHARED_DIR/a_wallet/w" "first try: wallet left in place"
+expect_file "$SHARED_DIR/agent_registry.json" "first try: registry left in place"
+expect_gone "$ARCHIVE_DIR/shared" "first try: nothing swept into shared/"
+rm "$ARCHIVE_DIR/wallets" "$ARCHIVE_DIR/transaction_registry"; OUT=""
+archive_results >/dev/null 2>&1
+[[ "${ARCHIVE_FAILED:-false}" == false ]] && pass "second try: no failed step" || fail "second try: $(grep -o 'ARCHIVING FAILED.*' <<<"$OUT")"
+expect_file "$ARCHIVE_DIR/wallets/a_wallet/w" "second try: wallet in wallets/"
+expect_file "$ARCHIVE_DIR/transaction_registry/agent_registry.json" "second try: registry in transaction_registry/"
+expect_file "$ARCHIVE_DIR/shared/sidecar.csv" "second try: leftover swept"
+expect_gone "$ARCHIVE_DIR/shared/a_wallet" "second try: no wallet in shared/"
+expect_gone "$ARCHIVE_DIR/shared/agent_registry.json" "second try: no registry in shared/"
+
+echo "== (a4) --data-dir: shadow.data is not where it was"
+recorded(){ grep -oP '^MONEROSIM_SHADOW_DATA_DIR="\K[^"]+' "$SHADOW_OUTPUT/run_env.sh"; }
+on_disk() {   # a run with --data-dir "$T/disk"; its shadow.data is not made
+    setup; DATA_DIR="$T/disk/x/shadow.data"; echo "MONEROSIM_SHADOW_DATA_DIR=\"$DATA_DIR\"" > "$SHADOW_OUTPUT/run_env.sh"
+}
+on_disk; rmdir "$RUN_DIR/shadow.data"
+archive_results >/dev/null 2>&1
+[[ "${ARCHIVE_FAILED:-false}" == true ]] && pass "disk not mounted: a failed step" || fail "disk not mounted: counted as archived"
+[[ "$OUT" == *"mounted"* ]] && pass "disk not mounted: says so" || fail "disk not mounted: no hint in: $OUT"
+expect_gone "$T/cleanup_ran" "disk not mounted: nothing deleted"
+mkdir -p "$DATA_DIR"; echo d > "$DATA_DIR/f"; OUT=""
+archive_results >/dev/null 2>&1
+[[ "${ARCHIVE_FAILED:-false}" == false ]] && pass "disk back: no failed step" || fail "disk back: $(grep -o 'ARCHIVING FAILED.*' <<<"$OUT")"
+expect_file "$RUN_DIR/shadow.data/f" "disk back: shadow.data moved into the run dir"
+[[ "$(recorded)" == "$RUN_DIR/shadow.data" ]] && pass "disk back: new place recorded" || fail "disk back: recorded $(recorded)"
+expect_gone "$T/disk/x" "disk back: its folder there removed"
+
+on_disk; mkdir -p "$T/disk/x"       # the first try moved it, and was stopped before it recorded that
+archive_results >/dev/null 2>&1
+[[ "${ARCHIVE_FAILED:-false}" == false ]] && pass "moved by the first try: no failed step" || fail "moved by the first try: a failed step"
+[[ "$(recorded)" == "$RUN_DIR/shadow.data" && "$DATA_DIR" == "$RUN_DIR/shadow.data" ]] \
+    && pass "moved by the first try: new place recorded" || fail "moved by the first try: recorded $(recorded)"
+expect_gone "$T/disk/x" "moved by the first try: its folder there removed"
+
+on_disk; rmdir "$RUN_DIR/shadow.data"; mkdir -p "$T/disk/x"
+archive_results >/dev/null 2>&1
+[[ "${ARCHIVE_FAILED:-false}" == false ]] && pass "Shadow never wrote it: no failed step" || fail "Shadow never wrote it: a failed step"
 
 echo "== (b) writable archive destination"
 setup

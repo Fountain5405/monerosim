@@ -61,6 +61,8 @@ for i in 1 2 3; do
         > "$SHARED_DIR/raw_probe/raw_relay-$i.jsonl"
 done
 printf '{"sim_t":1}\n{"sim_t":2,"trunc' >> "$SHARED_DIR/raw_probe/raw_relay-3.jsonl"   # killed mid-write
+# What a gzip that was killed in a first archive pass leaves beside the dump.
+gzip -c "$SHARED_DIR/raw_probe/raw_relay-2.jsonl" | head -c 60 > "$SHARED_DIR/raw_probe/raw_relay-2.jsonl.gz"
 archive_results
 for i in 1 2 3; do
     f="$ARCHIVE_DIR/shared/raw_probe/raw_relay-$i.jsonl.gz"

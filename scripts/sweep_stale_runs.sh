@@ -80,10 +80,6 @@ for d in "$ROOT"/monerosim-*/; do
             echo "live   $d  (Shadow pid $spid still running; its run_sim.sh, pid $opid, is gone: ./run_sim.sh --finish <run_dir> archives it)"
             continue
         fi
-        if [[ -f "$d/.keep" && "$INCLUDE_KEPT" != true ]]; then
-            echo "kept   $d  (${size:-?}; --no-clean; pass --include-kept to sweep it)"
-            continue
-        fi
         why="owner pid $opid gone"
         if [[ -f "$d/.shadow_pid" ]]; then
             why+="; Shadow gone too, never archived: ./run_sim.sh --finish <run_dir> archives it"
@@ -91,6 +87,11 @@ for d in "$ROOT"/monerosim-*/; do
                 echo "unarch $d  (${size:-?}; $why; pass --include-unarchived to sweep it)"
                 continue
             fi
+        fi
+        if [[ -f "$d/.keep" && "$INCLUDE_KEPT" != true ]]; then
+            # "kept by --no-clean: run ..." or "kept after failed archive (...): run ..."
+            echo "kept   $d  (${size:-?}; $(head -c 300 "$d/.keep"); pass --include-kept to sweep it)"
+            continue
         fi
     fi
     candidates=$((candidates + 1))

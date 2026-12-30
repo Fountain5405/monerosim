@@ -66,7 +66,8 @@ reject "--no-archive: not called never archived" "$(line noarchive)$(after noarc
 expect "--no-archive: sweep reclaims it" "$(after noarchive)" "sweep_stale_runs.sh"
 expect "--no-clean keep" "$(line noclean)" "kept by --no-clean"
 expect "failed-archive keep" "$(line archfail)" "kept because archiving failed"
-expect "failed-archive keep: names --finish" "$(line archfail)" "run_sim.sh --finish"
+expect "failed-archive keep: names --finish" "$(after archfail)" "run_sim.sh --finish"
+expect "failed-archive keep: and the run" "$(after archfail)" "run archfail"
 reject "failed-archive keep is not called --no-clean" "$(line archfail)" "no-clean"
 
 echo "== $fails failure(s)"

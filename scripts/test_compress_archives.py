@@ -49,6 +49,17 @@ def test_live_run_is_untouched(tmp_path):
     assert _log(a).exists() and not Path(str(_log(a)) + ".gz").exists()
 
 
+def test_run_that_is_not_archived_is_untouched(tmp_path):
+    # --finish still has to move the whole log over what is here.
+    a = _run_dir(tmp_path, "20261004_120000_failed", owner=DEAD)
+    (a / ".shadow_pid").write_text(f"{DEAD - 1} 1\n")
+    b = _run_dir(tmp_path, "20261004_130000_done", owner=DEAD)
+    r = _run([str(a), str(b)])
+    assert "--finish" in r.stderr
+    assert _log(a).exists() and not Path(str(_log(a)) + ".gz").exists()
+    assert not _log(b).exists() and Path(str(_log(b)) + ".gz").exists()
+
+
 def test_dry_run_changes_nothing(tmp_path):
     a = _run_dir(tmp_path, "20261004_120000_done", owner=DEAD)
     r = _run(["--dry-run", str(a)])
