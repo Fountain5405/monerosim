@@ -103,7 +103,7 @@ Ctrl-C in the live monitor stops the monitor and `run_sim.sh`, and Shadow keeps 
 
 `--finish` refuses, and exits non-zero, when the run's `run_sim.sh` is still alive, the run is already archived, it ended with `--no-archive`, it never started Shadow, `.shadow_pid` is malformed, or (for a `--ramdisk` run) the ramdisk or the daemon data dir is gone.
 
-A run that has lost its `run_sim.sh` is still live. The sweep (`scripts/sweep_stale_runs.sh`), `scripts/compress_archives.sh`, `scripts/prune_archives.sh`, `scripts/check_sim.sh` and the wizard all leave it alone, and the next launch's preflight lists it among the live runs.
+A run that has lost its `run_sim.sh` is still live. The sweep (`scripts/sweep_stale_runs.sh`), `scripts/compress_archives.sh`, `scripts/prune_archives.sh`, `scripts/check_sim.sh` and the wizard all leave it alone, and the next launch's preflight lists it among the live runs. `compress_archives.sh` and `prune_archives.sh` also skip a run that has ended but is not archived yet, because `--finish` still needs its files (`prune_archives.sh --force` prunes it anyway).
 
 Once its Shadow has exited too, a run that was never archived has its only daemon logs and `shared/` in `/tmp/monerosim-<run_id>/`. The sweep lists it as `unarch` and `--delete` leaves it alone. Archive it with `--finish`, or remove it with `scripts/sweep_stale_runs.sh --delete --include-unarchived`.
 
@@ -279,7 +279,7 @@ If any of the following appear, the simulation likely has a real problem:
 - **`daemon_logs/` missing `bitmonero.log` for many nodes** at end of sim — many daemons failed to start or were killed. Daemon console output is discarded by default; use `--daemon-stdout keep` to get it back in `shadow.data/hosts/*/monerod.*.stdout`.
 - **`./scripts/check_sim.sh` reporting 0 P2P connections** after the bootstrap window — peer discovery failed; check `peer_mode` and seed nodes.
 - **Non-zero exit from `./scripts/smoke_test.sh`** — Tier 2 baselines (block-height floor, transaction floors, disallowed log patterns from `tests/baselines/`) failed. Indicates a real regression.
-- **`ARCHIVING FAILED` and exit 1 from `run_sim.sh`** — a step that moves the run's data into `archived_runs/<run_id>/` failed (full disk, unwritable `--archive-dir`). Nothing is deleted: the data stays in `/tmp/monerosim-<runid>/` and `$DAEMON_DATA_BASE/monero-*/`, and the error names the failed steps and these directories. A `.keep` marker in the run's `/tmp` directory stops the next launch's sweep from removing it. With `--ramdisk`, the daemon data stays in the ramdisk. Free space or fix the path, then archive the run with `./run_sim.sh --finish <run_dir>`.
+- **`ARCHIVING FAILED` and exit 1 from `run_sim.sh`** — a step that moves the run's data into `archived_runs/<run_id>/` failed (full disk, unwritable `--archive-dir`). Nothing is deleted: the data stays in `/tmp/monerosim-<runid>/` and `$DAEMON_DATA_BASE/monero-*/`, and the error names the failed steps and these directories. What a failed step had to move stays where it was. A `.keep` marker in the run's `/tmp` directory stops the next launch's sweep from removing it. With `--ramdisk`, the daemon data stays in the ramdisk. Free space, fix the path or mount the missing `--data-dir` disk, then archive the run with `./run_sim.sh --finish <run_dir>`.
 
 For real errors, start with the relevant per-agent log at `$MONEROSIM_DAEMON_DATA_DIR/monero-[agent]/bitmonero.log` — that has the actual failure context, while `shadow_run.log` aggregates Shadow-level events.
 
